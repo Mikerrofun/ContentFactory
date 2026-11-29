@@ -30,12 +30,9 @@ export const MMR_OUT = 12; // сколько оставляем после MMR
 export const RERANK_ENABLED = false; // MVP: выключен, фильтров хватает
 export const RERANK_OUT = 8; // сколько ядерных доноров берём
 
-// Состав ядра (мягкая квота).
+// Состав ядра: берём топ-CORE_DONORS по честному скору (без per-type квот).
 export const CORE_DONORS = 8; // якорь + 8 соседей
-export const KNOWLEDGE_DONORS_MIN = 3;
-export const KNOWLEDGE_DONORS_MAX = 5;
-export const CASE_PROOF_MIN = 2;
-export const CASE_PROOF_MAX = 3;
+export const CASE_PROOF_MAX = 3; // сколько case-соседей помечаем как case_proof
 
 // Шаг 7. Assemble.
 export const BUDGET_TOKENS = 50000; // только на бандл (промпт/гард — отдельно)

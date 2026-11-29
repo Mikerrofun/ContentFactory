@@ -153,7 +153,7 @@ export function rrfScore(rank, anchor, cand) {
 }
 ```
 
-`base` (embedding-ранг) отдельно, приоры только усиливают в `(1+PRIOR_K·prior)`. Плюс **мягкая квота knowledge 3-5 из 8** (в оркестраторе, `enforceKnowledgeQuota`) — фактический костяк не вытесняется кейсами.
+`base` (embedding-ранг) отдельно, приоры только усиливают в `(1+PRIOR_K·prior)`. Квот per-type нет: честный скор сравним между case/knowledge → доноры = просто топ-8 по скору.
 
 ### 3.5–3.6 Depletion и MMR
 
@@ -223,7 +223,7 @@ export async function retrieveBundle(input: BundleInput): Promise<BundleResult> 
   const survived = filterDepletion(fused);
   const mmr = selectMMR(survived);
   const reranked = await rerankCore(profile.text, mmr);
-  const donors = enforceKnowledgeQuota(reranked, mmr);          // knowledge 3-5 из 8
+  const donors = reranked.slice(0, CORE_DONORS);               // топ-8 по честному скору
   const { spices, caseProofIds } = await collectSpices(profile, donors);
   return assembleBundle({ profile, donors, caseProofIds, spices, counters });
 }
@@ -260,7 +260,7 @@ recallCore(profile) → косинус profile.embedding к ядру, ≥0.55 �
 ↓
 fuseRRF → rrfScore = base·(1+PRIOR_K·prior) + fresh (prior — среднее по применимым полям) → топ-50
 ↓
-filterDepletion(≤0.7) → selectMMR → ~12 → rerankCore → 8 → enforceKnowledgeQuota → 8 доноров
+filterDepletion(≤0.7) → selectMMR → ~12 → rerankCore → 8 → donors = top-8 по скору
 ↓
 collectSpices(profile, donors):
    best/swipe/fact: recall по chunkEmbedding → blend(semantic+metadata) → общий rerank → takeTop(cap)
@@ -286,7 +286,7 @@ stdout: composition / counters / context (в БД не пишем)
 ## 6. Почему так, а не иначе
 
 1. **Два тракта.** Ядро — воронка; специи — метаданные+семантика, минуя ядро. Rerank ядра не режет факты/аудиторию.
-2. **Честный RRF.** Приоры — среднее по применимым полям, база отдельно; иначе case с большим числом заполненных полей всегда бьёт knowledge.
+2. **Честный RRF.** Приоры — среднее по применимым полям, база отдельно; иначе case с большим числом заполненных полей всегда бьёт knowledge. Квот нет — доноры = топ-8 по скору.
 3. **Роль по типу, не по «попал в 8».** case (исчерпываемый) всегда низко; best/fact (статика) выше.
 4. **Якорь по depletion.** Свежий чанк带锚 чаще; бэкфилл `depletion=0` единообразен.
 5. **Семантика специй.** У knowledge нет pillar — без вектора best/fact не отбирались; для knowledge semantic основной, для case — бленд с метаданными. audience — без вектора (сырой язык).
@@ -296,7 +296,7 @@ stdout: composition / counters / context (в БД не пишем)
 ## Преимущества
 
 - ✅ Один вызов → бандл + `composition`/`counters`/`truncated`.
-- ✅ Честный RRF: knowledge и case сравнимы, квота 3-5 удерживает фактический костяк.
+- ✅ Честный RRF: case и knowledge сравнимы, доноры — просто топ-8 по скору (без квот).
 - ✅ Роли по типу: статика (best/fact/swipe) выше исчерпываемого case.
 - ✅ Семантический тракт специй (best/swipe/fact) — работает и для knowledge-якоря; audience без шума.
 - ✅ Полное переиспользование `withRetry`/`prisma`/`env`/`embed`-store; новых зависимостей, кроме `js-tiktoken`.
