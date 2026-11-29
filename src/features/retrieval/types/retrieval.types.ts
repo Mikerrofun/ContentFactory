@@ -1,0 +1,97 @@
+// Контракты retrieval (Этап 1). Чистые структуры — без БД/сети.
+
+export type ChunkType = "knowledge" | "case" | "fact" | "best" | "swipe" | "audience";
+export type CoreType = "knowledge" | "case";
+export type SpiceType = "fact" | "best" | "swipe" | "audience";
+export type CanPublish = "yes" | "partial" | "no";
+
+// Роль чанка в бандле (меньше число — главнее, см. roles.config).
+// best — статика (золотой пост); case — исчерпываемый, поэтому низ.
+export type Role = "anchor" | "donor" | "case_proof" | "best" | "swipe" | "fact" | "audience";
+
+// Маркеры best (4 словаря, заполняет LLM).
+export interface BestMarkers {
+  fear: string[];
+  bio: string[];
+  emotional: string[];
+  anti: string[];
+}
+
+// Профиль якоря = «запрос» для обоих трактов (заменяет строку-вход).
+export interface AnchorProfile {
+  id: string;
+  type: CoreType;
+  text: string;
+  topic: string | null;
+  pillar: string | null;
+  sScheme: string | null;
+  closingType: string | null;
+  format: string | null;
+  fearClosed: number[];
+  markers: BestMarkers | null;
+  emotion: string | null;
+  depletion: number;
+  embedding: number[] | null; // chunkEmbedding якоря (читаем из БД, не считаем)
+}
+
+// Универсальный кандидат воронки/специй. `score` наполняется на каждом шаге.
+export interface ScoredChunk {
+  id: string;
+  type: ChunkType;
+  text: string;
+  topic: string | null;
+  pillar: string | null;
+  sScheme: string | null;
+  closingType: string | null;
+  format: string | null;
+  fearClosed: number[] | null;
+  markers: BestMarkers | null;
+  emotion: string | null;
+  depletion: number;
+  embedding: number[] | null;
+  // type-specific (нужны специям и рендеру)
+  canPublish: CanPublish | null;
+  allowedContext: string | null;
+  forbidden: string[] | null;
+  phrase: string | null;
+  fearType: number | null;
+  whyItWorks: string[] | null;
+  structure: string[] | null;
+  patternsToBorrow: string[] | null;
+  doNotCopy: string[] | null;
+  score: number;
+}
+
+// Что попало в контекст.
+export interface ContextChunk {
+  id: string;
+  type: ChunkType | "anchor";
+  role: Role;
+  score: number;
+}
+
+export type Composition = Record<ChunkType | "anchor", number>;
+
+// След воронки.
+export interface Counters {
+  recall: number;
+  rrf: number;
+  depletion: number;
+  mmr: number;
+  rerankIn: number;
+  rerankOut: number;
+  context: number;
+}
+
+export interface BundleInput {
+  anchorId: string;
+}
+
+export interface BundleResult {
+  context: string;
+  chunks: ContextChunk[];
+  composition: Composition;
+  counters: Counters;
+  truncated: boolean;
+  anchor: { id: string; profile: AnchorProfile };
+}

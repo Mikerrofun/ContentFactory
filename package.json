@@ -22,7 +22,9 @@
     "embed:validate": "tsx src/scripts/chunking/validate-embed.ts",
     "llm:validate": "tsx src/scripts/chunking/llm-validate.ts",
     "llm:selftest": "tsx src/scripts/chunking/llm-selftest.ts",
-    "markers:regex": "tsx src/scripts/chunking/markers-regex.ts"
+    "markers:regex": "tsx src/scripts/chunking/markers-regex.ts",
+    "retrieve": "tsx src/features/retrieval/run.ts",
+    "test:retrieval": "node --import tsx --test src/features/retrieval/__tests__/*.test.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.123",
@@ -32,6 +34,7 @@
     "ai": "^7.0.181",
     "clsx": "^2.1.1",
     "grammy": "^1.48.0",
+    "js-tiktoken": "^1.0.21",
     "next": "16.4.6",
     "openai": "^7.64.0",
     "pg": "^8.23.1",

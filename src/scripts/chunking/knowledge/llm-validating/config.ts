@@ -5,8 +5,8 @@ import { KNOWLEDGE_TOPICS } from "../config";
 export { TOPIC_REFERENCE_PATH } from "../config";
 export { KNOWLEDGE_LLM_PROMPT_VERSION } from "../config";
 
-export const FACTS_MIN = 3;
-export const FACTS_MAX = 7;
+export const FACTS_MIN = 5;
+export const FACTS_MAX = 5;
 
 export const KNOWLEDGE_SYSTEM_PROMPT = [
   "Ты — аналитик контента. Извлекаешь атомарные факты и тему из текста.",
