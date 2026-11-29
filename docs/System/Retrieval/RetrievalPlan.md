@@ -73,9 +73,8 @@ src/features/retrieval/
   types/
     retrieval.types.ts    # BundleInput, BundleResult, ScoredChunk, ContextUnit, Composition
   lib/
-    retry.ts              # withRetry (переиспользуем shared/lib/net/with-retry)
+    retry.ts              # withRetry (переиспользуем shared/lib/net/with-retry не дублираем просто)
     prisma.ts             # подключение (переиспользуем src/db/prisma)
-    embed.ts              # эмбеддинг якоря (тот же клиент, что ингест)
     rerank.ts             # cohere/rerank-5-fast через OpenRouter
   steps/
     profile/          # 0. профиль якоря
@@ -143,7 +142,7 @@ type Composition = Record<ChunkType | 'anchor', number>;
 
 Вход: `anchorId`, профиль. Выход: `ScoredChunk[]` (топ-K).
 
-- Эмбеддинг якоря тем же клиентом/моделью, что ингест (`qwen3-embedding-8b`, 4096d, `search_document`).
+- Вектор якоря **читаем из БД** (`anchor.chunkEmbedding`, уже посчитан при индексации; новые knowledge приходят с векторами). Не пересчитываем. Если `chunkEmbedding IS NULL` → якорь пропускаем/ошибка.
 - Косинус к **только ядру** (`type IN (case, knowledge)`), `chunkEmbedding IS NOT NULL`.
 - `score = 1 − (anchorEmbedding <=> candEmbedding::vector)`.
 - Ворота: `score ≥ 0.55` (стартово, калибровать).
@@ -281,7 +280,7 @@ score = base · (1
 
 - Все сетевые/БД-вызовы — `withRetry` (3 попытки, backoff).
 - Падение rerank — **не роняет** (degrade на RRF-порядок).
-- Падение эмбеддинга/БД — роняет (без вектора recall невозможен).
+- Падение БД — роняет (без вектора якоря recall невозможен).
 - Отсутствующий env — ошибка с именем переменной.
 
 ---

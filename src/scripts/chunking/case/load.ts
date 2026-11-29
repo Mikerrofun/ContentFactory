@@ -28,7 +28,7 @@ async function main() {
         prisma.chunk.upsert({
           where: { id: c.id },
           update: data,
-          create: { id: c.id, ...data, depletion: 1.0 },
+          create: { id: c.id, ...data, depletion: 0 },
         }),
       { attempts: 3 },
     );
