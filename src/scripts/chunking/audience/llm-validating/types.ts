@@ -1,7 +1,8 @@
 // Типы ответа LLM для `audience.fearType`.
 
+// Ожидаемая схема ответа LLM для `audience.fearType`.
 export interface AudienceLLMAnswer {
-  fearType?: unknown;
+  fearType: number | null;
 }
 
 export interface AudienceFill {

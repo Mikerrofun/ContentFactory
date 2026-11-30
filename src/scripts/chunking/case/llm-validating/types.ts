@@ -1,7 +1,8 @@
 // Типы ответа LLM для `case.fearClosed` (в файле типов, не в логике).
 
+// Ожидаемая схема ответа LLM для `case.fearClosed`.
 export interface CaseLLMAnswer {
-  fearClosed?: unknown;
+  fearClosed: number[];
 }
 
 export interface CaseFill {

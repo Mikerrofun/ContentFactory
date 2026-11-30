@@ -12,7 +12,7 @@ import {
 } from "../../lib/llm";
 import type { KnowledgeChunk } from "../../lib/types";
 import { KNOWLEDGE_LLM_PROMPT_VERSION, TOPIC_REFERENCE_PATH, buildKnowledgeMessages } from "./config";
-import { getChunksMissing, updateKnowledgeFields } from "./store";
+import { getChunksMissing, getChunksMissingPillars, updateKnowledgeFields, updateKnowledgePillars } from "./store";
 import { validateKnowledgeAnswer } from "./validate";
 import type { FillOutcome, KnowledgeRunOptions, KnowledgeRunResult, LlmChunkRow } from "./types";
 
@@ -42,7 +42,9 @@ async function fillOne(row: LlmChunkRow, reference: string): Promise<FillOutcome
 export async function runKnowledgeLLM(opts: KnowledgeRunOptions): Promise<KnowledgeRunResult> {
   const reference = readFileSync(TOPIC_REFERENCE_PATH, "utf8");
   let rows: LlmChunkRow[] = opts.apply
-    ? await getChunksMissing(opts.force)
+    ? opts.pillarsOnly
+      ? await getChunksMissingPillars(opts.force)
+      : await getChunksMissing(opts.force)
     : readChunkTree<KnowledgeChunk>("knowledge")
         .filter((c) => opts.force || c.facts === null)
         .map((c) => ({ id: c.id, text: c.text }));
@@ -84,16 +86,21 @@ export async function runKnowledgeLLM(opts: KnowledgeRunOptions): Promise<Knowle
     }
     models[res.model] = (models[res.model] ?? 0) + 1;
     if (opts.apply) {
-      // Векторы фактов считаем здесь же (тот же embed-клиент, ключ OPENROUTER_API_KEY_EMBEDING).
-      const factEmbeddings = await withRetry(() => embedBatch(res.value.facts, EMBED_REQ), { attempts: 3 });
-      await updateKnowledgeFields(
-        row.id,
-        { ...res.value, factEmbeddings },
-        { model: res.model, version: KNOWLEDGE_LLM_PROMPT_VERSION },
-      );
+      if (opts.pillarsOnly) {
+        // Только pillar — facts/topic/factEmbeddings не трогаем.
+        await updateKnowledgePillars(row.id, res.value.pillars, { model: res.model, version: KNOWLEDGE_LLM_PROMPT_VERSION });
+      } else {
+        // Векторы фактов считаем здесь же (тот же embed-клиент, ключ OPENROUTER_API_KEY_EMBEDING).
+        const factEmbeddings = await withRetry(() => embedBatch(res.value.facts, EMBED_REQ), { attempts: 3 });
+        await updateKnowledgeFields(
+          row.id,
+          { ...res.value, factEmbeddings },
+          { model: res.model, version: KNOWLEDGE_LLM_PROMPT_VERSION },
+        );
+      }
     }
     result.filled += 1;
-    console.log(`[llm:knowledge] ${row.id} → topic=${res.value.topic ?? "—"} facts=${res.value.facts.length} (${res.model})`);
+    console.log(`[llm:knowledge] ${row.id} → topic=${res.value.topic ?? "—"} facts=${res.value.facts.length} pillars=${res.value.pillars.join("/")} (${res.model})`);
   });
 
   writeLlmReport({

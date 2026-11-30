@@ -7,7 +7,8 @@
 - Failed: 0
 
 ## Модели
-- baidu/ernie-5.5-flash-preview:free: 3
+- baidu/ernie-5.5-flash-preview:free: 2
+- z-ai/glm-5.3-flash: 1
 
 ## Failed
 - нет

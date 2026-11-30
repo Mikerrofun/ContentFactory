@@ -22,7 +22,7 @@ async function main() {
 
   let done = 0;
   for (const c of chunks) {
-    const data = { type: "best" as const, text: c.text, pillar: c.pillar, format: c.format, sourcePath: c.sourcePath };
+    const data = { type: "best" as const, text: c.text, pillar: c.pillar ? [c.pillar] : undefined, format: c.format, sourcePath: c.sourcePath };
     await withRetry(
       () =>
         prisma.chunk.upsert({

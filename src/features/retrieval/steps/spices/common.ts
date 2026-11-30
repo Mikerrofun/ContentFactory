@@ -9,7 +9,7 @@ export type SemanticType = "best" | "swipe" | "fact";
 
 export function makeChunk(p: Partial<ScoredChunk> & Pick<ScoredChunk, "id" | "type" | "text">): ScoredChunk {
   return {
-    topic: null, pillar: null, sScheme: null, closingType: null, format: null,
+    topic: null, pillars: [], sScheme: null, closingType: null, format: null,
     fearClosed: null, markers: null, emotion: null, depletion: 0, embedding: null,
     canPublish: null, allowedContext: null, forbidden: null, phrase: null, fearType: null,
     whyItWorks: null, structure: null, patternsToBorrow: null, doNotCopy: null,
@@ -19,6 +19,10 @@ export function makeChunk(p: Partial<ScoredChunk> & Pick<ScoredChunk, "id" | "ty
 
 export function strArray(value: unknown): string[] | null {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : null;
+}
+
+export function asStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
 
 export function asMarkers(value: unknown): BestMarkers | null {

@@ -1,12 +1,13 @@
 // Чистая валидация ответа модели для `case.fearClosed`.
 import { FEAR_VALUES } from "./config";
-import type { CaseValidation } from "./types";
+import type { CaseLLMAnswer, CaseValidation } from "./types";
 
 const ALLOWED = new Set<number>(FEAR_VALUES);
 
 export function validateCaseAnswer(answer: unknown): CaseValidation {
   if (typeof answer !== "object" || answer === null) return { ok: false, error: "ответ не объект" };
-  const raw = (answer as { fearClosed?: unknown }).fearClosed;
+  const a = answer as Partial<CaseLLMAnswer>;
+  const raw = a.fearClosed;
   if (!Array.isArray(raw)) return { ok: false, error: "fearClosed не массив" };
 
   const out: number[] = [];

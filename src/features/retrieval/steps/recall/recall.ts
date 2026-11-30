@@ -8,7 +8,7 @@ interface RecallRow {
   type: string;
   text: string;
   topic: string | null;
-  pillar: string | null;
+  pillar: unknown;
   sScheme: string | null;
   closingType: string | null;
   format: string | null;
@@ -31,6 +31,10 @@ interface RecallRow {
 
 function strArray(value: unknown): string[] | null {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : null;
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
 
 function numArray(value: unknown): number[] | null {
@@ -60,7 +64,7 @@ function toChunk(row: RecallRow): ScoredChunk {
     type: row.type as ScoredChunk["type"],
     text: row.text,
     topic: row.topic,
-    pillar: row.pillar,
+    pillars: asStringArray(row.pillar),
     sScheme: row.sScheme,
     closingType: row.closingType,
     format: row.format,

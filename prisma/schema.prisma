@@ -50,15 +50,9 @@ model Chunk {
   factsUsed     Json?
 
   fearClosed    Json?
-  steps         Json?
-  result        String?
-  incomeMilestone String?
   cooldownUntil DateTime?
-  heroBio       String?
-  sourceProof   Json?
-
   sScheme       String?
-  pillar        String?
+  pillar        Json?
   markers       Json?
   closingType   String?
   isHumanFinal  Boolean       @default(false)

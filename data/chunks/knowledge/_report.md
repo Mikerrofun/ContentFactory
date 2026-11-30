@@ -1,9 +1,9 @@
 # Отчёт чанкинга: knowledge
 
-- Всего чанков: 3
+- Всего чанков: 6
 
 ## По источникам
-- docs/Facts:Case:Best/KNOWLEDGE.md: 3
+- docs/Facts:Case:Best/Knowledge/KNOWLEDGE2.md: 6
 
 ## Предупреждения
 - нет
