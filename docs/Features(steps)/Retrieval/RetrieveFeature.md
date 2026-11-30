@@ -68,12 +68,15 @@ export function rrfScore(rank, anchor, cand) {
   const base = 1 / (RRF_K + rank);
   const dims = applicableDims(anchor, cand);           // только заполненные у обоих
   const wsum = dims.reduce((s,d)=>s+d.w,0);
-  const prior = wsum ? dims.reduce((s,d)=>s+d.w*d.value,0)/wsum : 0; // 0..1
-  return base * (1 + PRIOR_K * prior) + RRF_WEIGHTS.fresh * Math.pow(1 - cand.depletion, FRESH_ALPHA);
+const prior = wsum ? dims.reduce((s,d)=>s+d.w*d.value,0)/wsum : 0; // 0..1
+  return base * (1 + PRIOR_K * prior)
+       + RRF_WEIGHTS.fresh * Math.pow(1 - cand.depletion, FRESH_ALPHA);
 }
+// presence — ОТНОСИТЕЛЬНЫЙ бонус (applyPresence): (filled−min)/(max−min) внутри набора,
+// т.е. «кто полнее остальных», а не абсолют «больше полей = больше».
 ```
 
-`applicableDims`: type всегда; pillar/scheme/fear/topic — только если заполнены у обоих. Поэтому knowledge (без pillar/fear) не «проваливается» за пустые поля, и case/knowledge/best/swipe/fact сравнимы.
+`applicableDims`: type всегда; pillar/scheme/fear/topic — только если заполнены у обоих. Поэтому knowledge (без pillar/fear) не «проваливается» за пустые поля, и case/knowledge/best/swipe/fact сравнимы. Плюс **относительный presence-бонус** `applyPresence`: `(filled−min)/(max−min)` внутри набора — «кто полнее остальных», небольшой плюс, без абсолютного перекоса.
 
 ### 3.4 Depletion + MMR (ядро)
 
@@ -81,7 +84,7 @@ export function rrfScore(rank, anchor, cand) {
 
 ### 3.5 Rerank
 
-- **Ядро** — выключено (`RERANK_ENABLED=false`), доноры = топ-8 по скору.
+- **Ядро** — включён (`RERANK_ENABLED=true`), top-8 по rerank (degrade → RRF).
 - **Специи** — включён, **только best/swipe** (`SPICE_RERANK.types`), один общий вызов, degrade → исходный порядок.
 
 ```ts
@@ -171,7 +174,7 @@ npm run retrieve [id]
 - ✅ Единый честный отбор (ядро+специи) — knowledge/case/best/swipe/fact сравнимы.
 - ✅ Гейты и money-фильтр убирают слабые/анти-паттерн факты.
 - ✅ audience по emotion (есть у всех) + fearType — без шума «только fear».
-- ✅ Rerank best/swipe с degrade; ядро/fact/audience — без него.
+- ✅ Rerank ядра и best/swipe с degrade; fact/audience — без него.
 - ✅ Полное переиспользование withRetry/prisma/env/embed-store; новая зависимость только js-tiktoken.
 - ✅ FSD: шаги изолированы, общий скор в lib/rrf; тесты на чистые функции + degrade.
 

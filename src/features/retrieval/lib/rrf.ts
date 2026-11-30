@@ -30,3 +30,15 @@ export function rrfScore(rank: number, anchor: AnchorProfile, cand: ScoredChunk)
   const fresh = RRF_WEIGHTS.fresh * Math.pow(1 - cand.depletion, FRESH_ALPHA);
   return base * (1 + PRIOR_K * prior) + fresh;
 }
+
+// Presence — ОТНОСИТЕЛЬНЫЙ бонус внутри набора: насколько кандидат полнее остальных.
+// Не абсолют («больше полей = больше»), а разница заполненности vs другие → 0..1.
+export function applyPresence(anchor: AnchorProfile, scored: ScoredChunk[]): ScoredChunk[] {
+  if (scored.length === 0) return scored;
+  const filled = scored.map((c) => applicableDims(anchor, c).length);
+  const max = Math.max(...filled);
+  const min = Math.min(...filled);
+  const spread = max - min;
+  if (spread <= 0) return scored; // все одинаковы по заполненности → бонус не нужен
+  return scored.map((c, i) => ({ ...c, score: c.score + RRF_WEIGHTS.presence * ((filled[i] - min) / spread) }));
+}

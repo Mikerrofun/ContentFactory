@@ -1,7 +1,7 @@
 // Специя best (эталон стиля): recall → semantic-гейт 0.55 → честный rrfScore → cap.
 import { SPICE_CAPS, SPICE_SEM_GATE } from "../../config/retrieval.config";
 import { prisma } from "../../lib/prisma";
-import { rrfScore } from "../../lib/rrf";
+import { applyPresence, rrfScore } from "../../lib/rrf";
 import type { AnchorProfile, ScoredChunk } from "../../types/retrieval.types";
 import { asMarkers, makeChunk, parseVector, semanticScore } from "./common";
 
@@ -28,8 +28,7 @@ export async function selectBest(profile: AnchorProfile): Promise<ScoredChunk[]>
     .filter((x) => x.sem >= SPICE_SEM_GATE)
     .sort((a, b) => b.sem - a.sem);
 
-  return gated
-    .map((x, i) => ({ ...x.c, score: rrfScore(i + 1, profile, x.c) }))
+  return applyPresence(profile, gated.map((x, i) => ({ ...x.c, score: rrfScore(i + 1, profile, x.c) })))
     .sort((a, b) => b.score - a.score)
     .slice(0, SPICE_CAPS.best);
 }

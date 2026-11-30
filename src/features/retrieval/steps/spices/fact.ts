@@ -1,7 +1,7 @@
 // Специя fact (number-guard): recall → canPublish∈{yes,partial} → без money-паттернов → rrfScore → cap.
 import { FACT_EXCLUDE_PATTERNS, SPICE_CAPS } from "../../config/retrieval.config";
 import { prisma } from "../../lib/prisma";
-import { rrfScore } from "../../lib/rrf";
+import { applyPresence, rrfScore } from "../../lib/rrf";
 import type { AnchorProfile, CanPublish, ScoredChunk } from "../../types/retrieval.types";
 import { makeChunk, parseVector, semanticScore, strArray } from "./common";
 
@@ -33,8 +33,7 @@ export async function selectFact(profile: AnchorProfile): Promise<ScoredChunk[]>
     .map((c) => ({ c, sem: semanticScore(profile, c) }))
     .sort((a, b) => b.sem - a.sem);
 
-  return candidates
-    .map((x, i) => ({ ...x.c, score: rrfScore(i + 1, profile, x.c) }))
+  return applyPresence(profile, candidates.map((x, i) => ({ ...x.c, score: rrfScore(i + 1, profile, x.c) })))
     .sort((a, b) => b.score - a.score)
     .slice(0, SPICE_CAPS.fact);
 }

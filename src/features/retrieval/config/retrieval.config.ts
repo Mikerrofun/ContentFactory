@@ -17,6 +17,7 @@ export const RRF_WEIGHTS = {
   fear: 0.15,
   topic: 0.1,
   fresh: 0.15,
+  presence: 0.1, // ОТНОСИТЕЛЬНЫЙ бонус за заполненность (разница vs другие кандидаты, не абсолют)
 } as const;
 
 // Шаг 3. Фильтр depletion (0 = свежий, 1 = исчерпан).
@@ -26,8 +27,8 @@ export const DEPLETION_TAU = 0.7; // выше — ресурса почти не
 export const MMR_LAMBDA = 0.7; // λ·relevance − (1−λ)·max_sim
 export const MMR_OUT = 12; // сколько оставляем после MMR (ядро)
 
-// Шаг 5. Rerank ЯДРА (выключен: rerank нужен только best/swipe).
-export const RERANK_ENABLED = false;
+// Шаг 5. Rerank ЯДРА (knowledge/case) + best/swipe. Degrade → RRF-порядок.
+export const RERANK_ENABLED = true;
 export const RERANK_OUT = 8; // сколько ядерных доноров берём
 
 // Состав ядра: топ-CORE_DONORS по честному скору (без per-type квот).
