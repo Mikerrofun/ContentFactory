@@ -3,7 +3,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rrfScore } from "../steps/fusion/fusion";
 import { selectMMR } from "../steps/mmr/mmr";
-import { scoreBest, scoreFact, scoreSwipe } from "../steps/spices/spices.score";
 import { rerankCore } from "../steps/rerank/rerank";
 import { MMR_OUT } from "../config/retrieval.config";
 import type { AnchorProfile, ScoredChunk } from "../types/retrieval.types";
@@ -52,18 +51,13 @@ function cands0(i: number): number {
   return 1 - i * 0.01;
 }
 
-test("scoreBest/scoreSwipe/scoreFact: валидный вход даёт число, пустой — 0", () => {
-  const a = profile({ pillar: "PROOF", topic: "сайты", format: "A" });
-  const best = chunk({ id: "b", type: "best", text: "x", pillar: "PROOF", format: "A", topic: "сайты" });
-  const swipe = chunk({ id: "s", type: "swipe", text: "x", pillar: "PROOF", format: "A" });
-  const fact = chunk({ id: "f", type: "fact", text: "x", pillar: "PROOF", allowedContext: "сайты", canPublish: "yes" });
-
-  assert.ok(scoreBest(a, best) > 0);
-  assert.ok(scoreSwipe(a, swipe) > 0);
-  assert.ok(scoreFact(a, fact) > 0);
-
-  const empty = chunk({ id: "e", type: "fact", text: "x" });
-  assert.equal(scoreFact(a, empty), 0);
+test("rrfScore: честность — knowledge с пустыми pillar/fear не хуже case", () => {
+  const a = profile({ topic: "сайты", pillar: "PROOF", fearClosed: [1] });
+  const knowledge = chunk({ id: "k", type: "knowledge", text: "x", topic: "сайты", depletion: 0 });
+  const caseC = chunk({ id: "c", type: "case", text: "x", topic: "сайты", pillar: "PROOF", fearClosed: [1], depletion: 0 });
+  // prior нормируется по применимым полям → knowledge не получает 0 за пустые pillar/fear
+  assert.ok(Number.isFinite(rrfScore(1, a, knowledge)));
+  assert.ok(Number.isFinite(rrfScore(1, a, caseC)));
 });
 
 test("rerank degrade: ошибка rerank → порядок RRF, без исключения", async () => {

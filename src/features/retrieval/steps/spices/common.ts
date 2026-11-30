@@ -1,5 +1,5 @@
-// Общее для специй: pure-хелперы + recall-скор + общий rerank. Типы-строки БД — в своих файлах.
-import { RERANK_ENABLED, SPICE_SEMANTIC } from "../../config/retrieval.config";
+// Общее для специй: pure-хелперы + semantic + общий rerank (только best/swipe).
+import { RERANK_DOC_CHARS, SPICE_RERANK } from "../../config/retrieval.config";
 import { cosine } from "../../lib/matching";
 import { rerank } from "../../lib/rerank";
 import { withRetry } from "../../lib/retry";
@@ -38,29 +38,24 @@ export function parseVector(text: string | null): number[] | null {
   }
 }
 
-// Косинус якоря к специи, сжатый в 0..1 (semantic-сигнал).
+// Косинус якоря к специи, сжатый в 0..1 (semantic-сигнал / recall-гейт).
 export function semanticScore(profile: AnchorProfile, c: ScoredChunk): number {
   if (!profile.embedding || !c.embedding) return 0;
   return Math.max(0, Math.min(1, cosine(profile.embedding, c.embedding)));
-}
-
-// Итог: blend semantic+metadata по типу якоря (knowledge → semantic основной).
-export function blendScore(profile: AnchorProfile, c: ScoredChunk, metadata: number): number {
-  const b = profile.type === "knowledge" ? SPICE_SEMANTIC.blend.knowledge : SPICE_SEMANTIC.blend.case;
-  return b.semantic * semanticScore(profile, c) + b.metadata * metadata;
 }
 
 export function takeTop(list: ScoredChunk[], n: number): ScoredChunk[] {
   return [...list].sort((a, b) => b.score - a.score).slice(0, n);
 }
 
-// Общий rerank по best+swipe+fact (один вызов). Degrade → blend-порядок.
+// Rerank только для типов из SPICE_RERANK.types (best/swipe). Degrade → исходный порядок.
 export async function rerankSpices(profile: AnchorProfile, lists: Record<SemanticType, ScoredChunk[]>): Promise<void> {
-  if (!RERANK_ENABLED) return;
-  const all = [...lists.best, ...lists.swipe, ...lists.fact];
+  if (!SPICE_RERANK.enabled) return;
+  const targets = SPICE_RERANK.types as readonly SemanticType[];
+  const all = targets.flatMap((t) => lists[t]);
   if (all.length === 0) return;
-  const docs = all.map((c) => c.text.slice(0, SPICE_SEMANTIC.rerankDocChars));
-  const query = profile.text.slice(0, SPICE_SEMANTIC.rerankDocChars);
+  const docs = all.map((c) => c.text.slice(0, RERANK_DOC_CHARS));
+  const query = profile.text.slice(0, RERANK_DOC_CHARS);
   try {
     const hits = await withRetry(() => rerank({ query, documents: docs, topN: all.length }), { attempts: 3, backoffMs: 800 });
     const byIndex = new Map(hits.map((h) => [h.index, h.relevanceScore]));
@@ -69,6 +64,6 @@ export async function rerankSpices(profile: AnchorProfile, lists: Record<Semanti
       if (s !== undefined) c.score = s;
     });
   } catch (e) {
-    console.error(`[spices] rerank degrade на blend-порядок: ${(e as Error).message}`);
+    console.error(`[spices] rerank degrade на исходный порядок: ${(e as Error).message}`);
   }
 }

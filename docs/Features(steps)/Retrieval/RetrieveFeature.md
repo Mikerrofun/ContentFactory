@@ -1,44 +1,26 @@
 ---
 
-**Дата:** 29.11.2026
+**Дата:** 30.11.2026
 **Теги:** #features #retrieval #rag
 
 ---
 
 ## 1. Зачем
 
-Раньше «входом» в генерацию был текст-запрос, который надо было отдельно классифицировать. В новой схеме **якорь — это готовый чанк ядра** (`case`/`knowledge`), отдельная строка-вход не нужна: тема берётся из полей якоря (`topic`/`pillar`/`fearClosed`/…). Нужно собрать **бандл контекста вокруг якоря** за один вызов: ядро (фактурные соседи) + обвязка (эталон стиля, морф-шаблон, факты-гарды, язык аудитории), уложившись в бюджет и не таща мусор.
+Якорь — готовый чанк ядра (`case`/`knowledge`), отдельная строка-вход не нужна: тема берётся из полей якоря. Задача — собрать **бандл контекста вокруг якоря** за один вызов: ядро (фактурные соседи) + обвязка (эталон стиля, морф-шаблон, факты-гарды, язык аудитории), в бюджете и без мусора.
 
-Ключевая идея — **два тракта**: ядро (`case`/`knowledge`) идёт через воронку `vector → RRF → depletion → MMR → rerank`; специи (`fact`/`best`/`swipe`/`audience`) добираются по метаданным **и семантике** и **минуют ядро** (в RRF/ядро не сливаются). Это v1: без FTS, без записи бандла в БД, без джокеров — результат возвращается объектом.
+Архитектура: **единый честный отбор** для `knowledge/case/best/swipe/fact` (вектор + per-type RRF + гейт + MMR), `audience` — по `emotion`/`fearType` (без вектора). Rerank — только `best/swipe`. v1: без FTS, без записи в БД, без джокеров.
 
 ## 2. Где/что уже было
 
-Задача была **не писать новую инфраструктуру, а переиспользовать существующую** и добавить один изолированный FSD-модуль `src/features/retrieval/`.
-
-Переиспользовано как есть:
+Переиспользовано (новой инфраструктуры нет): `shared/lib/net/with-retry`, `db/prisma`, `config/env`, `lib/embed/*` (образец SQL к `chunkEmbedding`, векторы читаем — не считаем), `lib/llm/*` (образец rerank-клиента). Схема БД не менялась; применена только миграция данных `UPDATE "Chunk" SET "depletion"=0`.
 
 ```ts
 // src/features/retrieval/lib/retry.ts
 export { withRetry, RetryableError, isRetryableStatus, isRetryableError } from "@/shared/lib/net/with-retry";
-export type { WithRetryOptions } from "@/shared/lib/net/with-retry";
-```
-
-```ts
 // src/features/retrieval/lib/prisma.ts
 export { prisma } from "@/db/prisma";
 ```
-
-```ts
-// src/features/retrieval/config/models.config.ts
-import { config } from "@/config/env";
-export const EMBED = { model: config.EMBEDDING_MODEL, inputType: config.EMBEDDING_INPUT_TYPE, dims: config.EMBEDDING_DIM } as const;
-export const RERANK = { model: "cohere/rerank-5-fast", baseUrl: config.OPENROUTER_BASE_URL, apiKeyEnv: "OPENROUTER_API_KEY" } as const;
-```
-
-- `src/scripts/chunking/lib/embed/*` — образец SQL к `chunkEmbedding` (каст `::vector`). Вектор якоря/специй **читаем из БД, не пересчитываем**.
-- `src/scripts/chunking/lib/llm/*` — образец rerank-клиента (тот же транспорт, `RetryableError`/`isRetryableStatus`).
-
-Новый код — только модуль retrieval. Схема БД **не менялась**; миграция данных — `UPDATE "Chunk" SET "depletion"=0` (одна, применена).
 
 ## 3. Реализация
 
@@ -46,259 +28,165 @@ export const RERANK = { model: "cohere/rerank-5-fast", baseUrl: config.OPENROUTE
 
 ```
 src/features/retrieval/
-  index.ts            # оркестратор: retrieveBundle() — единственное место с порядком шагов
-  run.ts              # CLI: npm run retrieve [anchorId] → бандл в консоль (в БД не пишет)
-  config/  types/  lib/
-  steps/  anchor/ profile/ recall/ fusion/ depletion/ mmr/ rerank/ spices/ assemble/
+  index.ts  run.ts
+  config/  types/  lib/{retry,prisma,rerank,matching,rrf}.ts
+  steps/  anchor/ profile/ recall/ fusion/ depletion/ mmr/ rerank/
+          spices/{spices,common,best,swipe,fact,audience,caseProof}.ts
+          assemble/
 ```
 
-**Правило:** шаги не импортируют друг друга — порядок знает только `index.ts`. Типизация — в `types/`, константы — в `config/`.
+Шаги не импортируют друг друга; общий честный скор — в `lib/rrf.ts` (его используют и ядро, и специи).
 
 ### 3.1 Контракт и роли
 
 ```ts
-// src/features/retrieval/types/retrieval.types.ts
-export interface BundleResult {
-  context: string; chunks: ContextChunk[]; composition: Composition;
-  counters: Counters; truncated: boolean; anchor: { id: string; profile: AnchorProfile };
-}
+// types/retrieval.types.ts
 export type Role = "anchor" | "donor" | "case_proof" | "best" | "swipe" | "fact" | "audience";
+// config/roles.config.ts — статика (best/fact/swipe) выше исчерпываемого case
+export const ROLE_PRIORITY = { anchor:0, donor:1, best:2, fact:3, swipe:4, case_proof:5, audience:6 };
 ```
 
-Приоритет ролей (меньше — главнее). **Статика (best/swipe/fact) выше исчерпываемого case; knowledge-донор — субстанция, высоко:**
+Роль по типу: `knowledge→donor` (высоко), `case→case_proof` (низко). `case_proof` — 2-3 case-соседа по `fearClosed`.
+
+### 3.2 Профиль якоря (+embedding) и выбор якоря
+
+`buildProfile` читает поля + `text` + `chunkEmbedding`. Якорь выбирается `pickAnchor()` — взвешенно-случайно по `(1−depletion)^α` из ядра (все 0 → равномерно).
 
 ```ts
-// src/features/retrieval/config/roles.config.ts
-export const ROLE_PRIORITY: Record<Role, number> = {
-  anchor: 0, donor: 1, best: 2, fact: 3, swipe: 4, case_proof: 5, audience: 6,
-};
+// steps/anchor/anchor.ts
+const weights = rows.map((r) => Math.pow(1 - r.depletion, alpha));
+// …взвешенный случайный выбор id…
 ```
 
-Роль присваивается **по типу** (не по «попал в 8»): `knowledge → donor` (высоко), `case → case_proof` (низко, исчерпываемое). `case_proof` — подвыбор case-соседей по пересечению `fearClosed` (2-3, идут первыми среди case).
+### 3.3 Recall (ядро) + честный RRF
 
-### 3.2 Шаг 0 — Профиль якоря
-
-Читает из `Chunk` поля + `text` + `chunkEmbedding` (вектор нужен recall и семантике специй):
+Ядро: косинус к `profile.embedding`, гейт `≥0.55`, K=120. Честный скор — общий `lib/rrf.ts`: приоры = **взвешенное среднее по применимым к типу полям** (не сумма), база отдельно.
 
 ```ts
-// src/features/retrieval/steps/profile/profile.ts
-export async function buildProfile(anchorId: string): Promise<AnchorProfile> {
-  const rows = await prisma.$queryRaw<ProfileRow[]>`
-    SELECT id, type, text, topic, pillar, "sScheme", "closingType", format,
-           "fearClosed", markers, emotion, depletion, "chunkEmbedding"::text AS embedding
-    FROM "Chunk" WHERE id = ${anchorId}`;
-  // …маппинг; якорь обязан быть case/knowledge…
-}
-```
-
-### 3.2a Выбор якоря по depletion
-
-Якорь ищется **взвешенно-случайно по `(1−depletion)^α`** из ядра (case/knowledge): свежий → выше шанс, исчерпанный → ниже; все 0 → равномерно.
-
-```ts
-// src/features/retrieval/steps/anchor/anchor.ts
-export async function pickAnchor(alpha = FRESH_ALPHA): Promise<string> {
-  const rows = await prisma.$queryRaw<Array<{ id: string; depletion: number }>>`
-    SELECT id, depletion FROM "Chunk" WHERE type IN ('case', 'knowledge')`;
-  const weights = rows.map((r) => Math.pow(1 - r.depletion, alpha));
-  const total = weights.reduce((a, b) => a + b, 0);
-  if (total <= 0) return rows[Math.floor(Math.random() * rows.length)].id; // всё исчерпано → равномерно
-  let r = Math.random() * total;
-  for (let i = 0; i < rows.length; i += 1) { r -= weights[i]; if (r <= 0) return rows[i].id; }
-  return rows[rows.length - 1].id;
-}
-```
-
-CLI: без аргумента → `pickAnchor()`, с аргументом → конкретный id (детерминизм/смоук).
-
-### 3.3 Шаг 1 — Vector recall (только ядро)
-
-Вектор якоря — из `profile.embedding` (не пересчитываем). Косинус к ядру через pgvector `<=>`, `score = 1 − (anchor <=> cand)`, ворота `≥0.55`, `K≈120`.
-
-```ts
-// src/features/retrieval/steps/recall/recall.ts
-const literal = `[${profile.embedding!.join(",")}]`;
-const rows = await prisma.$queryRaw<RecallRow[]>`
-  SELECT …, "chunkEmbedding"::text AS embedding,
-         1 - ("chunkEmbedding" <=> ${literal}::vector) AS score
-  FROM "Chunk"
-  WHERE type IN ('case', 'knowledge') AND "chunkEmbedding" IS NOT NULL
-    AND 1 - ("chunkEmbedding" <=> ${literal}::vector) >= ${RECALL_GATE}
-  ORDER BY score DESC LIMIT ${RECALL_K}`;
-```
-
-### 3.4 Шаг 2 — Честный RRF
-
-Приоры нормируются **по применимым к типу измерениям** (взвешенное среднее, не сумма) — knowledge без pillar/scheme/fear не «проваливается» за пустые поля.
-
-```ts
-// src/features/retrieval/steps/fusion/fusion.ts
-function applicableDims(anchor, cand) {
-  const dims = [{ w: RRF_WEIGHTS.type, value: matchType(anchor, cand) }];
-  if (anchor.pillar && cand.pillar) dims.push({ w: RRF_WEIGHTS.pillar, value: matchPillar(anchor, cand) });
-  if ((anchor.sScheme && cand.sScheme) || (anchor.closingType && cand.closingType) || (anchor.format && cand.format))
-    dims.push({ w: RRF_WEIGHTS.scheme, value: matchScheme(anchor, cand) });
-  if (anchor.fearClosed.length && (cand.fearClosed?.length ?? 0) > 0)
-    dims.push({ w: RRF_WEIGHTS.fear, value: matchFear(anchor, cand) });
-  if (anchor.topic && cand.topic) dims.push({ w: RRF_WEIGHTS.topic, value: matchTopic(anchor, cand) });
-  return dims;
-}
+// lib/rrf.ts
 export function rrfScore(rank, anchor, cand) {
   const base = 1 / (RRF_K + rank);
-  const dims = applicableDims(anchor, cand);
-  const wsum = dims.reduce((s, d) => s + d.w, 0);
-  const prior = wsum > 0 ? dims.reduce((s, d) => s + d.w * d.value, 0) / wsum : 0; // 0..1
-  const fresh = RRF_WEIGHTS.fresh * Math.pow(1 - cand.depletion, FRESH_ALPHA);
-  return base * (1 + PRIOR_K * prior) + fresh;
+  const dims = applicableDims(anchor, cand);           // только заполненные у обоих
+  const wsum = dims.reduce((s,d)=>s+d.w,0);
+  const prior = wsum ? dims.reduce((s,d)=>s+d.w*d.value,0)/wsum : 0; // 0..1
+  return base * (1 + PRIOR_K * prior) + RRF_WEIGHTS.fresh * Math.pow(1 - cand.depletion, FRESH_ALPHA);
 }
 ```
 
-`base` (embedding-ранг) отдельно, приоры только усиливают в `(1+PRIOR_K·prior)`. Квот per-type нет: честный скор сравним между case/knowledge → доноры = просто топ-8 по скору.
+`applicableDims`: type всегда; pillar/scheme/fear/topic — только если заполнены у обоих. Поэтому knowledge (без pillar/fear) не «проваливается» за пустые поля, и case/knowledge/best/swipe/fact сравнимы.
 
-### 3.5–3.6 Depletion и MMR
+### 3.4 Depletion + MMR (ядро)
 
-```ts
-// src/features/retrieval/steps/depletion/depletion.ts
-export function filterDepletion(cands) { return cands.filter((c) => c.depletion <= DEPLETION_TAU); } // τ=0.7
-```
+`filterDepletion` (≤0.7) → `selectMMR` (λ=0.7, ~12).
 
-```ts
-// src/features/retrieval/steps/mmr/mmr.ts — λ·relevance − (1−λ)·max_sim(к выбранным), λ=0.7 → ~12
-```
+### 3.5 Rerank
 
-### 3.7 Шаг 5 — Rerank ядра (toggle + degrade)
-
-`cohere/rerank-5-fast` (OpenRouter `/rerank`), только ядро. Упал/выключен → порядок RRF. `deps` — для теста degrade.
+- **Ядро** — выключено (`RERANK_ENABLED=false`), доноры = топ-8 по скору.
+- **Специи** — включён, **только best/swipe** (`SPICE_RERANK.types`), один общий вызов, degrade → исходный порядок.
 
 ```ts
-// src/features/retrieval/steps/rerank/rerank.ts
-if (!enabled) return fallback;                       // MVP toggle off
-try { /* withRetry(rerank) → sort by relevance_score → top RERANK_OUT */ }
-catch { return fallback; }                            // degrade
-```
-
-### 3.8 Шаг 6 — Специи: метаданные + семантика (best/swipe/fact), audience — нет
-
-Для `best/swipe/fact` — recall по `chunkEmbedding` якоря (векторы уже есть) → blend → общий rerank → cap. `audience` — без вектора (fear/дефолт).
-
-```ts
-// src/features/retrieval/steps/spices/spices.ts
-function semanticScore(profile, c) {
-  if (!profile.embedding || !c.embedding) return 0;
-  return Math.max(0, Math.min(1, cosine(profile.embedding, c.embedding)));
-}
-function blendScore(profile, c, metadata) {
-  const b = profile.type === "knowledge" ? SPICE_SEMANTIC.blend.knowledge   // semantic 0.75 / meta 0.25
-                                        : SPICE_SEMANTIC.blend.case;        // semantic 0.40 / meta 0.60
-  return b.semantic * semanticScore(profile, c) + b.metadata * metadata;
-}
-// selectBest/selectSwipe/selectFact: rows c "chunkEmbedding" → blendScore → sort → slice(topN[type])
-// rerankSpices: один общий rerank по best+swipe+fact (docs обрезаны до rerankDocChars), degrade → blend-порядок
-// takeTop: после rerank → rerankOut[type]
-```
-
-Числа (`config`): topN `best 20 / swipe 20 / fact 25`; rerankOut `best 5 / swipe 3 / fact 15`; `fact` cap = 15. Метаданные-скоринг — `spices.score.ts` (`scoreBest/scoreSwipe/scoreFact`, чистые, тестируемые). `case_proof` — пересечение `fearClosed` с якорем, 2-3 из доноров.
-
-### 3.9 Шаг 7 — Assemble (бюджет 50k)
-
-`js-tiktoken` (`encodingForModel("gpt-4o")`), бюджет **50000 токенов только на бандл** (система/правила/гард — отдельно). Порядок — по приоритету ролей (best выше case), затем по скору. Атомарно: не влезает — блок отбрасывается целиком, `truncated`.
-
-```ts
-// src/features/retrieval/steps/assemble/assemble.ts
-const role: Role = d.type === "case" ? "case_proof" : "donor"; // роль по типу
-// sort: ROLE_PRIORITY → case_proof-доказательства вперёд → score
-if (unit.role !== "anchor" && used + tokens > BUDGET_TOKENS) { truncated = true; continue; }
-```
-
-Рендер: `swipe` — `text` + `structure`/`patternsToBorrow`/`doNotCopy`; `best` — `text`; `fact` — `text`+`allowedContext`/`forbidden`; `audience` — фразы; `donor`/`case_proof` — `text`.
-
-### 3.10 Оркестратор и CLI
-
-```ts
-// src/features/retrieval/index.ts
-export async function retrieveBundle(input: BundleInput): Promise<BundleResult> {
-  const profile = await buildProfile(input.anchorId);
-  const recall = await recallCore(profile);
-  const fused = fuseRRF(recall, profile);
-  const survived = filterDepletion(fused);
-  const mmr = selectMMR(survived);
-  const reranked = await rerankCore(profile.text, mmr);
-  const donors = reranked.slice(0, CORE_DONORS);               // топ-8 по честному скору
-  const { spices, caseProofIds } = await collectSpices(profile, donors);
-  return assembleBundle({ profile, donors, caseProofIds, spices, counters });
+// steps/spices/common.ts
+export async function rerankSpices(profile, lists) {
+  if (!SPICE_RERANK.enabled) return;
+  const all = SPICE_RERANK.types.flatMap((t) => lists[t]); // только best/swipe
+  // withRetry(rerank) → relevance_score по индексу; docs обрезаны до RERANK_DOC_CHARS
 }
 ```
 
+### 3.6 Специи (best/swipe/fact — единый честный отбор; audience — emotion/fear)
+
+Все, кроме audience, идут через **тот же `rrfScore`**, что и ядро:
+
 ```ts
-// src/features/retrieval/run.ts
-const arg = process.argv.slice(2).find((a) => !a.startsWith("--"));
-const anchorId = arg ?? (await pickAnchor());
+// steps/spices/best.ts (swipe.ts — аналогично)
+const gated = rows.map(toChunk)
+  .map((c) => ({ c, sem: semanticScore(profile, c) }))
+  .filter((x) => x.sem >= SPICE_SEM_GATE)             // 0.55 для best/swipe
+  .sort((a,b) => b.sem - a.sem);
+return gated.map((x,i) => ({ ...x.c, score: rrfScore(i+1, profile, x.c) }))
+  .sort((a,b) => b.score - a.score).slice(0, SPICE_CAPS.best);
 ```
 
-### 3.11 Что НЕ тронуто / данные
+- **fact** — без semantic-гейта; фильтр `canPublish∈{yes,partial}` + **исключение money/number-promise паттернов** (`FACT_EXCLUDE_PATTERNS`: обеща/гаранти/заработ/доход/прибыл/выручк/миллион/млн/«N руб/₽/$»).
+- **audience** — без вектора: `(emotion==anchor.emotion) + (fearType==anchor.fearClosed[0])`, cap 5; если пусто → дефолт 3. emotion есть у всех, fearType — у части.
+- **cap'ы** (max, состав не фиксируем): `best 3 / swipe 2 / fact 10 / audience 5`.
+- **case_proof** — 2-3 case-донора по пересечению `fearClosed`.
 
-- Схема БД — без миграции (все поля `Chunk` уже есть). Применена только миграция данных `depletion=0`.
-- `embed.ts`/`lib/embed/*` — без правок (векторы читаем).
-- `case/load.ts` — `create` теперь `depletion: 0` (было 1.0).
-- `knowledge` facts — зафиксировано `FACTS_MIN=MAX=5` (было 3-7), перегенерировано (3 чанка).
-- Запись бандла в БД, FTS, джокеры, swipe-cooldown — вне MVP.
+### 3.7 Assemble (бюджет 50k)
 
-## 4. UI (если применимо)
+`js-tiktoken` (`gpt-4o`), 50000 токенов на бандл. Порядок по приоритету ролей, атомарный дроп по бюджету, `truncated`. Рендер: swipe — text+structure/patterns/doNotCopy; best — text; fact — text+allowedContext/forbidden; audience — фразы; donor/case_proof — text.
 
-Не применимо — CLI/бэкенд. Точка входа: `npm run retrieve [anchorId]`.
+### 3.8 Оркестратор / CLI
+
+```ts
+// index.ts
+const profile = await buildProfile(input.anchorId);
+const recall = await recallCore(profile);
+const fused = fuseRRF(recall, profile);
+const survived = filterDepletion(fused);
+const mmr = selectMMR(survived);
+const reranked = await rerankCore(profile.text, mmr);
+const donors = reranked.slice(0, CORE_DONORS);          // топ-8 по честному скору
+const { spices, caseProofIds } = await collectSpices(profile, donors);
+return assembleBundle({ profile, donors, caseProofIds, spices, counters });
+```
+
+CLI: `npm run retrieve [anchorId]` (без id → `pickAnchor()`).
+
+### 3.9 Что НЕ тронуто / данные
+
+Схема БД без миграций (только `depletion=0`); `case/load create→0`; knowledge facts=5 (перегенерированы); `embed.ts` без правок. Запись бандла/FTS/джокеры — вне MVP.
+
+## 4. UI
+
+Не применимо — CLI/бэкенд.
 
 ## 5. Поток данных
 
 ```
-npm run retrieve [KNOW-0001]
-↓
-run.ts: anchorId = arg ?? pickAnchor()  (взвешенно по (1−depletion)^α)
-↓
-buildProfile(anchorId) → SELECT Chunk (+chunkEmbedding) → AnchorProfile
-↓
-recallCore(profile) → косинус profile.embedding к ядру, ≥0.55 → ScoredChunk[] (топ-120, +embedding)
-↓
-fuseRRF → rrfScore = base·(1+PRIOR_K·prior) + fresh (prior — среднее по применимым полям) → топ-50
-↓
-filterDepletion(≤0.7) → selectMMR → ~12 → rerankCore → 8 → donors = top-8 по скору
-↓
-collectSpices(profile, donors):
-   best/swipe/fact: recall по chunkEmbedding → blend(semantic+metadata) → общий rerank → takeTop(cap)
-   audience: fearType/дефолт (без вектора)
-   case_proof: 2-3 case-донора по fearClosed
-↓
-assembleBundle → секции по приоритету ролей (best выше case), атомарный дроп по бюджету 50k
-↓
-stdout: composition / counters / context (в БД не пишем)
+npm run retrieve [id]
+↓ run.ts: id = arg ?? pickAnchor() (по (1−depletion)^α)
+↓ buildProfile → AnchorProfile(+embedding)
+↓ recallCore: косинус к ядру ≥0.55 → топ-120 (+embedding)
+↓ fuseRRF (честный rrfScore) → топ-50 → filterDepletion(≤0.7) → selectMMR(~12) → rerankCore(off)→8
+↓ donors = top-8
+↓ collectSpices:
+    best/swipe: recall → sem≥0.55 → rrfScore → rerank → cap
+    fact: canPublish + без money → rrfScore → cap
+    audience: emotion+fearType → cap
+    case_proof: 2-3 case по fearClosed
+↓ assemble (роли, бюджет 50k) → stdout (в БД не пишем)
 ```
 
-Основные функции (вход → выход → зачем):
+## 6. Почему так
 
-- `pickAnchor()` → `id` — якорь по свежести.
-- `buildProfile(id)` → `AnchorProfile` (+embedding) — «запрос».
-- `recallCore(profile)` → `ScoredChunk[]` — соседи по embedding.
-- `fuseRRF(recall, anchor)` → `ScoredChunk[]` — честный многомерный рейтинг.
-- `filterDepletion` / `selectMMR` → `ScoredChunk[]` — отсев/разнообразие.
-- `rerankCore(text, cands, deps?)` → `ScoredChunk[]` — точный порядок ядра (degrade).
-- `collectSpices(profile, donors)` → `{ spices, caseProofIds }` — обвязка (метаданные+семантика).
-- `assembleBundle(params)` → `BundleResult` — текст + состав + след воронки.
-
-## 6. Почему так, а не иначе
-
-1. **Два тракта.** Ядро — воронка; специи — метаданные+семантика, минуя ядро. Rerank ядра не режет факты/аудиторию.
-2. **Честный RRF.** Приоры — среднее по применимым полям, база отдельно; иначе case с большим числом заполненных полей всегда бьёт knowledge. Квот нет — доноры = топ-8 по скору.
-3. **Роль по типу, не по «попал в 8».** case (исчерпываемый) всегда низко; best/fact (статика) выше.
-4. **Якорь по depletion.** Свежий чанк带锚 чаще; бэкфилл `depletion=0` единообразен.
-5. **Семантика специй.** У knowledge нет pillar — без вектора best/fact не отбирались; для knowledge semantic основной, для case — бленд с метаданными. audience — без вектора (сырой язык).
-6. **Rerank с degrade + toggle.** Падение не роняет бандл.
-7. **Атомарный бюджет 50k.** Качество > цена; блок не режется, `truncated` честно сигналит.
+1. **Единый честный скор (lib/rrf)** для ядра и best/swipe/fact — сравнимы, без «у кого больше полей».
+2. **Гейты:** ядро/best/swipe — 0.55; fact — canPublish + money-фильтр; audience — emotion/fear (без скора).
+3. **Rerank только best/swipe** — у них хорошие тексты; ядро/fact/audience не трогаем.
+4. **Без квот и целей** — доноры = топ-8 по скору, специи — cap + релевантность (разные количества ок).
+5. **Rerank с degrade**, `withRetry`, атомарный бюджет.
 
 ## Преимущества
 
-- ✅ Один вызов → бандл + `composition`/`counters`/`truncated`.
-- ✅ Честный RRF: case и knowledge сравнимы, доноры — просто топ-8 по скору (без квот).
-- ✅ Роли по типу: статика (best/fact/swipe) выше исчерпываемого case.
-- ✅ Семантический тракт специй (best/swipe/fact) — работает и для knowledge-якоря; audience без шума.
-- ✅ Полное переиспользование `withRetry`/`prisma`/`env`/`embed`-store; новых зависимостей, кроме `js-tiktoken`.
-- ✅ FSD: шаги изолированы, порядок только в `index.ts`; типы/константы разнесены.
-- ✅ Отказоустойчивость: rerank degrade, `withRetry`, env-ошибка с именем; тесты на чистые функции + degrade.
+- ✅ Единый честный отбор (ядро+специи) — knowledge/case/best/swipe/fact сравнимы.
+- ✅ Гейты и money-фильтр убирают слабые/анти-паттерн факты.
+- ✅ audience по emotion (есть у всех) + fearType — без шума «только fear».
+- ✅ Rerank best/swipe с degrade; ядро/fact/audience — без него.
+- ✅ Полное переиспользование withRetry/prisma/env/embed-store; новая зависимость только js-tiktoken.
+- ✅ FSD: шаги изолированы, общий скор в lib/rrf; тесты на чистые функции + degrade.
+
+## 7. Что изменилось (v2, относительно первой версии)
+
+- **Единый честный скор** `lib/rrf.ts` теперь и для специй (best/swipe/fact), не только для ядра — сравнимы с case/knowledge.
+- **Гейты:** recall 0.55 (ядро) + semantic 0.55 (best/swipe); `fact` — `canPublish∈{yes,partial}` + **исключение money/number-promise** (`FACT_EXCLUDE_PATTERNS`).
+- **audience** — по `emotion` (есть у всех) + `fearType` (если есть), без вектора; cap 5.
+- **Rerank** включён **только для best/swipe** (`SPICE_RERANK`), с degrade; ядро/fact/audience — без rerank.
+- **cap'ы** вместо «сколько влезет»: best 3 / swipe 2 / fact 10 / audience 5; доноры = топ-8 по скору (без per-type квот).
+- **Бюджет** 50k; **без composition targets** (разные количества, ограничение — cap + релевантность).
+- **spices.ts** разбит на по-типовые файлы (`best/swipe/fact/audience/caseProof` + `common`), в `spices.ts` — только оркестратор.
+- **Якорь** — `pickAnchor()` по `(1−depletion)^α`; миграция `depletion=0`; knowledge facts=5.
+
+### Сравнение прогонов (KNOW-0001)
+
+- Прошлая версия: `docs/System/Retrieval/runs/KNOW-0001.bundle(version retrieve 2).md` (best 5, fact 15, audience 13 — перевес).
+- Новая: `docs/System/Retrieval/runs/KNOW-0001.bundle(new).md` (best 3, fact 10, audience 5, case 5, knowledge 2 — чище, без перевеса).
