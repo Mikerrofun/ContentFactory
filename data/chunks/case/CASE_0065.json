@@ -5,7 +5,16 @@
   "topic": "другое",
   "pillar": "PROOF",
   "sourcePath": "docs/Facts:Case:Best/CASE.md",
-  "fearClosed": null,
+  "fearClosed": [],
+  "facts": [
+    "Силов занимается недвижимостью и посетил бесплатный семинар.",
+    "На семинаре он конспектировал ключевые мысли.",
+    "Самыми полезными блоками он назвал выбор ниши и планирование проекта.",
+    "Он планирует внедрить рекомендации семинара.",
+    "Монетизацию он ожидает как следующий важный блок."
+  ],
+  "factEmbeddings": null,
+  "factsUsed": null,
   "depletion": 1,
   "cooldownUntil": null,
   "embedding": null

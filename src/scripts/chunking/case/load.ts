@@ -22,6 +22,7 @@ async function main() {
 
   let done = 0;
   for (const c of chunks) {
+    // facts/factEmbeddings/fearClosed при create не задаём — заполняет LLM-проход (llm-validate.ts case).
     const data = { type: "case" as const, text: c.text, topic: c.topic, pillar: c.pillar ? [c.pillar] : undefined, sourcePath: c.sourcePath };
     await withRetry(
       () =>

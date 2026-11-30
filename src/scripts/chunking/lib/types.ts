@@ -33,6 +33,9 @@ export interface CaseChunk {
   pillar: string | null;
   sourcePath: string;
   fearClosed: number[] | null;
+  facts: string[] | null;
+  factEmbeddings: number[][] | null;
+  factsUsed: number[] | null;
   depletion: number;
   cooldownUntil: string | null;
   embedding: null;

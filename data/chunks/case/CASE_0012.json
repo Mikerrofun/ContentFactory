@@ -5,7 +5,16 @@
   "topic": "сайты",
   "pillar": "PROOF",
   "sourcePath": "docs/Facts:Case:Best/CASE.md",
-  "fearClosed": null,
+  "fearClosed": [],
+  "facts": [
+    "Начинал с блогов, дизайна и верстки, позже пришёл в контентные проекты.",
+    "Имел доход 3 000 руб/мес.",
+    "Панически боялся SEO и избегал этой темы.",
+    "Пошёл в марафон, чтобы получить понятную систему действий и проверить её на практике.",
+    "Результат — 100 000 руб/мес, стабильно ежемесячно."
+  ],
+  "factEmbeddings": null,
+  "factsUsed": null,
   "depletion": 1,
   "cooldownUntil": null,
   "embedding": null
