@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
+import { config } from "../../../../config/env";
+import { withRetry } from "../../../../shared/lib/net/with-retry";
 import { readChunkTree } from "../../lib/fs";
+import { embedBatch, type EmbedRequest } from "../../lib/embed";
 import {
   LLM_CONCURRENCY,
   VALIDATE_ATTEMPTS,
@@ -10,9 +13,15 @@ import {
 import type { CaseChunk } from "../../lib/types";
 import { FEAR_REFERENCE_PATH, buildCaseMessages } from "./config";
 import { LLM_PROMPT_VERSION } from "../../lib/llm";
-import { getChunksMissing, updateFearClosed } from "./store";
+import { getChunksMissing, patchCaseJson, updateCaseFields } from "./store";
 import { validateCaseAnswer } from "./validate";
 import type { CaseRunOptions, CaseRunResult, FillOutcome, LlmChunkRow } from "./types";
+
+const EMBED_REQ: EmbedRequest = {
+  model: config.EMBEDDING_MODEL,
+  inputType: config.EMBEDDING_INPUT_TYPE,
+  dims: config.EMBEDDING_DIM,
+};
 
 // Один чанк: до VALIDATE_ATTEMPTS запросов, пока ответ не пройдёт валидацию.
 async function fillOne(row: LlmChunkRow, reference: string): Promise<FillOutcome> {
@@ -36,7 +45,7 @@ export async function runCaseLLM(opts: CaseRunOptions): Promise<CaseRunResult> {
   let rows: LlmChunkRow[] = opts.apply
     ? await getChunksMissing(opts.force)
     : readChunkTree<CaseChunk>("case")
-        .filter((c) => opts.force || c.fearClosed === null)
+        .filter((c) => opts.force || c.facts === null)
         .map((c) => ({ id: c.id, text: c.text }));
 
   if (opts.limit) rows = rows.slice(0, opts.limit);
@@ -54,7 +63,7 @@ export async function runCaseLLM(opts: CaseRunOptions): Promise<CaseRunResult> {
   };
 
   if (rows.length === 0) {
-    console.error("[llm:case] нет чанков с пустым fearClosed — сначала chunk:load --apply");
+    console.error("[llm:case] нет чанков с пустым facts — сначала chunk:load --apply");
     return result;
   }
 
@@ -75,14 +84,23 @@ export async function runCaseLLM(opts: CaseRunOptions): Promise<CaseRunResult> {
       return;
     }
     models[res.model] = (models[res.model] ?? 0) + 1;
-    if (opts.apply) await updateFearClosed(row.id, res.value, { model: res.model, version: LLM_PROMPT_VERSION });
+    if (opts.apply) {
+      // Векторы фактов считаем здесь же (тот же embed-клиент, ключ OPENROUTER_API_KEY_EMBEDING).
+      const factEmbeddings = await withRetry(() => embedBatch(res.value.facts, EMBED_REQ), { attempts: 3 });
+      await updateCaseFields(
+        row.id,
+        { ...res.value, factEmbeddings },
+        { model: res.model, version: LLM_PROMPT_VERSION },
+      );
+      patchCaseJson(row.id, res.value);
+    }
     result.filled += 1;
-    console.log(`[llm:case] ${row.id} → ${JSON.stringify(res.value.fearClosed)} (${res.model})`);
+    console.log(`[llm:case] ${row.id} → facts=${res.value.facts.length} fearClosed=${JSON.stringify(res.value.fearClosed)} (${res.model})`);
   });
 
   writeLlmReport({
     type: "case",
-    field: "fearClosed",
+    field: "facts/factEmbeddings/fearClosed",
     total: result.total,
     filled: result.filled,
     skipped: result.skipped,

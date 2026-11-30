@@ -5,7 +5,19 @@
   "topic": null,
   "pillar": "PROOF",
   "sourcePath": "docs/Facts:Case:Best/CASE.md",
-  "fearClosed": null,
+  "fearClosed": [
+    2,
+    3
+  ],
+  "facts": [
+    "Владимир начинал сайты с доходом 0 руб./мес.",
+    "Он работал параллельно с настройкой сайтов.",
+    "Около года он ждал результата без системных публикаций и почти не действовал.",
+    "К концу «Спарты» доход нового сайта составлял 3–4 тысячи.",
+    "В оба сайта вложено 200 000 руб., и инвестиции уже отбились."
+  ],
+  "factEmbeddings": null,
+  "factsUsed": null,
   "depletion": 1,
   "cooldownUntil": null,
   "embedding": null

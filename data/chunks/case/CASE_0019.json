@@ -5,7 +5,19 @@
   "topic": "сайты",
   "pillar": "PROOF",
   "sourcePath": "docs/Facts:Case:Best/CASE.md",
-  "fearClosed": null,
+  "fearClosed": [
+    1,
+    2
+  ],
+  "facts": [
+    "Героиня работала звукорежиссёром и на радио.",
+    "Стартовый доход героини составлял 5–7 тысяч рублей в месяц.",
+    "Героиня ранее запускала много проектов и бросала их.",
+    "За ~8 месяцев после марафона героиня вышла на 30 000 рублей в месяц.",
+    "Текущий результат героини — 200 000 рублей в месяц."
+  ],
+  "factEmbeddings": null,
+  "factsUsed": null,
   "depletion": 1,
   "cooldownUntil": null,
   "embedding": null
