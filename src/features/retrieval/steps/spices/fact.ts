@@ -1,9 +1,9 @@
-// Специя fact (number-guard): recall по chunkEmbedding → blend → topN; только canPublish ∈ {yes, partial}.
-import { SPICE_SEMANTIC } from "../../config/retrieval.config";
+// Специя fact (number-guard): recall → canPublish∈{yes,partial} → без money-паттернов → rrfScore → cap.
+import { FACT_EXCLUDE_PATTERNS, SPICE_CAPS } from "../../config/retrieval.config";
 import { prisma } from "../../lib/prisma";
+import { applyPresence, rrfScore } from "../../lib/rrf";
 import type { AnchorProfile, CanPublish, ScoredChunk } from "../../types/retrieval.types";
-import { blendScore, makeChunk, parseVector, strArray } from "./common";
-import { scoreFact } from "./spices.score";
+import { makeChunk, parseVector, semanticScore, strArray } from "./common";
 
 interface FactRow {
   id: string;
@@ -16,15 +16,24 @@ interface FactRow {
   embedding: string | null;
 }
 
+// Факт-анти-паттерн (обещание денег/дохода) — в бандл не берём.
+function isMoneyPromise(text: string): boolean {
+  return FACT_EXCLUDE_PATTERNS.some((re) => re.test(text));
+}
+
 export async function selectFact(profile: AnchorProfile): Promise<ScoredChunk[]> {
   const rows = await prisma.$queryRaw<FactRow[]>`
     SELECT id, text, pillar, topic, "allowedContext", forbidden, "canPublish", "chunkEmbedding"::text AS embedding
     FROM "Chunk" WHERE type = 'fact' AND "chunkEmbedding" IS NOT NULL
   `;
-  return rows
+  const candidates = rows
     .map((r) => makeChunk({ id: r.id, type: "fact", text: r.text, pillar: r.pillar, topic: r.topic, allowedContext: r.allowedContext, forbidden: strArray(r.forbidden), canPublish: r.canPublish, embedding: parseVector(r.embedding) }))
     .filter((c) => c.canPublish === "yes" || c.canPublish === "partial")
-    .map((c) => ({ ...c, score: blendScore(profile, c, scoreFact(profile, c)) }))
+    .filter((c) => !isMoneyPromise(c.text))
+    .map((c) => ({ c, sem: semanticScore(profile, c) }))
+    .sort((a, b) => b.sem - a.sem);
+
+  return applyPresence(profile, candidates.map((x, i) => ({ ...x.c, score: rrfScore(i + 1, profile, x.c) })))
     .sort((a, b) => b.score - a.score)
-    .slice(0, SPICE_SEMANTIC.topN.fact);
+    .slice(0, SPICE_CAPS.fact);
 }
