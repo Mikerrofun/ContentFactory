@@ -1,6 +1,9 @@
 // Пути и константы чанкера `knowledge` (FSD). Логика не хардкодит — берёт отсюда.
-export const KNOWLEDGE_PATH = "docs/Facts:Case:Best/KNOWLEDGE.md";
-export const SOURCE_KNOWLEDGE = "docs/Facts:Case:Best/KNOWLEDGE.md";
+export const KNOWLEDGE_PATH = "docs/Facts:Case:Best/Knowledge/KNOWLEDGE.md";
+export const SOURCE_KNOWLEDGE = "docs/Facts:Case:Best/Knowledge/KNOWLEDGE.md";
+// Второй источник (полный пайплайн с нуля).
+export const KNOWLEDGE2_PATH = "docs/Facts:Case:Best/Knowledge/KNOWLEDGE2.md";
+export const SOURCE_KNOWLEDGE2 = "docs/Facts:Case:Best/Knowledge/KNOWLEDGE2.md";
 
 // Файл-справочник тем/ниш (whitelist для knowledge.topic). Передаётся модели целиком.
 export const TOPIC_REFERENCE_PATH = "docs/Facts:Case:Best/TOPICS.md";

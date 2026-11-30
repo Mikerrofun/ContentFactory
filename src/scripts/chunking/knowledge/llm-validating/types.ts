@@ -1,13 +1,15 @@
-// Типы ответа LLM для `knowledge` (facts / topic) — в файле типов, не в логике.
+// Типы ответа LLM для `knowledge` (facts / topic / pillars) — в файле типов, не в логике.
 
 export interface KnowledgeLLMAnswer {
   facts?: unknown;
   topic?: unknown;
+  pillars?: unknown;
 }
 
 export interface KnowledgeFill {
   facts: string[];
   topic: string | null;
+  pillars: string[];
 }
 
 export type KnowledgeValidation = { ok: true; value: KnowledgeFill } | { ok: false; error: string };
@@ -23,6 +25,7 @@ export interface KnowledgeRunOptions {
   force: boolean;
   probe?: number;
   limit?: number;
+  pillarsOnly?: boolean; // дозаполнить только pillar (facts/topic/embeddings не трогаем)
 }
 
 export interface KnowledgeRunResult {

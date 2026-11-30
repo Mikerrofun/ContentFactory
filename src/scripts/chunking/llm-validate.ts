@@ -15,6 +15,7 @@ type LlmType = (typeof TYPES)[number];
 
 const APPLY = process.argv.includes("--apply");
 const FORCE = process.argv.includes("--force");
+const PILLARS_ONLY = process.argv.includes("--pillars-only");
 
 // --probe N / --probe=N: вызвать модель на N чанках, но в БД не писать.
 // --limit N / --limit=N: обработать не больше N чанков за прогон.
@@ -53,7 +54,7 @@ async function main() {
   const targets: LlmType[] = type === "all" ? [...TYPES] : [type as LlmType];
   let failed = 0;
   for (const t of targets) {
-    const opts = { apply: APPLY, force: FORCE, probe: PROBE || undefined, limit: LIMIT || undefined };
+    const opts = { apply: APPLY, force: FORCE, probe: PROBE || undefined, limit: LIMIT || undefined, pillarsOnly: PILLARS_ONLY || undefined };
     const r =
       t === "case"
         ? await runCaseLLM(opts)

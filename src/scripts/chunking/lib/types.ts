@@ -106,6 +106,7 @@ export interface KnowledgeChunk {
   facts: string[] | null;
   factEmbeddings: number[][] | null;
   factsUsed: number[] | null;
+  pillars: string[] | null; // 1–3 из 4 (PROOF/METHOD/TRUST/HUMAN); LLM
   sourcePath: string;
   depletion: number;
   embedding: null;

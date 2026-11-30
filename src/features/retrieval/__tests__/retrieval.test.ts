@@ -9,7 +9,7 @@ import type { AnchorProfile, ScoredChunk } from "../types/retrieval.types";
 
 function chunk(p: Partial<ScoredChunk> & Pick<ScoredChunk, "id" | "type" | "text">): ScoredChunk {
   return {
-    topic: null, pillar: null, sScheme: null, closingType: null, format: null,
+    topic: null, pillars: [], sScheme: null, closingType: null, format: null,
     fearClosed: null, markers: null, emotion: null, depletion: 0, embedding: null,
     canPublish: null, allowedContext: null, forbidden: null, phrase: null, fearType: null,
     whyItWorks: null, structure: null, patternsToBorrow: null, doNotCopy: null,
@@ -19,7 +19,7 @@ function chunk(p: Partial<ScoredChunk> & Pick<ScoredChunk, "id" | "type" | "text
 
 function profile(p: Partial<AnchorProfile>): AnchorProfile {
   return {
-    id: "A", type: "case", text: "anchor text", topic: null, pillar: null,
+    id: "A", type: "case", text: "anchor text", topic: null, pillars: [],
     sScheme: null, closingType: null, format: null, fearClosed: [], markers: null,
     emotion: null, depletion: 0, embedding: null, ...p,
   };
@@ -52,9 +52,9 @@ function cands0(i: number): number {
 }
 
 test("rrfScore: честность — knowledge с пустыми pillar/fear не хуже case", () => {
-  const a = profile({ topic: "сайты", pillar: "PROOF", fearClosed: [1] });
+  const a = profile({ topic: "сайты", pillars: ["PROOF"], fearClosed: [1] });
   const knowledge = chunk({ id: "k", type: "knowledge", text: "x", topic: "сайты", depletion: 0 });
-  const caseC = chunk({ id: "c", type: "case", text: "x", topic: "сайты", pillar: "PROOF", fearClosed: [1], depletion: 0 });
+  const caseC = chunk({ id: "c", type: "case", text: "x", topic: "сайты", pillars: ["PROOF"], fearClosed: [1], depletion: 0 });
   // prior нормируется по применимым полям → knowledge не получает 0 за пустые pillar/fear
   assert.ok(Number.isFinite(rrfScore(1, a, knowledge)));
   assert.ok(Number.isFinite(rrfScore(1, a, caseC)));

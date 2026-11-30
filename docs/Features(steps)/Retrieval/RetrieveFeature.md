@@ -110,7 +110,7 @@ return gated.map((x,i) => ({ ...x.c, score: rrfScore(i+1, profile, x.c) }))
   .sort((a,b) => b.score - a.score).slice(0, SPICE_CAPS.best);
 ```
 
-- **fact** — без semantic-гейта; фильтр `canPublish∈{yes,partial}` + **исключение money/number-promise паттернов** (`FACT_EXCLUDE_PATTERNS`: обеща/гаранти/заработ/доход/прибыл/выручк/миллион/млн/«N руб/₽/$»).
+- **fact** — без semantic-гейта; фильтр только `canPublish∈{yes,partial}` (контент-фильтрацию «что можно писать» не делаем — это промпт/генерация).
 - **audience** — без вектора: `(emotion==anchor.emotion) + (fearType==anchor.fearClosed[0])`, cap 5; если пусто → дефолт 3. emotion есть у всех, fearType — у части.
 - **cap'ы** (max, состав не фиксируем): `best 3 / swipe 2 / fact 10 / audience 5`.
 - **case_proof** — 2-3 case-донора по пересечению `fearClosed`.
@@ -172,7 +172,7 @@ npm run retrieve [id]
 ## Преимущества
 
 - ✅ Единый честный отбор (ядро+специи) — knowledge/case/best/swipe/fact сравнимы.
-- ✅ Гейты и money-фильтр убирают слабые/анти-паттерн факты.
+- ✅ Гейты убирают слабые факты/специи (контент-фильтры — на этапе промпта).
 - ✅ audience по emotion (есть у всех) + fearType — без шума «только fear».
 - ✅ Rerank ядра и best/swipe с degrade; fact/audience — без него.
 - ✅ Полное переиспользование withRetry/prisma/env/embed-store; новая зависимость только js-tiktoken.
@@ -181,7 +181,7 @@ npm run retrieve [id]
 ## 7. Что изменилось (v2, относительно первой версии)
 
 - **Единый честный скор** `lib/rrf.ts` теперь и для специй (best/swipe/fact), не только для ядра — сравнимы с case/knowledge.
-- **Гейты:** recall 0.55 (ядро) + semantic 0.55 (best/swipe); `fact` — `canPublish∈{yes,partial}` + **исключение money/number-promise** (`FACT_EXCLUDE_PATTERNS`).
+- **Гейты:** recall 0.55 (ядро) + semantic 0.55 (best/swipe); `fact` — только `canPublish∈{yes,partial}` (без контент-фильтров).
 - **audience** — по `emotion` (есть у всех) + `fearType` (если есть), без вектора; cap 5.
 - **Rerank** включён **только для best/swipe** (`SPICE_RERANK`), с degrade; ядро/fact/audience — без rerank.
 - **cap'ы** вместо «сколько влезет»: best 3 / swipe 2 / fact 10 / audience 5; доноры = топ-8 по скору (без per-type квот).
@@ -192,4 +192,13 @@ npm run retrieve [id]
 ### Сравнение прогонов (KNOW-0001)
 
 - Прошлая версия: `docs/System/Retrieval/runs/KNOW-0001.bundle(version retrieve 2).md` (best 5, fact 15, audience 13 — перевес).
-- Новая: `docs/System/Retrieval/runs/KNOW-0001.bundle(new).md` (best 3, fact 10, audience 5, case 5, knowledge 2 — чище, без перевеса).
+- Новая: `docs/System/Retrieval/runs/KNOW-0001.bundle(version retrieve 4).md` (best 3, fact 10, audience 5 — чище).
+
+## 8. Pillar как массив + knowledge pillars
+
+- Колонка `Chunk.pillar` теперь **`Json?` (массив строк)** для всех типов (было `String?`). Миграция без потери данных: `ALTER COLUMN pillar TYPE jsonb USING jsonb_build_array(pillar)`; существующие строки → `["HUMAN"]` и т.п. Отдельной колонки `pillars` нет.
+- **knowledge** получает **1–3 пиллара** (multi-label, не все 4) на LLM-проходе (`knowledge/llm-validating`): `KNOWLEDGE_PILLARS=[PROOF,METHOD,TRUST,HUMAN]`, `PILLARS_MIN=1`, `PILLARS_MAX=3`.
+- **Дозаполнение старых** knowledge (уже нарезаны, без pillar): режим `--pillars-only` — считает только pillar, facts/topic/factEmbeddings не трогает.
+- **Второй источник** `KNOWLEDGE2.md`: полный пайплайн `chunk knowledge2` (id продолжает с `KNOW-0004`), validate → load → embed → llm.
+- **Retrieval**: `AnchorProfile.pillars`/`ScoredChunk.pillars` — `string[]`; `matchPillar` = пересечение массивов (cand.pillar ∈ anchor.pillars). `applicableDims` учитывает pillar, если массивы непусты.
+- Пути: `knowledge/config.ts` → `docs/Facts:Case:Best/Knowledge/KNOWLEDGE.md` (+ `KNOWLEDGE2.md`).

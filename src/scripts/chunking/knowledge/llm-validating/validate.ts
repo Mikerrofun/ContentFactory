@@ -1,5 +1,5 @@
-// Чистая валидация ответа модели для `knowledge` (facts / topic).
-import { ALLOWED_TOPICS, FACTS_MAX, FACTS_MIN } from "./config";
+// Чистая валидация ответа модели для `knowledge` (facts / topic / pillars).
+import { ALLOWED_PILLARS, ALLOWED_TOPICS, FACTS_MAX, FACTS_MIN, PILLARS_MAX, PILLARS_MIN } from "./config";
 import type { KnowledgeValidation } from "./types";
 
 export function validateKnowledgeAnswer(answer: unknown): KnowledgeValidation {
@@ -25,5 +25,18 @@ export function validateKnowledgeAnswer(answer: unknown): KnowledgeValidation {
     topic = rawTopic;
   }
 
-  return { ok: true, value: { facts, topic } };
+  const rawPillars = (answer as { pillars?: unknown }).pillars;
+  if (!Array.isArray(rawPillars)) return { ok: false, error: "pillars не массив" };
+  const pillars: string[] = [];
+  for (const item of rawPillars) {
+    if (typeof item !== "string" || !ALLOWED_PILLARS.has(item)) {
+      return { ok: false, error: `pillars: недопустимый пиллар (${String(item)})` };
+    }
+    if (!pillars.includes(item)) pillars.push(item);
+  }
+  if (pillars.length < PILLARS_MIN || pillars.length > PILLARS_MAX) {
+    return { ok: false, error: `pillars: ${pillars.length}, ожидалось ${PILLARS_MIN}–${PILLARS_MAX}` };
+  }
+
+  return { ok: true, value: { facts, topic, pillars } };
 }

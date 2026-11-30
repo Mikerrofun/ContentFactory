@@ -12,7 +12,7 @@ interface Dim {
 // Только измерения, заполненные у обоих (иначе сравнение нечестное).
 function applicableDims(anchor: AnchorProfile, cand: ScoredChunk): Dim[] {
   const dims: Dim[] = [{ w: RRF_WEIGHTS.type, value: matchType(anchor, cand) }];
-  if (anchor.pillar && cand.pillar) dims.push({ w: RRF_WEIGHTS.pillar, value: matchPillar(anchor, cand) });
+  if (anchor.pillars.length && cand.pillars.length) dims.push({ w: RRF_WEIGHTS.pillar, value: matchPillar(anchor, cand) });
   const schemeApplicable =
     (anchor.sScheme && cand.sScheme) || (anchor.closingType && cand.closingType) || (anchor.format && cand.format);
   if (schemeApplicable) dims.push({ w: RRF_WEIGHTS.scheme, value: matchScheme(anchor, cand) });

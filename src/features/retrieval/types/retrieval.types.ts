@@ -23,7 +23,7 @@ export interface AnchorProfile {
   type: CoreType;
   text: string;
   topic: string | null;
-  pillar: string | null;
+  pillars: string[]; // 1+ пилларов (у knowledge 1–3)
   sScheme: string | null;
   closingType: string | null;
   format: string | null;
@@ -40,7 +40,7 @@ export interface ScoredChunk {
   type: ChunkType;
   text: string;
   topic: string | null;
-  pillar: string | null;
+  pillars: string[];
   sScheme: string | null;
   closingType: string | null;
   format: string | null;

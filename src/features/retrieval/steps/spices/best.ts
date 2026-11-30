@@ -3,12 +3,12 @@ import { SPICE_CAPS, SPICE_SEM_GATE } from "../../config/retrieval.config";
 import { prisma } from "../../lib/prisma";
 import { applyPresence, rrfScore } from "../../lib/rrf";
 import type { AnchorProfile, ScoredChunk } from "../../types/retrieval.types";
-import { asMarkers, makeChunk, parseVector, semanticScore } from "./common";
+import { asMarkers, asStringArray, makeChunk, parseVector, semanticScore } from "./common";
 
 interface BestRow {
   id: string;
   text: string;
-  pillar: string | null;
+  pillar: unknown;
   sScheme: string | null;
   closingType: string | null;
   format: string | null;
@@ -23,7 +23,7 @@ export async function selectBest(profile: AnchorProfile): Promise<ScoredChunk[]>
     FROM "Chunk" WHERE type = 'best' AND "chunkEmbedding" IS NOT NULL
   `;
   const gated = rows
-    .map((r) => makeChunk({ id: r.id, type: "best", text: r.text, pillar: r.pillar, sScheme: r.sScheme, closingType: r.closingType, format: r.format, markers: asMarkers(r.markers), topic: r.topic, embedding: parseVector(r.embedding) }))
+    .map((r) => makeChunk({ id: r.id, type: "best", text: r.text, pillars: asStringArray(r.pillar), sScheme: r.sScheme, closingType: r.closingType, format: r.format, markers: asMarkers(r.markers), topic: r.topic, embedding: parseVector(r.embedding) }))
     .map((c) => ({ c, sem: semanticScore(profile, c) }))
     .filter((x) => x.sem >= SPICE_SEM_GATE)
     .sort((a, b) => b.sem - a.sem);

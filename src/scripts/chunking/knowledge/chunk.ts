@@ -83,7 +83,7 @@ export function chunkByWindow(tokens: WordToken[]): string[] {
   return blocks;
 }
 
-function toChunk(id: string, text: string): KnowledgeChunk {
+function toChunk(id: string, text: string, source: string): KnowledgeChunk {
   return {
     id,
     type: "knowledge",
@@ -92,16 +92,26 @@ function toChunk(id: string, text: string): KnowledgeChunk {
     facts: null,
     factEmbeddings: null,
     factsUsed: null,
-    sourcePath: SOURCE_KNOWLEDGE,
+    pillars: null,
+    sourcePath: source,
     depletion: 0, // 0 = свежий (см. knowledgePlan.md §2/§10)
     embedding: null,
   };
 }
 
-export function runKnowledgeChunker(): { chunks: KnowledgeChunk[]; report: Report } {
-  const { text } = clean(readFileSync(KNOWLEDGE_PATH, "utf8"));
+export interface KnowledgeChunkOptions {
+  path?: string;
+  source?: string;
+  idStart?: number; // с какого номера нумеровать (для второго источника — продолжить)
+}
+
+export function runKnowledgeChunker(opts: KnowledgeChunkOptions = {}): { chunks: KnowledgeChunk[]; report: Report } {
+  const path = opts.path ?? KNOWLEDGE_PATH;
+  const source = opts.source ?? SOURCE_KNOWLEDGE;
+  const idStart = opts.idStart ?? 1;
+  const { text } = clean(readFileSync(path, "utf8"));
   const blocks = chunkByWindow(tokenize(text));
-  const chunks = blocks.map((b, i) => toChunk(`KNOW-${String(i + 1).padStart(4, "0")}`, b));
+  const chunks = blocks.map((b, i) => toChunk(`KNOW-${String(idStart + i).padStart(4, "0")}`, b, source));
 
   const bySource: Record<string, number> = {};
   for (const c of chunks) bySource[c.sourcePath] = (bySource[c.sourcePath] ?? 0) + 1;

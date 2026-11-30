@@ -7,7 +7,7 @@ interface ProfileRow {
   type: string;
   text: string;
   topic: string | null;
-  pillar: string | null;
+  pillar: unknown;
   sScheme: string | null;
   closingType: string | null;
   format: string | null;
@@ -20,6 +20,10 @@ interface ProfileRow {
 
 function asNumberArray(value: unknown): number[] {
   return Array.isArray(value) ? value.filter((v): v is number => typeof v === "number") : [];
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
 
 function asMarkers(value: unknown): BestMarkers | null {
@@ -57,7 +61,7 @@ export async function buildProfile(anchorId: string): Promise<AnchorProfile> {
     type: row.type as CoreType,
     text: row.text,
     topic: row.topic,
-    pillar: row.pillar,
+    pillars: asStringArray(row.pillar),
     sScheme: row.sScheme,
     closingType: row.closingType,
     format: row.format,

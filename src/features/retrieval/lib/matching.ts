@@ -9,7 +9,9 @@ export function matchType(anchor: AnchorProfile, cand: ScoredChunk): number {
 }
 
 export function matchPillar(anchor: AnchorProfile, cand: ScoredChunk): number {
-  return anchor.pillar && cand.pillar && anchor.pillar === cand.pillar ? 1 : 0;
+  const a = anchor.pillars ?? [];
+  const b = cand.pillars ?? [];
+  return a.some((p) => b.includes(p)) ? 1 : 0;
 }
 
 export function matchFormat(anchor: AnchorProfile, cand: ScoredChunk): number {

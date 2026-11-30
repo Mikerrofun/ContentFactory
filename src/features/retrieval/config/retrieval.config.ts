@@ -47,18 +47,6 @@ export const SPICE_SEM_GATE = 0.55;
 // Rerank только для best/swipe (у них хорошие тексты); fact/audience/ядро — без rerank.
 export const SPICE_RERANK = { enabled: true, types: ["best", "swipe"] } as const;
 export const RERANK_DOC_CHARS = 8000; // обрезка текста для rerank-входа (swipe до 40k)
-// Факты-анти-паттерны (обещания денег/дохода) — в бандл не берём.
-export const FACT_EXCLUDE_PATTERNS = [
-  /обеща/i,
-  /гаранти/i,
-  /заработ/i,
-  /доход/i,
-  /прибыл/i,
-  /выручк/i,
-  /миллион/i,
-  /\bмлн\b/i,
-  /\d[\d\s]*(руб|₽|\$)/i,
-] as const;
 
 // Главный страх по умолчанию (fear_markers #1 «не справлюсь»).
 export const DEFAULT_FEAR = 1;
