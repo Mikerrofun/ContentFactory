@@ -1,9 +1,10 @@
 // Типы ответа LLM для `knowledge` (facts / topic / pillars) — в файле типов, не в логике.
 
+// Ожидаемая схема ответа LLM для `knowledge` (что просим у модели).
 export interface KnowledgeLLMAnswer {
-  facts?: unknown;
-  topic?: unknown;
-  pillars?: unknown;
+  facts: string[];
+  topic: string | null;
+  pillars: string[];
 }
 
 export interface KnowledgeFill {

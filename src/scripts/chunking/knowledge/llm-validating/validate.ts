@@ -1,11 +1,13 @@
 // Чистая валидация ответа модели для `knowledge` (facts / topic / pillars).
 import { ALLOWED_PILLARS, ALLOWED_TOPICS, FACTS_MAX, FACTS_MIN, PILLARS_MAX, PILLARS_MIN } from "./config";
-import type { KnowledgeValidation } from "./types";
+import type { KnowledgeLLMAnswer, KnowledgeValidation } from "./types";
 
 export function validateKnowledgeAnswer(answer: unknown): KnowledgeValidation {
   if (typeof answer !== "object" || answer === null) return { ok: false, error: "ответ не объект" };
+  // Вход недоверенный (JSON модели) → unknown; ниже сужаем к ожидаемой схеме.
+  const a = answer as Partial<KnowledgeLLMAnswer>;
 
-  const rawFacts = (answer as { facts?: unknown }).facts;
+  const rawFacts = a.facts;
   if (!Array.isArray(rawFacts)) return { ok: false, error: "facts не массив" };
   const facts: string[] = [];
   for (const item of rawFacts) {
@@ -16,7 +18,7 @@ export function validateKnowledgeAnswer(answer: unknown): KnowledgeValidation {
     return { ok: false, error: `facts: ${facts.length}, ожидалось ${FACTS_MIN}–${FACTS_MAX}` };
   }
 
-  const rawTopic = (answer as { topic?: unknown }).topic;
+  const rawTopic = a.topic;
   let topic: string | null = null;
   if (rawTopic !== null && rawTopic !== undefined) {
     if (typeof rawTopic !== "string" || !ALLOWED_TOPICS.has(rawTopic)) {
@@ -25,7 +27,7 @@ export function validateKnowledgeAnswer(answer: unknown): KnowledgeValidation {
     topic = rawTopic;
   }
 
-  const rawPillars = (answer as { pillars?: unknown }).pillars;
+  const rawPillars = a.pillars;
   if (!Array.isArray(rawPillars)) return { ok: false, error: "pillars не массив" };
   const pillars: string[] = [];
   for (const item of rawPillars) {

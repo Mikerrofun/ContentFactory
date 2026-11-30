@@ -1,10 +1,11 @@
 // Типы ответа LLM для `best` (sScheme / closingType / markers).
 import type { BestMarkers } from "../../lib/types";
 
+// Ожидаемая схема ответа LLM для `best` (sScheme / closingType / markers).
 export interface BestLLMAnswer {
-  sScheme?: unknown;
-  closingType?: unknown;
-  markers?: unknown;
+  sScheme: string | null;
+  closingType: string | null;
+  markers: BestMarkers;
 }
 
 export interface BestFill {

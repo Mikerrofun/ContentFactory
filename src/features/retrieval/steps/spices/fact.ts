@@ -9,7 +9,7 @@ import { asStringArray, makeChunk, parseVector, semanticScore, strArray } from "
 interface FactRow {
   id: string;
   text: string;
-  pillar: unknown;
+  pillar: string | null; // у fact всегда null (не заполняется)
   topic: string | null;
   allowedContext: string | null;
   forbidden: unknown;

@@ -1,7 +1,7 @@
 // Чистая валидация ответа модели для `best` (sScheme / closingType / markers).
 import type { BestMarkers } from "../../lib/types";
 import { CLOSING_VALUES, SCHEME_VALUES } from "./config";
-import type { BestField, BestValidation } from "./types";
+import type { BestField, BestLLMAnswer, BestValidation } from "./types";
 
 const SCHEMES = new Set<string>(SCHEME_VALUES);
 const CLOSINGS = new Set<string>(CLOSING_VALUES);
@@ -52,7 +52,7 @@ export function validateBestAnswer(
   dicts: Record<keyof BestMarkers, string>,
 ): BestValidation {
   if (typeof answer !== "object" || answer === null) return { ok: false, errors: { sScheme: "ответ не объект" } };
-  const a = answer as Record<string, unknown>;
+  const a = answer as Partial<BestLLMAnswer>;
   const errors: Partial<Record<BestField, string>> = {};
 
   const sScheme = a.sScheme ?? null;
