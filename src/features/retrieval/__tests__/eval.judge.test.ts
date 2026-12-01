@@ -1,0 +1,62 @@
+import "dotenv/config";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { judgeBundle } from "../eval/judge";
+import type { BundleResult } from "../types/retrieval.types";
+
+function bundle(): BundleResult {
+  return {
+    context: "## Якорь\nanchor text",
+    chunks: [],
+    composition: { anchor: 1, knowledge: 0, case: 0, fact: 0, best: 0, swipe: 0, audience: 0 },
+    counters: { recall: 0, rrf: 0, depletion: 0, mmr: 0, rerankIn: 0, rerankOut: 0, context: 1 },
+    truncated: false,
+    anchor: {
+      id: "A",
+      profile: {
+        id: "A", type: "knowledge", text: "anchor text", topic: null, pillars: [],
+        sScheme: null, closingType: null, format: null, fearClosed: [], markers: null,
+        emotion: null, depletion: 0, embedding: null,
+      },
+    },
+  };
+}
+
+const valid = {
+  coherence: 3, coverage: 2, legibility: 2, noise: 1,
+  reasoning: { coherence: "ok", coverage: "ok", legibility: "ok", noise: "ok" },
+};
+
+test("judge: валидный ответ парсится", async () => {
+  const res = await judgeBundle(bundle(), null, {
+    primary: async () => valid,
+    fallback: async () => valid,
+  });
+  assert.equal(res.answer.coherence, 3);
+  assert.equal(res.model, "baidu/ernie-5.5-flash-preview:free");
+  assert.equal(res.fallback, false);
+});
+
+test("judge: невалид → повтор тем же промптом, затем успех", async () => {
+  let calls = 0;
+  const res = await judgeBundle(bundle(), null, {
+    primary: async () => {
+      calls += 1;
+      return calls === 1 ? { coherence: 9 } : valid; // 1-й ответ вне 0–3
+    },
+    fallback: async () => valid,
+  });
+  assert.equal(calls, 2);
+  assert.equal(res.answer.legibility, 2);
+});
+
+test("judge: все попытки невалидны → throw", async () => {
+  await assert.rejects(
+    () =>
+      judgeBundle(bundle(), null, {
+        primary: async () => ({ coherence: 9 }),
+        fallback: async () => ({ coherence: 9 }),
+      }),
+    /невалидный ответ/,
+  );
+});
