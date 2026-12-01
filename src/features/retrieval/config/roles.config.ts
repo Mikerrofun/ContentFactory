@@ -4,12 +4,11 @@ import type { Role } from "../types/retrieval.types";
 
 export const ROLE_PRIORITY: Record<Role, number> = {
   anchor: 0,
-  donor: 1, // knowledge-сосед (фактура)
+  donor: 1, // knowledge/case-сосед (фактура)
   best: 2, // золотой пост (статика)
   fact: 3, // number-guard (статика)
   swipe: 4, // морф-шаблон (статика)
-  case_proof: 5, // case-доказательство (исчерпываемое)
-  audience: 6, // язык аудитории
+  audience: 5, // язык аудитории
 };
 
 // Порядок секций в контексте.
@@ -19,6 +18,5 @@ export const ROLE_ORDER: Role[] = [
   "best",
   "fact",
   "swipe",
-  "case_proof",
   "audience",
 ];

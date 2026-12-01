@@ -9,16 +9,20 @@ function bundle(): BundleResult {
     context: "## Якорь\nanchor text",
     chunks: [],
     composition: { anchor: 1, knowledge: 0, case: 0, fact: 0, best: 0, swipe: 0, audience: 0 },
-    counters: { recall: 0, rrf: 0, depletion: 0, mmr: 0, rerankIn: 0, rerankOut: 0, context: 1 },
+    counters: {
+      recallCore: 0, recallSpices: 0, union: 0, dedup: 0,
+      gate: 0, mmr: 0, rerankOut: 0, context: 1,
+    },
     truncated: false,
     anchor: {
       id: "A",
       profile: {
         id: "A", type: "knowledge", text: "anchor text", topic: null, pillars: [],
         sScheme: null, closingType: null, format: null, fearClosed: [], markers: null,
-        emotion: null, depletion: 0, embedding: null,
+        emotion: null, depletion: 0, embedding: null, factEmbeddings: null,
       },
     },
+    proxy: { factCoverage: 1, typeCoverage: 0, nearDupSurvived: 0 },
   };
 }
 

@@ -15,6 +15,7 @@ export function buildTrackerSnapshot(result: BundleResult, trace: Trace | null, 
     counters: result.counters,
     truncated: result.truncated,
     trace,
+    proxy: result.proxy,
   };
 }
 
@@ -40,6 +41,10 @@ function render(s: TrackerSnapshot, report: FinalReport | null, errorMsg?: strin
     "=== counters ===",
     "```json",
     JSON.stringify(s.counters, null, 2),
+    "```",
+    "=== proxy ===",
+    "```json",
+    JSON.stringify(s.proxy, null, 2),
     "```",
     `truncated: ${s.truncated}`,
     "",

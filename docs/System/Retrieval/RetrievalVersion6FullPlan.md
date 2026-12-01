@@ -192,6 +192,7 @@ score    : W_REL·rel + W_PRIOR·prior + W_FRESH·fresh   (ΣW = 1)   // бле�
 - `index.ts` — `snap(...)` собирает снапшоты новых стадий из готовых массивов (без пересчёта); считает `ProxyMetrics` → `BundleResult.proxy`.
 - `eval/config.ts` — обновить `JUDGE_PROMPT_VERSION` и промпт judge: добавить в сообщение **прокси + компактный список чанков** (id/type/role/score из trace) как доп. сигнал.
 - `eval/{judge,report,db,metrics}.ts` — логика та же (читают `BundleResult` + `trace` + `proxy`); БД — одна таблица `EvalRun` + новая колонка `proxy Json?` (eval-таблица, не `Chunk`).
+- **Миграция**: добавить `proxy Json?` в `EvalRun` (новый `prisma/migrations/<ts>_add_evalrun_proxy/migration.sql` + `prisma generate`). Старые строки `EvalRun` можно стереть (не нужны) — `DELETE FROM "EvalRun"` до/после миграции.
 - Ссылки: `docs/System/Eval/Feature_EvalKit.md`.
 
 ## 6. Конфиг/переменные (сводка)

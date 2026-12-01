@@ -33,6 +33,7 @@ export function buildJudgeMessages(result: BundleResult, trace: Trace | null): C
     `ЯКОРЬ: ${result.anchor.id} (${result.anchor.profile.type})`,
     "COMPOSITION: " + JSON.stringify(result.composition),
     "COUNTERS: " + JSON.stringify(result.counters),
+    "PROXY: " + JSON.stringify(result.proxy),
     `TRUNCATED: ${result.truncated}`,
     "TRACE:\n" + renderTrace(trace),
     "КОНТЕКСТ (бандл):\n" + result.context,
