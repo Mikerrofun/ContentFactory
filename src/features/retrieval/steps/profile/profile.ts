@@ -16,6 +16,7 @@ interface ProfileRow {
   emotion: string | null;
   depletion: number;
   embedding: string | null;
+  factEmbeddings: unknown;
 }
 
 function asNumberArray(value: unknown): number[] {
@@ -43,10 +44,30 @@ function parseVector(text: string | null): number[] | null {
   }
 }
 
+// factEmbeddings — Json (массив векторов) или строка. Приводим к number[][] | null.
+function parseFactEmbeddings(value: unknown): number[][] | null {
+  let raw = value;
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(raw)) return null;
+  const out: number[][] = [];
+  for (const v of raw) {
+    if (Array.isArray(v)) out.push(v.filter((x): x is number => typeof x === "number"));
+  }
+  return out.length > 0 ? out : null;
+}
+
 export async function buildProfile(anchorId: string): Promise<AnchorProfile> {
   const rows = await prisma.$queryRaw<ProfileRow[]>`
     SELECT id, type, text, topic, pillar, "sScheme", "closingType", format,
-           "fearClosed", markers, emotion, depletion, "chunkEmbedding"::text AS embedding
+           "fearClosed", markers, emotion, depletion,
+           "chunkEmbedding"::text AS embedding,
+           "factEmbeddings"::text AS "factEmbeddings"
     FROM "Chunk"
     WHERE id = ${anchorId}
   `;
@@ -70,5 +91,6 @@ export async function buildProfile(anchorId: string): Promise<AnchorProfile> {
     emotion: row.emotion,
     depletion: row.depletion,
     embedding: parseVector(row.embedding),
+    factEmbeddings: parseFactEmbeddings(row.factEmbeddings),
   };
 }

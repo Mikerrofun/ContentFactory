@@ -7,7 +7,7 @@ export const JUDGE_MODEL = config.LLM_MODEL;
 export const JUDGE_FALLBACK_MODEL = config.LLM_FALLBACK_MODEL;
 
 // Версия промпта judge — пишется в final-отчёт.
-export const JUDGE_PROMPT_VERSION = "retrieval-eval-judge-v1";
+export const JUDGE_PROMPT_VERSION = "retrieval-eval-judge-v2";
 
 // Запас на reasoning у :free-моделей (как LLM_MAX_TOKENS в chunking).
 export const JUDGE_MAX_TOKENS = 6500;

@@ -1,13 +1,13 @@
 // Заголовки/шаблоны секций контекста (рендер специй — компактно, по правилу типа).
 import type { Role } from "../../types/retrieval.types";
 
-export const SECTION_HEADERS: Record<Exclude<Role, "swipe">, string> = {
+export const SECTION_HEADERS: Record<Role, string> = {
   anchor: "## Якорь (тема)",
   donor: "## Фактура-донор",
-  case_proof: "## Кейс-доказательство",
   best: "## Эталон стиля (few-shot, копировать можно)",
   fact: "## Факты (number-guard)",
+  swipe: "## Морф-шаблон (образец структуры; НЕ копировать дословно)",
   audience: "## Язык аудитории",
 };
 
-export const SWIPE_HEADER = "## Морф-шаблон (образец структуры; НЕ копировать дословно)";
+export const SWIPE_HEADER = SECTION_HEADERS.swipe;

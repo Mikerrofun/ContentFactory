@@ -1,9 +1,9 @@
 // Контракты retrieval-eval (оценка качества сборки бандла). Чистые структуры — без БД/сети.
 import { z } from "zod";
-import type { Composition, Counters } from "../types/retrieval.types";
+import type { Composition, Counters, ProxyMetrics } from "../types/retrieval.types";
 
-// Стадии воронки, для которых собирается trace-снимок (значения — из существующих массивов шагов).
-export type TraceStage = "recall" | "rrf" | "depletion" | "mmr" | "rerankOut";
+// Стадии воронки v6, для которых собирается trace-снимок (значения — из готовых массивов шагов).
+export type TraceStage = "recallCore" | "recallSpices" | "union" | "dedup" | "gate" | "mmr" | "rerank" | "cap";
 
 // Один элемент снапшота стадии: без текста чанка, только id/type/score.
 export interface TraceItem {
@@ -18,7 +18,7 @@ export interface TraceStageSnapshot {
   items: TraceItem[];
 }
 
-// Полный trace по 5 стадиям (собирается при EVAL_KIT_ENABLED, для judge/tracker/final).
+// Полный trace по стадиям v6 (собирается при EVAL_KIT_ENABLED, для judge/tracker/final).
 export type Trace = TraceStageSnapshot[];
 
 // 4 шкалы judge (целые 0–3). Направление единое: «3 = лучше».
@@ -72,6 +72,7 @@ export interface TrackerSnapshot {
   counters: Counters;
   truncated: boolean;
   trace: Trace | null;
+  proxy: ProxyMetrics;
 }
 
 // Финальный отчёт: tracker-снимок + 5 метрик + разбор модели + стоимость (USD).
@@ -104,6 +105,7 @@ export interface EvalRunRow {
   counters?: Counters | null;
   truncated?: boolean | null;
   trace?: Trace | null;
+  proxy?: ProxyMetrics | null;
   coherence?: number | null;
   coverage?: number | null;
   legibility?: number | null;
@@ -125,6 +127,7 @@ export function toEvalRunRow(s: TrackerSnapshot, report: FinalReport | null, err
     counters: s.counters,
     truncated: s.truncated,
     trace: s.trace,
+    proxy: s.proxy,
     error: report ? false : true,
   };
   if (!report) return { ...base, errorMsg: errorMsg ?? "unknown" };

@@ -1,52 +1,48 @@
-// Все стартовые константы воронки retrieval (MVP). Подбор на разметке — позже.
+// Все стартовые константы воронки retrieval (v6). Подбор на разметке — позже.
 // Ничего не хардкодим в логике шагов.
 
-// Шаг 1. Vector recall (только ядро).
-export const RECALL_GATE = 0.55; // порог косинуса (ядро)
-export const RECALL_K = 120; // сколько кандидатов берём из recall
+// Шаг 1. CORE recall (chunk ∪ fact), без гейта.
+export const RECALL_GATE = 0.5; // единый гейт на rel (шаг 5); подобрать 0.45–0.5 после eval
+export const RECALL_K = 120; // сколько chunk-кандидатов ядра берём (без гейта)
+export const CORE_TOP_K = 8; // сколько лучших ядер остаётся после merge chunk+fact (шаг 1)
 
-// Шаг 2. Взвешенный RRF (честный, per-type).
-export const RRF_K = 60; // константа RRF по рангам
-export const RRF_TOP = 50; // сколько кандидатов остаётся после fusion
-export const PRIOR_K = 1.0; // сила приоров: base·(1 + PRIOR_K·prior)
-export const FRESH_ALPHA = 1.0; // α в (1−depletion)^α
-export const RRF_WEIGHTS = {
-  type: 0.2,
-  pillar: 0.15,
-  scheme: 0.15,
-  fear: 0.15,
-  topic: 0.1,
-  fresh: 0.15,
-  presence: 0.1, // ОТНОСИТЕЛЬНЫЙ бонус за заполненность (разница vs другие кандидаты, не абсолют)
-} as const;
+// Шаг 4. Кросс-дедуп (near-dup).
+export const DEDUP_TAU = 0.85; // near-dup порог (chunkEmbedding/factEmbeddings)
+export const TEXT_DEDUP_TAU = 0.9; // вербатим-абзацы: token-Jaccard текста выше → дубль
 
-// Шаг 3. Фильтр depletion (0 = свежий, 1 = исчерпан).
-export const DEPLETION_TAU = 0.7; // выше — ресурса почти нет
+// Depletion: 0 = свежий, 1 = исчерпан; > τ отсеиваем (фильтр обязателен).
+export const DEPLETION_TAU = 0.7;
 
-// Шаг 4. MMR.
-export const MMR_LAMBDA = 0.7; // λ·relevance − (1−λ)·max_sim
-export const MMR_OUT = 12; // сколько оставляем после MMR (ядро)
+// Шаг 6. MMR по всему embedding-пулу.
+export const MMR_LAMBDA = 0.7; // λ·rel − (1−λ)·max_sim
+export const MMR_OUT = 20; // сколько оставляем после MMR (весь пул; > суммы cap'ов)
+// Резерв слотов по типам (гарантия слоя до MMR-заполнения): number-guard и эталон не вытесняются.
+export const MMR_TYPE_FLOOR = { best: 2, swipe: 1, fact: 2 } as const;
+// Мин. rel для floor-кандидата (запас над гейтом 0.5): слабый тип не форсируем — floor пропускаем.
+export const MMR_FLOOR_MIN = 0.55;
 
-// Шаг 5. Rerank ЯДРА (knowledge/case) + best/swipe. Degrade → RRF-порядок.
+// Шаг 7. Rerank ядра (knowledge/case) + best/swipe (slot-preserving). Degrade → MMR-порядок.
 export const RERANK_ENABLED = true;
-export const RERANK_OUT = 8; // сколько ядерных доноров берём
+export const RERANK_OUT = 50; // сколько reranked-кандидатов шлём в модель (по умолчанию все)
 
-// Состав ядра: топ-CORE_DONORS по честному скору (без per-type квот).
-export const CORE_DONORS = 8; // якорь + 8 соседей
-export const CASE_PROOF_MAX = 3; // сколько case-соседей помечаем как case_proof
+// Единый скоринг 0..1: score = W_REL·rel + W_PRIOR·prior + W_FRESH·fresh (ΣW = 1).
+// rel — семантика (ядро (chunkSim+factSim)/2; специи chunkSim; audience emotionMatch).
+// prior — честный RRF-prior (взвешенное среднее по применимым dims).
+// fresh — (1−depletion)^α.
+export const W_REL = 0.6;
+export const W_PRIOR = 0.25;
+export const W_FRESH = 0.15;
+export const FRESH_ALPHA = 1.0; // α в (1−depletion)^α
 
-// Шаг 7. Assemble.
+// Шаг 8. Assemble.
 export const BUDGET_TOKENS = 50000; // только на бандл (промпт/гард — отдельно)
 export const TOKENIZER_MODEL = "gpt-4o"; // энкодер для подсчёта токенов
 
-// Шаг 6. Специи.
-// Мягкие cap'ы (max) по типам — состав не фиксируем, только ограничиваем.
+// Специи — мягкий верхний предел по типам (страховочный; tunable/удаляемый после eval).
 export const SPICE_CAPS = { best: 3, swipe: 2, fact: 10, audience: 5 } as const;
-// Нижний semantic-порог (косинус якорь↔специя) для best/swipe. fact — без него (number-guard).
-export const SPICE_SEM_GATE = 0.55;
-// Rerank только для best/swipe (у них хорошие тексты); fact/audience/ядро — без rerank.
-export const SPICE_RERANK = { enabled: true, types: ["best", "swipe"] } as const;
-export const RERANK_DOC_CHARS = 8000; // обрезка текста для rerank-входа (swipe до 40k)
+
+// Rerank-вход: обрезка текста (swipe до 40k).
+export const RERANK_DOC_CHARS = 8000;
 
 // Главный страх по умолчанию (fear_markers #1 «не справлюсь»).
 export const DEFAULT_FEAR = 1;

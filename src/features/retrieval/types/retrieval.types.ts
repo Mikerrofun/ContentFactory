@@ -1,4 +1,4 @@
-// Контракты retrieval (Этап 1). Чистые структуры — без БД/сети.
+// Контракты retrieval (v6). Чистые структуры — без БД/сети.
 
 import type { Trace } from "../eval/types";
 
@@ -8,8 +8,8 @@ export type SpiceType = "fact" | "best" | "swipe" | "audience";
 export type CanPublish = "yes" | "partial" | "no";
 
 // Роль чанка в бандле (меньше число — главнее, см. roles.config).
-// best — статика (золотой пост); case — исчерпываемый, поэтому низ.
-export type Role = "anchor" | "donor" | "case_proof" | "best" | "swipe" | "fact" | "audience";
+// best — статика (золотой пост); case → обычный donor (case_proof убран).
+export type Role = "anchor" | "donor" | "best" | "swipe" | "fact" | "audience";
 
 // Маркеры best (4 словаря, заполняет LLM).
 export interface BestMarkers {
@@ -34,9 +34,10 @@ export interface AnchorProfile {
   emotion: string | null;
   depletion: number;
   embedding: number[] | null; // chunkEmbedding якоря (читаем из БД, не считаем)
+  factEmbeddings: number[][] | null; // factEmbeddings якоря (читаем из БД, не считаем)
 }
 
-// Универсальный кандидат воронки/специй. `score` наполняется на каждом шаге.
+// Универсальный кандидат воронки/специй. `score` — единый бленд 0..1.
 export interface ScoredChunk {
   id: string;
   type: ChunkType;
@@ -61,6 +62,10 @@ export interface ScoredChunk {
   structure: string[] | null;
   patternsToBorrow: string[] | null;
   doNotCopy: string[] | null;
+  // единый скоринг 0..1 (rel — семантика для гейта; score — бленд для порядка)
+  chunkSim?: number;
+  factSim?: number;
+  factEmbeddings?: number[][];
   score: number;
 }
 
@@ -74,13 +79,21 @@ export interface ContextChunk {
 
 export type Composition = Record<ChunkType | "anchor", number>;
 
-// След воронки.
+// Детерминированный прокси (тюнинг, не judge): из BundleResult + данных якоря.
+export interface ProxyMetrics {
+  factCoverage: number; // доля anchor.facts, матчится хоть одним core-чанком
+  typeCoverage: number; // число различных не-anchor типов в бандле
+  nearDupSurvived: number; // сколько пар > DEDUP_TAU осталось (после дедупа ≈ 0)
+}
+
+// След воронки (v6 стадии).
 export interface Counters {
-  recall: number;
-  rrf: number;
-  depletion: number;
+  recallCore: number;
+  recallSpices: number;
+  union: number;
+  dedup: number;
+  gate: number;
   mmr: number;
-  rerankIn: number;
   rerankOut: number;
   context: number;
 }
@@ -97,5 +110,6 @@ export interface BundleResult {
   counters: Counters;
   truncated: boolean;
   anchor: { id: string; profile: AnchorProfile };
+  proxy: ProxyMetrics;
   trace?: Trace;
 }

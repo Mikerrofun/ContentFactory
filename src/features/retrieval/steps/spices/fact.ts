@@ -1,10 +1,8 @@
-// Специя fact (number-guard): recall → canPublish∈{yes,partial} → честный rrfScore → cap.
+// Специя fact (number-guard): recall → canPublish∈{yes,partial} → chunkSim → единый score.
 // Контент-фильтрацию (что можно/нельзя писать) НЕ делаем — это дело промпта/генерации.
-import { SPICE_CAPS } from "../../config/retrieval.config";
 import { prisma } from "../../lib/prisma";
-import { applyPresence, rrfScore } from "../../lib/rrf";
 import type { AnchorProfile, CanPublish, ScoredChunk } from "../../types/retrieval.types";
-import { asStringArray, makeChunk, parseVector, semanticScore, strArray } from "./common";
+import { asStringArray, makeChunk, parseVector, scoreSpice, strArray } from "./common";
 
 interface FactRow {
   id: string;
@@ -22,13 +20,15 @@ export async function selectFact(profile: AnchorProfile): Promise<ScoredChunk[]>
     SELECT id, text, pillar, topic, "allowedContext", forbidden, "canPublish", "chunkEmbedding"::text AS embedding
     FROM "Chunk" WHERE type = 'fact' AND "chunkEmbedding" IS NOT NULL
   `;
-  const candidates = rows
-    .map((r) => makeChunk({ id: r.id, type: "fact", text: r.text, pillars: asStringArray(r.pillar), topic: r.topic, allowedContext: r.allowedContext, forbidden: strArray(r.forbidden), canPublish: r.canPublish, embedding: parseVector(r.embedding) }))
+  return rows
+    .map((r) =>
+      makeChunk({
+        id: r.id, type: "fact", text: r.text, pillars: asStringArray(r.pillar), topic: r.topic,
+        allowedContext: r.allowedContext, forbidden: strArray(r.forbidden), canPublish: r.canPublish,
+        embedding: parseVector(r.embedding),
+      }),
+    )
     .filter((c) => c.canPublish === "yes" || c.canPublish === "partial")
-    .map((c) => ({ c, sem: semanticScore(profile, c) }))
-    .sort((a, b) => b.sem - a.sem);
-
-  return applyPresence(profile, candidates.map((x, i) => ({ ...x.c, score: rrfScore(i + 1, profile, x.c) })))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, SPICE_CAPS.fact);
+    .map((c) => scoreSpice(profile, c))
+    .sort((a, b) => b.score - a.score);
 }

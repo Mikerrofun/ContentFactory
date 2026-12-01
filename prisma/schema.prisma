@@ -207,6 +207,7 @@ model EvalRun {
   counters    Json?
   truncated   Boolean?
   trace       Json?
+  proxy       Json?
 
   // ── оценки judge (из FinalReport; null при сбое) ──
   coherence     Int?
