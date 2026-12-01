@@ -1,7 +1,7 @@
 // Eval-клиент: паттерн chatJSONWithFallback (primary ernie → fallback glm),
 // но читает ОТДЕЛЬНЫЙ ключ OPENROUTER_API_KEY_EVALKIT (деньги judge — отдельно).
 import { RetryableError, isRetryableStatus, withRetry } from "../../../shared/lib/net/with-retry";
-import type { ChatJSONOptions, ChatJSONResult, ChatMessage } from "../../../scripts/chunking/lib/llm/types";
+import type { ChatJSONOptions, ChatMessage } from "../../../scripts/chunking/lib/llm/types";
 import {
   JUDGE_ATTEMPTS,
   JUDGE_BACKOFF_MS,
@@ -13,6 +13,7 @@ import {
 interface OpenRouterChatResponse {
   choices?: Array<{ message?: { content?: string | null } }>;
   error?: { message?: string };
+  usage?: { cost?: number };
 }
 
 // Снимаем markdown-обёртку, если модель вернула ```json … ```.
@@ -22,8 +23,14 @@ function stripFences(text: string): string {
   return t.replace(/^```[a-zA-Z]*\s*/, "").replace(/```\s*$/, "").trim();
 }
 
+// Ответ eval-клиента: данные + стоимость (USD; free-модель → 0).
+export interface EvalChatResult<T> {
+  data: T;
+  cost: number;
+}
+
 // Один запрос к OpenRouter (OpenAI-совместимый), строгий JSON, ключ EVALKIT.
-export async function evalChatJSON<T = unknown>(messages: ChatMessage[], opts: ChatJSONOptions = {}): Promise<T> {
+export async function evalChatJSON<T = unknown>(messages: ChatMessage[], opts: ChatJSONOptions = {}): Promise<EvalChatResult<T>> {
   const apiKey = process.env.OPENROUTER_API_KEY_EVALKIT;
   if (!apiKey) throw new Error("OPENROUTER_API_KEY_EVALKIT не задан");
 
@@ -54,14 +61,17 @@ export async function evalChatJSON<T = unknown>(messages: ChatMessage[], opts: C
   const content = json.choices?.[0]?.message?.content;
   if (!content) throw new Error("OpenRouter(eval): пустой ответ модели (проверь max_tokens/лимиты модели)");
 
+  // Стоимость: usage.cost если есть (платные), иначе 0 (free-модели).
+  const cost = typeof json.usage?.cost === "number" ? json.usage.cost : 0;
+
   try {
-    return JSON.parse(stripFences(content)) as T;
+    return { data: JSON.parse(stripFences(content)) as T, cost };
   } catch {
     throw new Error(`OpenRouter(eval): ответ не JSON: ${content.slice(0, 200)}`);
   }
 }
 
-export type EvalChatJSONFn = (messages: ChatMessage[], opts?: ChatJSONOptions) => Promise<unknown>;
+export type EvalChatJSONFn = (messages: ChatMessage[], opts?: ChatJSONOptions) => Promise<EvalChatResult<unknown>>;
 
 const defaultPrimary: EvalChatJSONFn = (messages, opts) => evalChatJSON(messages, { ...opts, model: JUDGE_MODEL });
 const defaultFallback: EvalChatJSONFn = (messages, opts) => evalChatJSON(messages, { ...opts, model: JUDGE_FALLBACK_MODEL });
@@ -71,24 +81,32 @@ export interface EvalFallbackDeps {
   fallback?: EvalChatJSONFn;
 }
 
+// Ответ fallback-обёртки: данные + модель + стоимость (сумма по попыткам).
+export interface EvalChatOutcome<T> {
+  data: T;
+  model: string;
+  fallback: boolean;
+  cost: number;
+}
+
 // Primary через withRetry(3) → fallback без ретраев → throw наверх (ловиOrchestrator).
 export async function evalChatJSONWithFallback<T = unknown>(
   messages: ChatMessage[],
   opts: ChatJSONOptions = {},
   deps: EvalFallbackDeps = {},
-): Promise<ChatJSONResult<T>> {
+): Promise<EvalChatOutcome<T>> {
   const primary = deps.primary ?? defaultPrimary;
   const fallback = deps.fallback ?? defaultFallback;
 
   try {
-    const data = (await withRetry(() => primary(messages, opts), {
+    const r = (await withRetry(() => primary(messages, opts), {
       attempts: JUDGE_ATTEMPTS,
       backoffMs: JUDGE_BACKOFF_MS,
-    })) as T;
-    return { data, model: JUDGE_MODEL, fallback: false };
+    })) as EvalChatResult<T>;
+    return { data: r.data, model: JUDGE_MODEL, fallback: false, cost: r.cost };
   } catch (err) {
     console.error(`[eval] основная модель ${JUDGE_MODEL} недоступна: ${(err as Error).message}`);
-    const data = (await fallback(messages, opts)) as T;
-    return { data, model: JUDGE_FALLBACK_MODEL, fallback: true };
+    const r = (await fallback(messages, opts)) as EvalChatResult<T>;
+    return { data: r.data, model: JUDGE_FALLBACK_MODEL, fallback: true, cost: r.cost };
   }
 }

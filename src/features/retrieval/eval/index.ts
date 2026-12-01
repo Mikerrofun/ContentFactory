@@ -1,12 +1,12 @@
-// Оркестратор eval: tracker → judge → final. Ничего не дублирует из воронки — читает BundleResult + trace.
-// Порядок записи: tracker (всегда) → judge → final (только при успехе judge).
-// Единственный гейт EVAL_KIT_ENABLED — здесь: выключено → возвращаем null (тихий skip, ничего не пишем).
+// Оркестратор eval: tracker → judge → report. Ничего не дублирует из воронки — читает BundleResult + trace.
+// Единственный гейт EVAL_KIT_ENABLED — здесь: выключено → возвращает null (тихий skip, ничего не пишем).
+// Одна запись на прогон: файл-отчёт + строка EvalRun в БД (снимок всегда; метрики — при успехе judge).
 import { config } from "../../../config/env";
 import { JUDGE_PROMPT_VERSION } from "./config";
 import { judgeBundle, type JudgeDeps } from "./judge";
 import { toMetrics } from "./metrics";
-import { buildTrackerSnapshot, writeTracker } from "./tracker";
-import { writeFinal } from "./final";
+import { buildTrackerSnapshot, writeReport } from "./report";
+import { saveEvalRun } from "./db";
 import type { BundleResult } from "../types/retrieval.types";
 import type { EvalResult, Trace } from "./types";
 
@@ -15,50 +15,51 @@ export async function evalRetrieve(
   trace: Trace | null = null,
   deps: JudgeDeps = {},
 ): Promise<EvalResult | null> {
-  // Единственный гейт: eval выключен → тихий skip (null), tracker/final не пишем, judge не зовём.
+  // Единственный гейт: eval выключен → тихий skip (null), ничего не пишем, judge не зовём.
   if (!config.EVAL_KIT_ENABLED) return null;
 
   const date = new Date();
-
-  // 1. Tracker — пишется первым и всегда (тихий skip внутри, если папка недоступна).
   const snapshot = buildTrackerSnapshot(result, trace, date);
-  const trackerPath = await writeTracker(snapshot);
 
-  // 2. Judge. Сбой (обе модели/транспорт/JSON/лимит/валидация) НЕ роняет retrieve.
-  let judge;
+  // Judge. Сбой (обе модели/транспорт/JSON/лимит/валидация) НЕ роняет retrieve.
+  let report = null;
+  let judgeError: string | null = null;
   try {
-    judge = await judgeBundle(result, trace, deps);
+    const judge = await judgeBundle(result, trace, deps);
+    report = {
+      tracker: snapshot,
+      metrics: toMetrics(judge.answer),
+      reasoning: judge.answer.reasoning,
+      judgeModel: judge.model,
+      promptVersion: JUDGE_PROMPT_VERSION,
+      cost: judge.cost,
+    };
   } catch (e) {
-    console.error(`[eval] bundle judge failed: ${(e as Error).message}`);
+    judgeError = (e as Error).message;
+    console.error(`[eval] bundle judge failed: ${judgeError}`);
+  }
+
+  // Одна запись: файл-отчёт + строка EvalRun (снимок всегда; метрики при успехе).
+  const reportPath = await writeReport(snapshot, report, judgeError ?? undefined);
+  await saveEvalRun(snapshot, report, judgeError ?? undefined);
+
+  if (!report) {
     return {
       ok: false,
       metrics: null,
       reasoning: null,
       judgeModel: null,
-      error: (e as Error).message,
-      trackerPath,
-      finalPath: null,
+      error: judgeError,
+      reportPath,
     };
   }
-
-  // 3. Final — tracker + 5 метрик + разбор.
-  const metrics = toMetrics(judge.answer);
-  const finalPath = await writeFinal({
-    tracker: snapshot,
-    metrics,
-    reasoning: judge.answer.reasoning,
-    judgeModel: judge.model,
-    promptVersion: JUDGE_PROMPT_VERSION,
-  });
-
   return {
     ok: true,
-    metrics,
-    reasoning: judge.answer.reasoning,
-    judgeModel: judge.model,
+    metrics: report.metrics,
+    reasoning: report.reasoning,
+    judgeModel: report.judgeModel,
     error: null,
-    trackerPath,
-    finalPath,
+    reportPath,
   };
 }
 

@@ -19,9 +19,8 @@ export const JUDGE_BACKOFF_MS = 1000;
 // Повтор запроса при невалидном ответе (тем же промптом).
 export const JUDGE_VALIDATE_ATTEMPTS = 3;
 
-// Корни записи (относительно cwd — `npm run retrieve` из корня репо).
-export const EVAL_TRACKER_DIR = "docs/System/Retrieval/eval/tracker";
-export const EVAL_FINAL_DIR = "docs/System/Retrieval/eval/final";
+// Корень записи отчёта (относительно cwd — `npm run retrieve` из корня репо).
+export const EVAL_REPORT_DIR = "docs/System/Retrieval/eval/report";
 
 // Формат имени файла: <anchorId>.<YYYY-MM-DD_HH-mm-ss>.md
 export function evalFileName(anchorId: string, date: Date): string {

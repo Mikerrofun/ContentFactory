@@ -56,20 +56,22 @@ export async function judgeBundle(
 ): Promise<JudgeResult> {
   const base = buildJudgeMessages(result, trace);
   let lastError = "неизвестная ошибка";
+  let totalCost = 0;
 
   for (let attempt = 1; attempt <= JUDGE_VALIDATE_ATTEMPTS; attempt += 1) {
-    // На повторах доклеиваем причину прошлого провала — модель понимает, что исправить.
+    // На повторах доклеиваем причину прошлого провала — модель понимает, что чинить.
     const messages: ChatMessage[] =
       attempt === 1
         ? base
         : [...base, { role: "user", content: `Прошлый ответ не прошёл схему: ${lastError}. Верни СТРОГО JSON по формату.` }];
 
     try {
-      const { data, model, fallback } = await evalChatJSONWithFallback(messages, {}, deps);
+      const { data, model, fallback, cost } = await evalChatJSONWithFallback(messages, {}, deps);
+      totalCost += cost;
       const checked = judgeAnswerSchema.safeParse(data);
       if (checked.success) {
         const answer: JudgeAnswer = checked.data;
-        return { answer, model, fallback };
+        return { answer, model, fallback, cost: totalCost };
       }
       lastError = checked.error.message;
     } catch (e) {

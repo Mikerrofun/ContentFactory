@@ -23,17 +23,16 @@ async function main() {
   console.log("=== context ===\n");
   console.log(result.context);
 
-  // Единственный гейт eval — внутри evalRetrieve (EVAL_KIT_ENABLED). null → тихий skip, печати нет.
+  // Единственный гейт eval — внутри evalRetrieve. null → тихий skip, печати нет.
   const evalResult = await evalRetrieve(result, result.trace ?? null);
   if (evalResult) {
     console.log("=== eval ===");
     if (evalResult.ok && evalResult.metrics) {
       console.log(formatMetrics(evalResult.metrics));
-      console.log(`tracker: ${evalResult.trackerPath ?? "(skip)"}`);
-      console.log(`final:   ${evalResult.finalPath ?? "(skip)"}`);
+      console.log(`report: ${evalResult.reportPath ?? "(skip)"}`);
     } else {
       console.log(`bundle judge failed: ${evalResult.error}`);
-      console.log(`tracker: ${evalResult.trackerPath ?? "(skip)"} (final пропущен)`);
+      console.log(`report: ${evalResult.reportPath ?? "(skip)"} (метрики пропущены)`);
     }
   }
 }

@@ -51,11 +51,12 @@ export const judgeAnswerSchema = z.object({
 // Сырой ответ judge: 4 оценки + разбор по каждой шкале (выводится из схемы).
 export type JudgeAnswer = z.infer<typeof judgeAnswerSchema>;
 
-// Результат judge + фактически использованная модель.
+// Результат judge + фактически использованная модель + стоимость (USD; free → 0).
 export interface JudgeResult {
   answer: JudgeAnswer;
   model: string;
   fallback: boolean;
+  cost: number;
 }
 
 // 5 метрик eval: 4 шкалы + composite (среднее).
@@ -73,22 +74,70 @@ export interface TrackerSnapshot {
   trace: Trace | null;
 }
 
-// Финальный отчёт: tracker-снимок + 5 метрик + разбор модели.
+// Финальный отчёт: tracker-снимок + 5 метрик + разбор модели + стоимость (USD).
 export interface FinalReport {
   tracker: TrackerSnapshot;
   metrics: EvalMetrics;
   reasoning: Record<keyof JudgeScores, string>;
   judgeModel: string;
   promptVersion: string;
+  cost: number;
 }
 
-// Итог evalRetrieve. При сбое judge: ok=false, metrics=null, error заполнен; tracker остаётся.
+// Итог evalRetrieve. При сбое judge: ok=false, metrics=null, error заполнен; снимок сохранён.
 export interface EvalResult {
   ok: boolean;
   metrics: EvalMetrics | null;
   reasoning: Record<keyof JudgeScores, string> | null;
   judgeModel: string | null;
   error: string | null;
-  trackerPath: string | null;
-  finalPath: string | null;
+  reportPath: string | null;
+}
+
+// ─────────────────────────── Запись в БД (EvalRun) ───────────────────────────
+
+// Плоская строка EvalRun (скалярные поля; Json-поля — как есть).
+// Маппер снимок+отчёт→row — чистый (без БД), тестируется в db.test.
+export interface EvalRunRow {
+  anchorId?: string | null;
+  composition?: Composition | null;
+  counters?: Counters | null;
+  truncated?: boolean | null;
+  trace?: Trace | null;
+  coherence?: number | null;
+  coverage?: number | null;
+  legibility?: number | null;
+  noise?: number | null;
+  composite?: number | null;
+  reasoning?: Record<string, string> | null;
+  judgeModel?: string | null;
+  promptVersion?: string | null;
+  cost?: number | null;
+  error?: boolean;
+  errorMsg?: string | null;
+}
+
+// Единая строка прогона: снимок всегда; метрики — при успехе (report), иначе null + error.
+export function toEvalRunRow(s: TrackerSnapshot, report: FinalReport | null, errorMsg?: string): EvalRunRow {
+  const base: EvalRunRow = {
+    anchorId: s.anchorId,
+    composition: s.composition,
+    counters: s.counters,
+    truncated: s.truncated,
+    trace: s.trace,
+    error: report ? false : true,
+  };
+  if (!report) return { ...base, errorMsg: errorMsg ?? "unknown" };
+  return {
+    ...base,
+    coherence: report.metrics.coherence,
+    coverage: report.metrics.coverage,
+    legibility: report.metrics.legibility,
+    noise: report.metrics.noise,
+    composite: report.metrics.composite,
+    reasoning: report.reasoning,
+    judgeModel: report.judgeModel,
+    promptVersion: report.promptVersion,
+    cost: report.cost,
+  };
 }

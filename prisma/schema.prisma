@@ -192,3 +192,36 @@ model Source {
 
   @@index([status])
 }
+
+// ─────────────────────────── RETRIEVAL EVAL (трекинг) ───────────────────────────
+
+// Единая запись прогона eval: снимок (composition/counters/truncated/trace) + оценки judge.
+// judge упал → метрики null, error=true, errorMsg (снимок всё равно сохранён).
+model EvalRun {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  // ── снимок (из TrackerSnapshot) ──
+  anchorId    String?
+  composition Json?
+  counters    Json?
+  truncated   Boolean?
+  trace       Json?
+
+  // ── оценки judge (из FinalReport; null при сбое) ──
+  coherence     Int?
+  coverage      Int?
+  legibility    Int?
+  noise         Int?
+  composite     Float?
+  reasoning     Json?
+  judgeModel    String?
+  promptVersion String?
+  cost          Float?
+
+  error    Boolean @default(false)
+  errorMsg String?
+
+  @@index([anchorId, createdAt])
+  @@index([createdAt])
+}

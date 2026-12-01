@@ -27,14 +27,17 @@ const valid = {
   reasoning: { coherence: "ok", coverage: "ok", legibility: "ok", noise: "ok" },
 };
 
+const ok = (data: unknown, cost = 0) => ({ data, cost });
+
 test("judge: валидный ответ парсится", async () => {
   const res = await judgeBundle(bundle(), null, {
-    primary: async () => valid,
-    fallback: async () => valid,
+    primary: async () => ok(valid, 0.5),
+    fallback: async () => ok(valid),
   });
   assert.equal(res.answer.coherence, 3);
   assert.equal(res.model, "baidu/ernie-5.5-flash-preview:free");
   assert.equal(res.fallback, false);
+  assert.equal(res.cost, 0.5);
 });
 
 test("judge: невалид → повтор тем же промптом, затем успех", async () => {
@@ -42,9 +45,9 @@ test("judge: невалид → повтор тем же промптом, за�
   const res = await judgeBundle(bundle(), null, {
     primary: async () => {
       calls += 1;
-      return calls === 1 ? { coherence: 9 } : valid; // 1-й ответ вне 0–3
+      return calls === 1 ? ok({ coherence: 9 }) : ok(valid); // 1-й ответ вне 0–3
     },
-    fallback: async () => valid,
+    fallback: async () => ok(valid),
   });
   assert.equal(calls, 2);
   assert.equal(res.answer.legibility, 2);
@@ -54,8 +57,8 @@ test("judge: все попытки невалидны → throw", async () => {
   await assert.rejects(
     () =>
       judgeBundle(bundle(), null, {
-        primary: async () => ({ coherence: 9 }),
-        fallback: async () => ({ coherence: 9 }),
+        primary: async () => ok({ coherence: 9 }),
+        fallback: async () => ok({ coherence: 9 }),
       }),
     /невалидный ответ/,
   );
