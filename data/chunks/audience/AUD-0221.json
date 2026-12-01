@@ -1,9 +1,0 @@
-{
-  "id": "AUD-0221",
-  "type": "audience",
-  "text": "«Ответьте цифрой **1/2/3** --- подберу путь»",
-  "emotion": "CTA",
-  "fearType": null,
-  "sourcePath": "docs/Facts:Case:Best/AUDIENCE.md",
-  "embedding": null
-}

@@ -4,10 +4,12 @@ import { writeChunkTree, writeReport } from "../lib/fs";
 import type { AudienceChunk, AudienceEmotion, Report } from "../lib/types";
 import {
   AUDIENCE_PATH,
+  PHRASES_PER_CHUNK,
+  PHRASE_JOIN,
   SOURCE_AUDIENCE,
   emotionForSection,
 } from "./config";
-import type { RawPhrase } from "./types";
+import type { PhraseGroup, RawPhrase } from "./types";
 
 const H1_RE = /^#\s/;
 const H2_RE = /^##\s/;
@@ -82,24 +84,38 @@ export function parsePhrases(raw: string): RawPhrase[] {
   return out;
 }
 
-function toChunk(
-  phrase: RawPhrase,
-  id: string,
-): AudienceChunk {
+// Группируем подряд идущие фразы одной секции по PHRASES_PER_CHUNK.
+// Границы секций не склеиваем: emotion меняется только на H2.
+export function groupPhrases(phrases: RawPhrase[]): PhraseGroup[] {
+  const groups: PhraseGroup[] = [];
+  let cur: PhraseGroup | null = null;
+  for (const p of phrases) {
+    if (cur === null || cur.emotion !== p.emotion || cur.phrases.length >= PHRASES_PER_CHUNK) {
+      cur = { phrases: [], emotion: p.emotion };
+      groups.push(cur);
+    }
+    cur.phrases.push(p.text);
+  }
+  return groups;
+}
+
+function toChunk(group: PhraseGroup, id: string): AudienceChunk {
   return {
     id,
     type: "audience",
-    text: phrase.text,
-    emotion: phrase.emotion,
+    text: group.phrases.join(PHRASE_JOIN),
+    emotion: group.emotion,
     fearType: null,
     sourcePath: SOURCE_AUDIENCE,
     embedding: null,
+    phrases: group.phrases,
   };
 }
 
 export function runAudienceChunker(): { chunks: AudienceChunk[]; report: Report } {
   const phrases = parsePhrases(readFileSync(AUDIENCE_PATH, "utf8"));
-  const chunks = phrases.map((p, i) => toChunk(p, `AUD-${String(i + 1).padStart(4, "0")}`));
+  const groups = groupPhrases(phrases);
+  const chunks = groups.map((g, i) => toChunk(g, `AUD-${String(i + 1).padStart(4, "0")}`));
 
   const bySource: Record<string, number> = {};
   for (const c of chunks) bySource[c.sourcePath] = (bySource[c.sourcePath] ?? 0) + 1;

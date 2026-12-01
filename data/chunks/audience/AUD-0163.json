@@ -1,9 +1,0 @@
-{
-  "id": "AUD-0163",
-  "type": "audience",
-  "text": "Допустим, пару часов вечером, да, днем занято на работе",
-  "emotion": "ограничение",
-  "fearType": null,
-  "sourcePath": "docs/Facts:Case:Best/AUDIENCE.md",
-  "embedding": null
-}

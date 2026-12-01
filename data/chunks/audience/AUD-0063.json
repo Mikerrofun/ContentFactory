@@ -1,9 +1,12 @@
 {
   "id": "AUD-0063",
   "type": "audience",
-  "text": "Нет, там же банк дает всякие рассрочки и кредиты до 70, по-моему, лет, а мне 73",
-  "emotion": "возражение",
+  "text": "«Не хочу рисковать тем, что есть»",
+  "emotion": "лексика",
   "fearType": null,
   "sourcePath": "docs/Facts:Case:Best/AUDIENCE.md",
-  "embedding": null
+  "embedding": null,
+  "phrases": [
+    "«Не хочу рисковать тем, что есть»"
+  ]
 }

@@ -1,9 +1,0 @@
-{
-  "id": "AUD-0201",
-  "type": "audience",
-  "text": "«Сколько лет это работает?»",
-  "emotion": "возражение",
-  "fearType": null,
-  "sourcePath": "docs/Facts:Case:Best/AUDIENCE.md",
-  "embedding": null
-}

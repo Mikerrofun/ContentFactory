@@ -1,9 +1,0 @@
-{
-  "id": "AUD-0338",
-  "type": "audience",
-  "text": "Эмоциональные оскорбления/агрессия: короткая нейтральная модерация + перевод в поддержку, без эскалации.",
-  "emotion": "прочее",
-  "fearType": null,
-  "sourcePath": "docs/Facts:Case:Best/AUDIENCE.md",
-  "embedding": null
-}

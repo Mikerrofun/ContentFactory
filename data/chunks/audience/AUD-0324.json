@@ -1,9 +1,0 @@
-{
-  "id": "AUD-0324",
-  "type": "audience",
-  "text": "Платежи: явно перечислить варианты (карты/страны), и что делать при сбоях (Kaspi/PayPal/неименная карта).",
-  "emotion": "прочее",
-  "fearType": null,
-  "sourcePath": "docs/Facts:Case:Best/AUDIENCE.md",
-  "embedding": null
-}

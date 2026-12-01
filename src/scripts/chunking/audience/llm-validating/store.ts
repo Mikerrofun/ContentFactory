@@ -1,30 +1,31 @@
 import { prisma } from "../../../../db/prisma";
-import { FEAR_EMOTIONS } from "../config";
+import type { AudienceEmotion } from "../../lib/types";
 import type { LlmChunkRow } from "./types";
 
-// Фразы-страхи с незаполненным fearType (или все при --force).
-// fearType заполняем только у emotion ∈ {страх, скрытый страх}.
+// Все чанки audience с незаполненным fearType (или все при --force).
+// Теперь llm:validate проставляет и emotion, и fearType — берём все audience.
 export async function getChunksMissing(force: boolean): Promise<LlmChunkRow[]> {
   const rows = await prisma.chunk.findMany({
-    where: { type: "audience", emotion: { in: [...FEAR_EMOTIONS] } },
+    where: { type: "audience" },
     select: { id: true, text: true, fearType: true },
     orderBy: { id: "asc" },
   });
   return rows.filter((r) => force || r.fearType === null).map((r) => ({ id: r.id, text: r.text }));
 }
 
-export async function updateFearType(
+export async function updateAudienceMeta(
   chunkId: string,
-  fearType: number | null,
-  meta: { model: string; version: string },
+  meta: { emotion: AudienceEmotion; fearType: number | null },
+  llm: { model: string; version: string },
 ): Promise<void> {
   await prisma.chunk.update({
     where: { id: chunkId },
     data: {
-      fearType,
+      emotion: meta.emotion,
+      fearType: meta.fearType,
       llmProcessedAt: new Date(),
-      llmModel: meta.model,
-      llmPromptVersion: meta.version,
+      llmModel: llm.model,
+      llmPromptVersion: llm.version,
     },
   });
 }

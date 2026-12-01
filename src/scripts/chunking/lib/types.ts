@@ -71,7 +71,7 @@ export type AudienceEmotion =
   | "прочее";
 
 // Единый чанк `audience` (см. docs/Features(steps)/Chunking/audience/audiencePlan.md).
-// 1 фраза = 1 чанк. fearType/embedding — отдельные итерации (пока null).
+// 1 чанк ≈ 3 фразы одной секции. fearType/embedding — отдельные итерации (пока null).
 export interface AudienceChunk {
   id: string;
   type: "audience";
@@ -80,6 +80,7 @@ export interface AudienceChunk {
   fearType: number | null;
   sourcePath: string;
   embedding: null;
+  phrases?: string[]; // исходные фразы группы (трассировка)
 }
 
 // Единый чанк `swipe` (см. docs/Features(steps)/Chunking/swipe/swipePlan.md).

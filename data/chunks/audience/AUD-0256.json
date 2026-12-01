@@ -1,9 +1,0 @@
-{
-  "id": "AUD-0256",
-  "type": "audience",
-  "text": "частая «прямая просьба»: «ответьте», «помогите», «дайте ссылку», «где кнопка»",
-  "emotion": "прочее",
-  "fearType": null,
-  "sourcePath": "docs/Facts:Case:Best/AUDIENCE.md",
-  "embedding": null
-}
