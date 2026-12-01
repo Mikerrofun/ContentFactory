@@ -1,5 +1,7 @@
 // Контракты retrieval (Этап 1). Чистые структуры — без БД/сети.
 
+import type { Trace } from "../eval/types";
+
 export type ChunkType = "knowledge" | "case" | "fact" | "best" | "swipe" | "audience";
 export type CoreType = "knowledge" | "case";
 export type SpiceType = "fact" | "best" | "swipe" | "audience";
@@ -85,6 +87,7 @@ export interface Counters {
 
 export interface BundleInput {
   anchorId: string;
+  trace?: boolean;
 }
 
 export interface BundleResult {
@@ -94,4 +97,5 @@ export interface BundleResult {
   counters: Counters;
   truncated: boolean;
   anchor: { id: string; profile: AnchorProfile };
+  trace?: Trace;
 }
