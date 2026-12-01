@@ -105,6 +105,10 @@ score    : W_REL·rel + W_PRIOR·prior + W_FRESH·fresh   (ΣW = 1)   // бле�
 
 Как работает: гоняем `retrieve` по N якорям, смотрим распределение прокси. `factCoverage` низкий → поднять `W_REL`/роль фактов; `typeCoverage` низкий → ослабить гейт/cap'ы; `nearDupSurvived` > 0 → ужесточить `DEDUP_TAU`. Считает чистая функция (можно в `eval/` или отдельный tuning-скрипт), печатается рядом с eval. **judge остаётся только для eval-отчётности (coherence/noise), на отбор и веса не влияет.**
 
+**Где считаем и как связываем с eval:** прокси считаем в `index.ts` (там в области видимости эмбеддинги recall-кандидатов и доноров) → кладём в `BundleResult.proxy`. Дальше:
+- `TrackerSnapshot` получает поле `proxy` → пишется и в файл-трекер, и в строку `EvalRun` (новая колонка `proxy Json?`; это eval-таблица, не `Chunk`).
+- **judge видит прокси + состав чанков** (id/type/role/score уже в `trace`) → eval-набор получает и детерминированные метрики, и список. Judge — только отчётность.
+
 ## 4. Шаги реализации (по файлам — флоу, без кода)
 
 > Везде: типы — в `*types.ts`, константы/веса/пороги — в `config/*`, FSD-изоляция (шаги не импортируют друг друга, общий вход — `index.ts`).
@@ -126,6 +130,7 @@ score    : W_REL·rel + W_PRIOR·prior + W_FRESH·fresh   (ΣW = 1)   // бле�
 - `Role` — убрать `case_proof` (case → `donor`).
 - `Counters` — переопределить под стадии v6: `recallCore/recallSpices/union/dedup/gate/mmr/rerankOut/context`.
 - `Composition` — без изменений (счёт по типам).
+- Добавить `ProxyMetrics { factCoverage: number; typeCoverage: number; nearDupSurvived: number }` и поле `proxy: ProxyMetrics` в `BundleResult` (считает `index.ts`, читает eval).
 
 ### 4.3 `steps/profile/profile.ts` — якорь с фактами
 - В `AnchorProfile` добавить `factEmbeddings: number[][] | null` (читаем из БД, не считаем).
