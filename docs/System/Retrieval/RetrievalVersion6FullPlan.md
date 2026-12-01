@@ -188,10 +188,10 @@ score    : W_REL·rel + W_PRIOR·prior + W_FRESH·fresh   (ΣW = 1)   // бле�
 - Собрать `Counters` под новые стадии; trace — по `input.trace` (см. §5).
 
 ## 5. Trace + Eval (обновить под v6, eval остаётся тем же)
-- `eval/types.ts` — переопределить `TraceStage`: `recallCore | recallSpices | union | dedup | gate | mmr | rerank | cap`.
-- `index.ts` — `snap(...)` собирает снапшоты новых стадий из готовых массивов (без пересчёта).
-- `eval/config.ts` — обновить `JUDGE_PROMPT_VERSION` и промпт judge под новые стадии/метрики (актуализировать текст).
-- `eval/{judge,report,db,metrics}.ts` — логика та же (читают `BundleResult` + `trace`); БД — одна таблица `EvalRun` (без изменений).
+- `eval/types.ts` — переопределить `TraceStage`: `recallCore | recallSpices | union | dedup | gate | mmr | rerank | cap`; в `TrackerSnapshot` добавить `proxy: ProxyMetrics`; в `EvalRunRow`/`toEvalRunRow` — поле `proxy`.
+- `index.ts` — `snap(...)` собирает снапшоты новых стадий из готовых массивов (без пересчёта); считает `ProxyMetrics` → `BundleResult.proxy`.
+- `eval/config.ts` — обновить `JUDGE_PROMPT_VERSION` и промпт judge: добавить в сообщение **прокси + компактный список чанков** (id/type/role/score из trace) как доп. сигнал.
+- `eval/{judge,report,db,metrics}.ts` — логика та же (читают `BundleResult` + `trace` + `proxy`); БД — одна таблица `EvalRun` + новая колонка `proxy Json?` (eval-таблица, не `Chunk`).
 - Ссылки: `docs/System/Eval/Feature_EvalKit.md`.
 
 ## 6. Конфиг/переменные (сводка)
@@ -205,7 +205,7 @@ score    : W_REL·rel + W_PRIOR·prior + W_FRESH·fresh   (ΣW = 1)   // бле�
 - Типы — только в `*types.ts`; константы/пороги/веса/пути — только в `config/*`; FSD-изоляция шагов.
 - Комментарии — только на неочевидном (единый скоринг 0..1, factSim-агрегация, audience вне MMR/дедупа, degrade).
 - Ничего не дублируем: шаги читают `ScoredChunk`/`AnchorProfile`, eval читает `BundleResult` + `trace`.
-- Схему БД не трогаем (`facts/factEmbeddings` уже есть). Rerank-модель/транспорт не трогаем. Запись бандла в БД не трогаем.
+- Схему `Chunk` не трогаем (`facts/factEmbeddings` уже есть). Rerank-модель/транспорт не трогаем. Запись бандла в БД не трогаем. `EvalRun` — только +`proxy Json?`.
 
 ## 8. Тесты (минимальные, в конце)
 - `lib/rrf.test.ts` — единый `score` 0..1: ядро `(chunk+fact)/2` + гард (нет factEmbeddings → rel=chunkSim), специи `chunkSim`, audience `emotion` (+fear-гард); prior/fresh (без presence).
@@ -216,8 +216,8 @@ score    : W_REL·rel + W_PRIOR·prior + W_FRESH·fresh   (ΣW = 1)   // бле�
 - Без интеграционных на реальную БД/LLM.
 
 ## 9. Что НЕ трогаем
-- Схему БД (поля `facts/factEmbeddings/factsUsed` уже есть).
+- Схему `Chunk` (поля `facts/factEmbeddings/factsUsed` уже есть).
 - Rerank-модель/транспорт.
 - Запись бандла в БД.
-- Eval-таблицу `EvalRun` (одна строка на прогон).
+- Eval-таблицу `EvalRun` (одна строка на прогон; максимум +`proxy Json?`).
 - Документацию (flowState/notes) — обновим после рефакторинга.
