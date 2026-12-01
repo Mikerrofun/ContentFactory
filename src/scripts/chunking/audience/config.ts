@@ -4,6 +4,10 @@ import type { AudienceEmotion } from "../lib/types";
 export const AUDIENCE_PATH = "docs/Facts:Case:Best/AUDIENCE.md";
 export const SOURCE_AUDIENCE = "docs/Facts:Case:Best/AUDIENCE.md";
 
+// Новый паттерн нарезки: 1 чанк ≈ 3 фразы одной секции, склеенные переводом строки.
+export const PHRASES_PER_CHUNK = 3;
+export const PHRASE_JOIN = "\n";
+
 // Секция AUDIENCE.md (H2, текст после `## `) → emotion. Порядок важен:
 // проверяем по ведущему номеру/ключу, первое совпадение выигрывает.
 // `10)` не матчит `/^1\)/` (после `1` идёт `0`, а не `)`).

@@ -1,9 +1,0 @@
-{
-  "id": "AUD-0136",
-  "type": "audience",
-  "text": "Хорошо, тогда как-то можно вернуть тысячу, сказать, что я ошибся, обмешурился, и будем искать другие какие-то варианты",
-  "emotion": "триггер",
-  "fearType": null,
-  "sourcePath": "docs/Facts:Case:Best/AUDIENCE.md",
-  "embedding": null
-}

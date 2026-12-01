@@ -8,10 +8,9 @@ import {
   writeLlmReport,
 } from "../../lib/llm";
 import type { AudienceChunk } from "../../lib/types";
-import { FEAR_EMOTIONS } from "../config";
 import { FEAR_REFERENCE_PATH, buildAudienceMessages } from "./config";
 import { LLM_PROMPT_VERSION } from "../../lib/llm";
-import { getChunksMissing, updateFearType } from "./store";
+import { getChunksMissing, updateAudienceMeta } from "./store";
 import { validateAudienceAnswer } from "./validate";
 import type { AudienceRunOptions, AudienceRunResult, FillOutcome, LlmChunkRow } from "./types";
 
@@ -37,7 +36,7 @@ export async function runAudienceLLM(opts: AudienceRunOptions): Promise<Audience
   let rows: LlmChunkRow[] = opts.apply
     ? await getChunksMissing(opts.force)
     : readChunkTree<AudienceChunk>("audience")
-        .filter((c) => (c.emotion !== null && FEAR_EMOTIONS.includes(c.emotion) && (opts.force || c.fearType === null)))
+        .filter((c) => opts.force || c.fearType === null)
         .map((c) => ({ id: c.id, text: c.text }));
 
   if (opts.limit) rows = rows.slice(0, opts.limit);
@@ -55,7 +54,7 @@ export async function runAudienceLLM(opts: AudienceRunOptions): Promise<Audience
   };
 
   if (rows.length === 0) {
-    console.error("[llm:audience] нет фраз-страхов с пустым fearType — сначала chunk:load --apply");
+    console.error("[llm:audience] нет чанков с пустым fearType — сначала chunk:load --apply");
     return result;
   }
 
@@ -76,14 +75,20 @@ export async function runAudienceLLM(opts: AudienceRunOptions): Promise<Audience
       return;
     }
     models[res.model] = (models[res.model] ?? 0) + 1;
-    if (opts.apply) await updateFearType(row.id, res.value.fearType, { model: res.model, version: LLM_PROMPT_VERSION });
+    if (opts.apply) {
+      await updateAudienceMeta(
+        row.id,
+        { emotion: res.value.emotion, fearType: res.value.fearType },
+        { model: res.model, version: LLM_PROMPT_VERSION },
+      );
+    }
     result.filled += 1;
-    console.log(`[llm:audience] ${row.id} → ${res.value.fearType ?? "null"} (${res.model})`);
+    console.log(`[llm:audience] ${row.id} → ${res.value.emotion}/${res.value.fearType ?? "null"} (${res.model})`);
   });
 
   writeLlmReport({
     type: "audience",
-    field: "fearType",
+    field: "emotion+fearType",
     total: result.total,
     filled: result.filled,
     skipped: result.skipped,

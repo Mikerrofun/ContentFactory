@@ -1,9 +1,0 @@
-{
-  "id": "AUD-0270",
-  "type": "audience",
-  "text": "Социально‑контекстные помехи: отключения интернета/связи (БПЛА, СВО, мобильный интернет), «платформы сейчас с проблемами (GetCourse)».",
-  "emotion": "прочее",
-  "fearType": null,
-  "sourcePath": "docs/Facts:Case:Best/AUDIENCE.md",
-  "embedding": null
-}

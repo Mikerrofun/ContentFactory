@@ -1,6 +1,6 @@
 # База чанков: типы, поля, где заполняются и где участвуют
 
-Снимок на 30.11.2026. Модель `Chunk` (Postgres/Prisma, `prisma/schema.prisma`). Один тип = один JSON-файл в `data/chunks/<type>/` + строка в БД.
+Снимок на 02.12.2026. Модель `Chunk` (Postgres/Prisma, `prisma/schema.prisma`). Один тип = один JSON-файл в `data/chunks/<type>/` + строка в БД.
 
 Легенда статуса: **используется** — поле реально влияет на retrieval/сборку; **будущее** — заполнено/зарезервировано, но в retrieval v1 не участвует.
 
@@ -81,13 +81,15 @@
 | `chunkEmbedding` | embed | recall, semantic-гейт | исп. |
 | `depletion` | load (0) | fresh | исп. |
 
-## 5. `audience` (язык/узнавание) — 338 шт
+## 5. `audience` (язык/узнавание) — 118 шт
+
+> Новый паттерн: **1 чанк ≈ 3 фразы одной секции** (склейка переводом строки, `PHRASES_PER_CHUNK=3`). `text` = 3 фразы; `phrases[]` (в JSON-файле) хранит исходные фразы для трассировки.
 
 | Поле | Заполняется | Участвует | Статус |
 |---|---|---|---|
-| `text` | чанкер (1 фраза) | assemble (рендер «Язык аудитории») | исп. |
-| `emotion` | чанкер (детерминированно) | spices `selectAudience` (match по emotion якоря) | исп. (338/338) |
-| `fearType` | **частично** (30/338) | spices `selectAudience` (match по fearClosed якоря, если есть) | исп. (частично) |
+| `text` | чанкер (3 фразы/чанк) | assemble (рендер «Язык аудитории») | исп. |
+| `emotion` | чанкер (детерминированно из секции) + подтверждает `llm:validate` | spices `selectAudience` (match по emotion якоря) | исп. (118/118) |
+| `fearType` | **LLM** (`llm:validate audience`, emotion+fearType) + ручная до-классификация остатка | spices `selectAudience` (match по fearClosed якоря, если есть) | исп. (118/118) |
 | `chunkEmbedding` | embed | — (audience без вектора) | не исп. |
 | `depletion` | load (0) | — | не исп. |
 
@@ -121,7 +123,7 @@ LLM-проход `llm:validate knowledge` (промпт `knowledge/llm-validatin
 - **case 68**: pillar 68, fearClosed 68, depletion 68, topic 65; cooldown 0.
 - **best 64**: pillar 64, closingType 64, markers 64, sScheme 60, format 10, depletion 64.
 - **swipe 56**: pillar 56, format 56, whyItWorks/structure/patterns/doNotCopy заполнены, depletion 56.
-- **audience 338**: emotion 338, fearType 30, depletion 338.
+- **audience 118**: emotion 118, fearType 118 (1 чанк = 3 фразы), depletion 118.
 - **knowledge 9**: topic 9, facts 9 (по 5), factEmbeddings 9, pillar 9 (1–3), depletion 9.
 
 ## 9. Поля «на будущее» (в retrieval v1 не участвуют)

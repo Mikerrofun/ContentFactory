@@ -1,9 +1,0 @@
-{
-  "id": "AUD-0200",
-  "type": "audience",
-  "text": "«Почему вы в этом уверены?»",
-  "emotion": "возражение",
-  "fearType": null,
-  "sourcePath": "docs/Facts:Case:Best/AUDIENCE.md",
-  "embedding": null
-}

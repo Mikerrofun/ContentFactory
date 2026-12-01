@@ -1,9 +1,0 @@
-{
-  "id": "AUD-0334",
-  "type": "audience",
-  "text": "\"Мне нужно отсюда уехать/убежать\" --- эмоциональная, кризисная лексика.",
-  "emotion": "прочее",
-  "fearType": null,
-  "sourcePath": "docs/Facts:Case:Best/AUDIENCE.md",
-  "embedding": null
-}

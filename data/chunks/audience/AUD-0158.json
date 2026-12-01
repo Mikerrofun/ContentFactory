@@ -1,9 +1,0 @@
-{
-  "id": "AUD-0158",
-  "type": "audience",
-  "text": "У меня сейчас перебой с интернетом, позже попробую, но не уверена, что пройдет",
-  "emotion": "ограничение",
-  "fearType": null,
-  "sourcePath": "docs/Facts:Case:Best/AUDIENCE.md",
-  "embedding": null
-}

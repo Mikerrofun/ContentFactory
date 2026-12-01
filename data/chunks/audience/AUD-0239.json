@@ -1,9 +1,0 @@
-{
-  "id": "AUD-0239",
-  "type": "audience",
-  "text": "«оплатил VIP, а доступа нет», «заказ отменён/счёт отклонён», «кабинет не открывается», «пароль на почту не приходит»",
-  "emotion": "прочее",
-  "fearType": null,
-  "sourcePath": "docs/Facts:Case:Best/AUDIENCE.md",
-  "embedding": null
-}

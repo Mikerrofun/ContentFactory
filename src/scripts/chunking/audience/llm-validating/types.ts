@@ -1,11 +1,14 @@
-// Типы ответа LLM для `audience.fearType`.
+// Типы ответа LLM для `audience`: emotion + fearType.
+import type { AudienceEmotion } from "../../lib/types";
 
-// Ожидаемая схема ответа LLM для `audience.fearType`.
+// Ожидаемая схема ответа LLM для `audience`.
 export interface AudienceLLMAnswer {
+  emotion: AudienceEmotion;
   fearType: number | null;
 }
 
 export interface AudienceFill {
+  emotion: AudienceEmotion;
   fearType: number | null;
 }
 
