@@ -1,0 +1,60 @@
+// Код-генерируемые секции промпта: 00 ROLE, 01 BUNDLE, 08 FEW-SHOT, 09 OUTPUT.
+// Статические секции (02–07) грузятся из БД и объединяются в assemble.
+import type { GenerationInput, PromptSection } from "../../types/generation.types";
+import { SECTION_HEADERS, SECTION_JOIN } from "../../config/generation.config";
+
+export function roleSection(input: GenerationInput): PromptSection {
+  const formatLine = input.format
+    ? `Формат: ${input.format} (из A–M, PILLARS).`
+    : "Формат: выбери сам из A–M (PILLARS).";
+  const body = [
+    "Ты — автор Telegram-постов Романа Пузата. Пишешь как живой человек для аудитории 40–65.",
+    "Главный страх аудитории: «не справлюсь — не освою».",
+    "",
+    "Задача: написать ОДИН сырой пост по заданному типу, пиллару и бандлу фактуры.",
+    `Тип поста: ${input.type}.`,
+    `Пиллар: ${input.pillar}.`,
+    formatLine,
+    `Описание/тема: ${input.description}`,
+    "",
+    "Правила: одна главная мысль → один вывод → один шаг. Без выдуманных фактов/цифр. Без гарантий.",
+  ].join("\n");
+  return { id: "00", header: SECTION_HEADERS["00"], source: "role", body };
+}
+
+export function bundleSection(input: GenerationInput): PromptSection {
+  const { bundle } = input;
+  const anchor = bundle.anchor;
+  const body = [
+    `Якорь (тема): ${anchor.profile.text}`,
+    anchor.profile.topic ? `Тема: ${anchor.profile.topic}` : "",
+    "",
+    "Фактура-бандл (доноры, факты, эталоны, морф-шаблоны, язык аудитории):",
+    bundle.context,
+    bundle.truncated ? "\n[бандл обрезан по бюджету]" : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return { id: "01", header: SECTION_HEADERS["01"], source: "bundle", body };
+}
+
+export function fewShotSection(): PromptSection {
+  return { id: "08", header: SECTION_HEADERS["08"], source: "few_shot", body: "(few-shot примеры не заданы)" };
+}
+
+export function outputSection(): PromptSection {
+  return {
+    id: "09",
+    header: SECTION_HEADERS["09"],
+    source: "output",
+    body: [
+      "Верни СЫРОЙ пост (без markdown-обёрток и пояснений).",
+      "Первая строка — хук/заголовок, дальше текст короткими абзацами, с воздухом.",
+    ].join("\n"),
+  };
+}
+
+export function staticSection(id: string, sources: string[], bodies: string[]): PromptSection {
+  const body = bodies.filter((b) => b && b.trim().length > 0).join(SECTION_JOIN);
+  return { id, header: SECTION_HEADERS[id], source: sources.join("+"), body };
+}

@@ -1,0 +1,36 @@
+// Запись сырого поста в GeneratedPost. DI-friendly (клиент можно подменить).
+import { prisma } from "@/db/prisma";
+import type { GeneratedPostMeta, GenerationResult, Pillar, PostType } from "../types";
+
+export type GeneratedPostClient = Pick<typeof prisma, "generatedPost">;
+
+export interface PersistDeps {
+  client?: GeneratedPostClient;
+}
+
+export async function saveGeneratedPost(
+  meta: GeneratedPostMeta,
+  result: GenerationResult,
+  deps: PersistDeps = {},
+): Promise<string> {
+  const client = deps.client ?? prisma;
+  const row = await client.generatedPost.create({
+    data: {
+      pillar: meta.pillar,
+      anchorId: meta.anchorId,
+      topic: meta.topic,
+      format: meta.format,
+      title: result.title,
+      body: result.body,
+      model: result.model,
+      fallback: result.fallback,
+    },
+    select: { id: true },
+  });
+  return row.id;
+}
+
+// Pillar (uppercase) → PostType (lowercase).
+export function pillarToPostType(pillar: Pillar): PostType {
+  return pillar.toLowerCase() as PostType;
+}

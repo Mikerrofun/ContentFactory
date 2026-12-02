@@ -2,15 +2,39 @@
 // audience — вне MMR (добавляется после MMR, до cap).
 // MMR_TYPE_FLOOR — резерв слотов по типам (гарантия слоя), остальное добирается MMR.
 // MMR_FLOOR_MIN — floor только для кандидатов с rel ≥ порога (слабый тип не форсируем).
-import { MMR_FLOOR_MIN, MMR_LAMBDA, MMR_OUT, MMR_TYPE_FLOOR } from "../../config/retrieval.config";
+import { MMR_FLOOR_MIN, MMR_LAMBDA, MMR_OUT, MMR_TYPE_FLOOR, TEXT_DEDUP_TAU } from "../../config/retrieval.config";
 import { rel } from "../../lib/rrf";
 import { cosine } from "../../lib/matching";
 import type { AnchorProfile, ScoredChunk } from "../../types/retrieval.types";
 
+// Токены текста (unicode-буквы/цифры, lower).
+function tokens(text: string): Set<string> {
+  return new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+}
+
+// Дедуп audience между собой (нет вектора) по token-Jaccard: оставляем высший score.
+function dedupAudience(list: ScoredChunk[]): ScoredChunk[] {
+  const sorted = [...list].sort((a, b) => b.score - a.score);
+  const kept: ScoredChunk[] = [];
+  for (const c of sorted) {
+    const dup = kept.some((k) => {
+      const ta = tokens(k.text);
+      const tb = tokens(c.text);
+      if (ta.size === 0 || tb.size === 0) return false;
+      let inter = 0;
+      for (const t of ta) if (tb.has(t)) inter += 1;
+      const union = new Set([...ta, ...tb]).size;
+      return union > 0 && inter / union > TEXT_DEDUP_TAU;
+    });
+    if (!dup) kept.push(c);
+  }
+  return kept;
+}
+
 // rel для MMR — единый score (0..1), нормированный по максимуму пула.
 // profile опционален (тесты/DI): без него floor-мин сверяется по score.
 export function selectMMR(cands: ScoredChunk[], profile?: AnchorProfile): ScoredChunk[] {
-  const audience = cands.filter((c) => c.type === "audience");
+  const audience = dedupAudience(cands.filter((c) => c.type === "audience"));
   const pool = cands.filter((c) => c.type !== "audience");
 
   const sorted = [...pool].sort((a, b) => b.score - a.score);

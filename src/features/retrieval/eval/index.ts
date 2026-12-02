@@ -14,9 +14,10 @@ export async function evalRetrieve(
   result: BundleResult,
   trace: Trace | null = null,
   deps: JudgeDeps = {},
+  opts: { force?: boolean } = {},
 ): Promise<EvalResult | null> {
-  // Единственный гейт: eval выключен → тихий skip (null), ничего не пишем, judge не зовём.
-  if (!config.EVAL_KIT_ENABLED) return null;
+  // Гейт: eval выключен и не форсирован → тихий skip (null), ничего не пишем, judge не зовём.
+  if (!config.EVAL_KIT_ENABLED && !opts.force) return null;
 
   const date = new Date();
   const snapshot = buildTrackerSnapshot(result, trace, date);

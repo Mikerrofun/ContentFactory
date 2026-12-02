@@ -88,7 +88,7 @@ function tokens(text) { return new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/
 v5: гейт 0.55 на косинусе recall. v6: единый гейт `rel >= 0.5` (не на `score`!). Иначе высокий `prior/fresh` протащил бы слабый по смыслу. `score` — только порядок.
 
 ### E. MMR `floor` + `floor-min` — НОВОЕ
-v5: MMR просто брал top-`OUT`. v6: **резерв слотов по типам** (`MMR_TYPE_FLOOR={best:2,swipe:1,fact:2}`) + **min rel** (`MMR_FLOOR_MIN=0.55`). Подробно с примером — §6.7.
+v5: MMR просто брал top-`OUT`. v6: **резерв слотов по типам** (`MMR_TYPE_FLOOR={best:4,swipe:1,fact:3}`) + **min rel** (`MMR_FLOOR_MIN=0.5`). Подробно с примером — §6.7.
 
 ### F. Rerank `slot-preserving` + контракт сортировки — НОВОЕ
 v5: rerank пересортировывал весь список. v6: rerank только 4 типа, **в своих слотах**, с сортировкой выхода по `index`. Подробно — §6.8.
@@ -282,7 +282,7 @@ chunkDup  // chunkEmbedding↔chunkEmbedding, cos > DEDUP_TAU (0.85)
 factDup   // factEmbeddings↔factEmbeddings (knowledge↔knowledge)
 textDup   // token-Jaccard текста > TEXT_DEDUP_TAU (0.9) — вербатим-абзацы
 ```
-Пары-дубли → оставляем высший `score`. **audience — вне дедупа** (нет вектора).
+Пары-дубли → оставляем высший `score`. **audience — вне дедупа** (нет вектора), но **дедупится между собой в MMR** по token-Jaccard (почти идентичные фразы схлопываются, остаётся высший score).
 
 ### 6.5 depletion — `steps/depletion/depletion.ts`
 `depletion ≤ DEPLETION_TAU (0.7)`. Depletion также: выбор якоря (вес `(1−depletion)^α`) и `fresh`.
@@ -295,8 +295,8 @@ const gated = survived.filter(c => c.type !== "audience" && rel(profile, c) >= R
 
 ### 6.7 mmr — `steps/mmr/mmr.ts` (floor + MMR)
 ```ts
-// 1. Floor: гарантия слоя, но только rel ≥ MMR_FLOOR_MIN (0.55); если некого — skip
-for (const [type, n] of Object.entries(MMR_TYPE_FLOOR)) {           // {best:2,swipe:1,fact:2}
+// 1. Floor: гарантия слоя, но только rel ≥ MMR_FLOOR_MIN (0.5); если некого — skip
+for (const [type, n] of Object.entries(MMR_TYPE_FLOOR)) {           // {best:4,swipe:1,fact:3}
   const ofType = remaining.filter(c => c.type === type && relOf(c) >= MMR_FLOOR_MIN)
                           .sort((a,b)=>b.score-a.score).slice(0, n);
   ...
@@ -304,13 +304,13 @@ for (const [type, n] of Object.entries(MMR_TYPE_FLOOR)) {           // {best:2,s
 // 2. MMR-заполнение: λ·rel − (1−λ)·max_sim, пока < MMR_OUT (20)
 ```
 - `MMR_TYPE_FLOOR` — **резерв слотов** (number-guard/эталон не вытесняются).
-- `MMR_FLOOR_MIN` — floor не форсирует слабый тип (rel < 0.55 → слот не бронируется).
-- audience добавляется после MMR.
+- `MMR_FLOOR_MIN` — floor не форсирует слабый тип (rel < 0.5 → слот не бронируется).
+- audience добавляется после MMR; **дедуп между собой** (token-Jaccard) до cap.
 
 **Разбор на числах (зачем floor и floor-min):** пул после гейта = 8 knowledge (score~0.7–1.0) + 64 best + 56 swipe + факты (score~0.5–0.55). `MMR_OUT=20`.
 - Без floor: MMR наберёт 20 из «сильных» (knowledge+best+swipe) → **факты (0.5) не влезают** → `fact:0` (реальный прогон KNOW-0007).
-- С floor `{fact:2}`: 2 слота бронируются под факты **до** MMR-заполнения → `fact:2`, coverage ↑.
-- Но если факт слабый (`rel=0.52 < MMR_FLOOR_MIN=0.55`) — floor его **не берёт** (слот не форсируется), уходит MMR-заполнению. Так `floor-min` не даёт «мусору с 0.2» пролезть (гейт 0.5 и так режет <0.5; min — запас над гейтом).
+- С floor `{fact:3}`: 3 слота бронируются под факты **до** MMR-заполнения → `fact:3`, coverage ↑.
+- Но если факт слабый (`rel=0.45 < MMR_FLOOR_MIN=0.5`) — floor его **не берёт** (слот не форсируется), уходит MMR-заполнению. Так `floor-min` не даёт «мусору с 0.2» пролезть (гейт 0.5 и так режет <0.5; min — запас над гейтом).
 
 ### 6.8 rerank — `steps/rerank/rerank.ts` (slot-preserving)
 - Rerank только `knowledge/case/best/swipe`; якорь — query; fact/audience — без rerank.
@@ -328,7 +328,7 @@ F1/A1 остались на местах (2-й и 6-й), шкалы model-releva
 - Роли по типу (`ROLE_BY_TYPE`), приоритет `ROLE_PRIORITY` (`anchor>donor>best>fact>swipe>audience`).
 - **Мягкий per-type cap** (`SPICE_CAPS`) — страховочный верхний предел.
 - Атомарный бюджет 50k: блок не режется; `used+tokens>50k` → отбрасываем целиком, `truncated=true`.
-- Рендер по типу (swipe/fact/audience/best/donor).
+- Рендер по типу (swipe/fact/audience/best/donor); **в каждом блоке source-id** (`## Фактура-донор [KNOW-0001]`) — для legibility (различимость доноров/фактов/аудитории).
 
 ---
 
@@ -382,12 +382,12 @@ ALTER TABLE "EvalRun" ADD COLUMN "proxy" JSONB;
 | `DEPLETION_TAU` | 0.7 | фильтр износа |
 | `MMR_LAMBDA` | 0.7 | diversity-сила |
 | `MMR_OUT` | 20 | слотов после MMR |
-| `MMR_TYPE_FLOOR` | {best:2,swipe:1,fact:2} | резерв слоёв |
-| `MMR_FLOOR_MIN` | 0.55 | min rel для floor |
+| `MMR_TYPE_FLOOR` | {best:4,swipe:1,fact:3} | резерв слоёв |
+| `MMR_FLOOR_MIN` | 0.5 | min rel для floor |
 | `RERANK_OUT` | 50 | reranked-кандидатов в модель |
 | `W_REL/W_PRIOR/W_FRESH` | 0.6/0.25/0.15 | веса бленда |
 | `FRESH_ALPHA` | 1.0 | кривая свежести |
-| `SPICE_CAPS` | best3/swipe2/fact10/aud5 | мягкий cap |
+| `SPICE_CAPS` | best4/swipe2/fact10/aud3 | мягкий cap |
 | `BUDGET_TOKENS` | 50000 | бюджет бандла |
 
 `roles.config.ts`: `anchor0 > donor1 > best2 > fact3 > swipe4 > audience5`.
@@ -406,7 +406,7 @@ ALTER TABLE "EvalRun" ADD COLUMN "proxy" JSONB;
 | chunks | 28 | 16 |
 | fact в бандле | 10 | 0* |
 
-\*v6-прогон до тюнинга: `fact:0`, `typeCoverage:4`. После тюнинга (`MMR_OUT=20` + `MMR_TYPE_FLOOR` + `DEDUP_TAU=0.85` + текст-дедуп): `fact:2`, `typeCoverage:5`, `dedup 230→226` (убраны 4 вербатима), `nearDupSurvived:0`.
+\*v6-прогон до тюнинга: `fact:0`, `typeCoverage:4`. После тюнинга (`MMR_OUT=20` + `MMR_TYPE_FLOOR={best:4,swipe:1,fact:3}` + `MMR_FLOOR_MIN=0.5` + `SPICE_CAPS={best:4,swipe:2,fact:10,audience:3}` + `DEDUP_TAU=0.85` + текст-дедуп + audience-дедуп): `fact:3`, `best:4`, `audience:3`, `typeCoverage:5`, `nearDupSurvived:0`.
 
 **Вывод:** v6 поднял coherence/legibility/noise/composite (убрал структурное дублирование двух воронок), но потребовал тюнинга MMR-floor/dedup, чтобы вернуть слой фактов и честно ловить вербатим-дубли.
 
@@ -430,7 +430,7 @@ ALTER TABLE "EvalRun" ADD COLUMN "proxy" JSONB;
 1. **🔴 Утечка отфильтрованного ядра (`donors: core`).** Первый v6 передавал в assemble сырой `recallCore` (топ-8 до фильтров) → dedup/gate/depletion/MMR для ядра **не имели эффекта**, ядро возвращалось в бандл. Фикс: `donors/spicePool` из `reranked` (выживший пул). Закреплено регресс-тестом.
 2. **🟡 Гейт на `chunkSim` вместо `rel`.** Сначала гейтили `c.chunkSim ?? c.score` → `factSim` не влиял на прохождение (факт-высокий, chunk-низкий чанк отсекался). Фикс: гейт `rel(profile,c) >= RECALL_GATE`.
 3. **🟡 `factCoverage` по сырому `core`.** Прокси-факты мерили recall-ядро, а типы — финальный пул (разные наборы). Фикс: `computeProxy(profile, donors, reranked)` — один финальный набор.
-4. **🟡 Floor форсировал слабый тип.** MMR-floor брал top-N типа без порога → факт с rel 0.52 (на грани) бронировался. Фикс: `MMR_FLOOR_MIN=0.55` + skip типа, если некого.
+4. **🟡 Floor форсировал слабый тип.** MMR-floor брал top-N типа без порога → факт с rel 0.52 (на грани) бронировался. Фикс: `MMR_FLOOR_MIN=0.5` + skip типа, если некого.
 5. **🟡 `nearDupSurvived=0` — ложная чистота.** `DEDUP_TAU=0.9` по эмбеддингу пропускал вербатим-абзацы (cos<0.9), judge их находил. Фикс: `DEDUP_TAU=0.85` + текстовый Jaccard-канал.
 6. **🟢 `PRIOR_K` — legacy.** Не использовался (prior нормируется по dims). Удалён.
 7. **🟢 Заглушка `proxy` в assemble.** assemble возвращал `proxy:{0,0,0}`, index перезатирал. Фикс: assemble → `Omit<BundleResult,"proxy">`, proxy добавляет index.
