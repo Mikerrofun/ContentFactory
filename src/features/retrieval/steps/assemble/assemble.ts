@@ -54,7 +54,7 @@ function renderSwipe(c: ScoredChunk): string {
   const patterns = c.patternsToBorrow?.length ? c.patternsToBorrow.join("; ") : "—";
   const doNot = c.doNotCopy?.length ? c.doNotCopy.join("; ") : "—";
   return [
-    SWIPE_HEADER,
+    `${SWIPE_HEADER} [${c.id}]`,
     `Структура: ${structure}`,
     `Приёмы: ${patterns}`,
     `Не копировать: ${doNot}`,
@@ -65,7 +65,7 @@ function renderSwipe(c: ScoredChunk): string {
 }
 
 function renderFact(c: ScoredChunk): string {
-  const lines = [SECTION_HEADERS.fact, c.text];
+  const lines = [`${SECTION_HEADERS.fact} [${c.id}]`, c.text];
   if (c.allowedContext) lines.push(`Можно: ${c.allowedContext}`);
   if (c.forbidden?.length) lines.push(`Нельзя: ${c.forbidden.join("; ")}`);
   return lines.join("\n");
@@ -81,11 +81,11 @@ function renderUnit(unit: Unit, profile: AnchorProfile): string {
     case "fact":
       return renderFact(c);
     case "audience":
-      return `${SECTION_HEADERS.audience}\n- ${c.phrase ?? c.text}`;
+      return `${SECTION_HEADERS.audience} [${c.id}]\n- ${c.phrase ?? c.text}`;
     case "best":
-      return `${SECTION_HEADERS.best}\n${c.text}`;
+      return `${SECTION_HEADERS.best} [${c.id}]\n${c.text}`;
     case "donor":
-      return `${SECTION_HEADERS.donor}\n${c.text}`;
+      return `${SECTION_HEADERS.donor} [${c.id}]\n${c.text}`;
     default:
       return c.text;
   }

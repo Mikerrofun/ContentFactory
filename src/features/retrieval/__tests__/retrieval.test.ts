@@ -91,8 +91,8 @@ test("selectMMR: floor-min — слабый тип (rel < MMR_FLOOR_MIN) не ф
   const cands: ScoredChunk[] = Array.from({ length: MMR_OUT + 5 }, (_, i) =>
     chunk({ id: `c${i}`, type: "case", text: `t${i}`, embedding: [i, i + 1], score: 1 - i * 0.01 }),
   );
-  // два факта: слабый (rel 0.52 < 0.55, эмбеддинг как у c0 → не diversity) и достаточный (rel 0.61).
-  cands.push(chunk({ id: "factWeak", type: "fact", text: "w", embedding: [0, 1], chunkSim: 0.52, score: 0.4 }));
+  // два факта: слабый (rel 0.45 < MMR_FLOOR_MIN 0.5, эмбеддинг как у c0 → не diversity) и достаточный (rel 0.61).
+  cands.push(chunk({ id: "factWeak", type: "fact", text: "w", embedding: [0, 1], chunkSim: 0.45, score: 0.4 }));
   cands.push(chunk({ id: "factOk", type: "fact", text: "ok", chunkSim: 0.61, score: 0.5 }));
   const out = selectMMR(cands, a);
   const ids = new Set(out.map((c) => c.id));

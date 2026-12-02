@@ -91,10 +91,9 @@ model Chunk {
 
 enum PostType {
   human
-  proof_case
+  proof
   method
   trust
-  proof_path
 }
 
 enum Verdict {
@@ -225,4 +224,39 @@ model EvalRun {
 
   @@index([anchorId, createdAt])
   @@index([createdAt])
+}
+
+// ─────────────────────── GENERATION PROMPT FILES ───────────────────────
+
+// По строке на файл промпта (правила голоса/постов). Скрипт генерации читает все
+// строки и собирает промпт. Версионируем файлы через fileVersion (промпт-версии нет).
+model PromptGenerationsFiles {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  text        String
+  fileVersion String   @default("1")
+  order       Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([order])
+}
+
+// ─────────────────────── GENERATED POSTS (сырая генерация) ───────────────────────
+
+// Промежуточный слой: сырой пост, сгенерированный pipeline (retrieve → generate).
+// Без promptVersion (промпт динамический) и без снимка бандла. Связь с Post не делаем.
+model GeneratedPost {
+  id        String   @id @default(cuid())
+  pillar    PostType
+  anchorId  String?
+  topic     String?
+  format    String?
+  title     String
+  body      String
+  model     String
+  fallback  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([pillar, createdAt])
 }

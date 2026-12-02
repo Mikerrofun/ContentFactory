@@ -17,9 +17,9 @@ export const DEPLETION_TAU = 0.7;
 export const MMR_LAMBDA = 0.7; // λ·rel − (1−λ)·max_sim
 export const MMR_OUT = 20; // сколько оставляем после MMR (весь пул; > суммы cap'ов)
 // Резерв слотов по типам (гарантия слоя до MMR-заполнения): number-guard и эталон не вытесняются.
-export const MMR_TYPE_FLOOR = { best: 2, swipe: 1, fact: 2 } as const;
+export const MMR_TYPE_FLOOR = { best: 4, swipe: 1, fact: 3 } as const;
 // Мин. rel для floor-кандидата (запас над гейтом 0.5): слабый тип не форсируем — floor пропускаем.
-export const MMR_FLOOR_MIN = 0.55;
+export const MMR_FLOOR_MIN = 0.5;
 
 // Шаг 7. Rerank ядра (knowledge/case) + best/swipe (slot-preserving). Degrade → MMR-порядок.
 export const RERANK_ENABLED = true;
@@ -39,7 +39,7 @@ export const BUDGET_TOKENS = 50000; // только на бандл (промп�
 export const TOKENIZER_MODEL = "gpt-4o"; // энкодер для подсчёта токенов
 
 // Специи — мягкий верхний предел по типам (страховочный; tunable/удаляемый после eval).
-export const SPICE_CAPS = { best: 3, swipe: 2, fact: 10, audience: 5 } as const;
+export const SPICE_CAPS = { best: 6, swipe: 2, fact: 10, audience: 3 } as const;
 
 // Rerank-вход: обрезка текста (swipe до 40k).
 export const RERANK_DOC_CHARS = 8000;
