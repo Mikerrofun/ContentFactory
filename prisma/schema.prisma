@@ -226,3 +226,19 @@ model EvalRun {
   @@index([anchorId, createdAt])
   @@index([createdAt])
 }
+
+// ─────────────────────── GENERATION PROMPT FILES ───────────────────────
+
+// По строке на файл промпта (правила голоса/постов). Скрипт генерации читает все
+// строки и собирает промпт. Версионируем файлы через fileVersion (промпт-версии нет).
+model PromptGenerationsFiles {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  text        String
+  fileVersion String   @default("1")
+  order       Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([order])
+}
