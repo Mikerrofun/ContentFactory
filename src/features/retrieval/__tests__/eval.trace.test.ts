@@ -49,7 +49,6 @@ test("retrieveBundle без trace → поля trace нет", async () => {
 test("retrieveBundle: proxy присутствует в результате", async () => {
   const res = await retrieveBundle({ anchorId: "A" }, deps);
   assert.ok(res.proxy);
-  assert.equal(typeof res.proxy.factCoverage, "number");
   assert.equal(typeof res.proxy.typeCoverage, "number");
   assert.equal(typeof res.proxy.nearDupSurvived, "number");
 });

@@ -79,9 +79,8 @@ export interface ContextChunk {
 
 export type Composition = Record<ChunkType | "anchor", number>;
 
-// Детерминированный прокси (тюнинг, не judge): из BundleResult + данных якоря.
+// Детерминированный прокси (тюнинг, не judge): из финального бандла.
 export interface ProxyMetrics {
-  factCoverage: number; // доля anchor.facts, матчится хоть одним core-чанком
   typeCoverage: number; // число различных не-anchor типов в бандле
   nearDupSurvived: number; // сколько пар > DEDUP_TAU осталось (после дедупа ≈ 0)
 }

@@ -68,8 +68,8 @@ export async function retrieveBundle(input: BundleInput, deps: RetrieveDeps = {}
     rerankOut: reranked.length,
   };
 
-  // Proxy — по финальному пулу (core и типы из одного набора, без смещения).
-  const proxy = computeProxy(profile, donors, reranked);
+  // Proxy — по финальному пулу (типы и near-dup из одного набора).
+  const proxy = computeProxy(reranked);
   const result: BundleResult = { ...assembleBundle({ profile, donors, spices: spicePool, counters }), proxy };
 
   // Trace независим от eval: собирается по флагу (EVAL_KIT_ENABLED → input.trace).

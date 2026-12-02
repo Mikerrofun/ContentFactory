@@ -22,7 +22,7 @@ function bundle(): BundleResult {
         emotion: null, depletion: 0, embedding: null, factEmbeddings: null,
       },
     },
-    proxy: { factCoverage: 1, typeCoverage: 0, nearDupSurvived: 0 },
+    proxy: { typeCoverage: 0, nearDupSurvived: 0 },
   };
 }
 
