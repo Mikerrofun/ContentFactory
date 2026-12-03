@@ -1,8 +1,8 @@
-// Сид промпт-файлов в PromptGenerationsFiles (ровно 14 строк, upsert по name).
+// Сид промпт-файлов в PromptGenerationsFiles (upsert по name).
 // Запуск: npx tsx src/features/generation/scripts/seed-prompt-files.ts
 import "dotenv/config";
 import { readFileSync } from "node:fs";
-import { prisma } from "../../../db/prisma";
+import { prisma } from "@/db/prisma";
 
 // name = ключ; order = позиция (для стабильной сортировки секций).
 const FILES: { name: string; path: string }[] = [
@@ -22,6 +22,8 @@ const FILES: { name: string; path: string }[] = [
   { name: "fear_markers", path: "docs/Info_ForGeneration/Markers/fear_markers.md" },
   { name: "humanizer", path: "docs/Info_ForGeneration/Skills/SKILL.md" },
   { name: "copy-writing", path: "docs/Info_ForGeneration/Skills/copy-writing-principles.md" },
+  { name: "title-examples", path: "docs/Info_ForGeneration/title-examples.md" },
+  { name: "title-skill", path: "docs/Info_ForGeneration/Skills/SKILL(Title_generation).md" },
 ];
 
 async function main() {

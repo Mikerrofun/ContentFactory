@@ -100,6 +100,7 @@ export interface EvalResult {
 // Плоская строка EvalRun (скалярные поля; Json-поля — как есть).
 // Маппер снимок+отчёт→row — чистый (без БД), тестируется в db.test.
 export interface EvalRunRow {
+  pipelineRunId?: string | null;
   anchorId?: string | null;
   composition?: Composition | null;
   counters?: Counters | null;
@@ -120,8 +121,14 @@ export interface EvalRunRow {
 }
 
 // Единая строка прогона: снимок всегда; метрики — при успехе (report), иначе null + error.
-export function toEvalRunRow(s: TrackerSnapshot, report: FinalReport | null, errorMsg?: string): EvalRunRow {
+export function toEvalRunRow(
+  s: TrackerSnapshot,
+  report: FinalReport | null,
+  errorMsg?: string,
+  pipelineRunId?: string | null,
+): EvalRunRow {
   const base: EvalRunRow = {
+    pipelineRunId: pipelineRunId ?? null,
     anchorId: s.anchorId,
     composition: s.composition,
     counters: s.counters,

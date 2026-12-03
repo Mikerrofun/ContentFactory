@@ -192,13 +192,63 @@ model Source {
   @@index([status])
 }
 
+// ─────────────────────────── PIPELINE RUN (корень прогона) ───────────────────────────
+
+// Статус шага полного пайплайна (retrieve → eval → body → title → persist).
+enum RunStatus {
+  pending
+  retrieved
+  evaluated
+  generated
+  failed
+}
+
+// Корневая запись «эпизода» полного пайплайна. Связывает артефакты прогона:
+// бандл (RetrievalBundle), eval (EvalRun), пост (GeneratedPost). Создаётся в начале,
+// статус обновляется по шагам; при крахе — failed + error (остаётся след для отладки).
+model PipelineRun {
+  id        String    @id @default(cuid())
+  pillar    PostType
+  anchorId  String?
+  topic     String?
+  format    String?
+  status    RunStatus @default(pending)
+  error     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  bundle RetrievalBundle?
+  eval   EvalRun?
+  post   GeneratedPost?
+
+  @@index([pillar, createdAt])
+  @@index([anchorId])
+}
+
+// Собранный бандл контекста (то, что раньше НЕ писалось в БД). Один прогон → один бандл.
+model RetrievalBundle {
+  pipelineRunId String   @id @unique
+  context       String
+  chunks        Json
+  composition   Json
+  counters      Json
+  proxy         Json
+  truncated     Boolean
+  trace         Json?
+  createdAt     DateTime @default(now())
+
+  run PipelineRun @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
+}
+
 // ─────────────────────────── RETRIEVAL EVAL (трекинг) ───────────────────────────
 
 // Единая запись прогона eval: снимок (composition/counters/truncated/trace) + оценки judge.
 // judge упал → метрики null, error=true, errorMsg (снимок всё равно сохранён).
+// Отходит от PipelineRun (FK); pipelineRunId может быть null для retrieve-only прогонов.
 model EvalRun {
-  id        String   @id @default(cuid())
-  createdAt DateTime @default(now())
+  id            String   @id @default(cuid())
+  pipelineRunId String?  @unique
+  createdAt     DateTime @default(now())
 
   // ── снимок (из TrackerSnapshot) ──
   anchorId    String?
@@ -221,6 +271,8 @@ model EvalRun {
 
   error    Boolean @default(false)
   errorMsg String?
+
+  run PipelineRun? @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
 
   @@index([anchorId, createdAt])
   @@index([createdAt])
@@ -246,8 +298,10 @@ model PromptGenerationsFiles {
 
 // Промежуточный слой: сырой пост, сгенерированный pipeline (retrieve → generate).
 // Без promptVersion (промпт динамический) и без снимка бандла. Связь с Post не делаем.
+// Отходит от PipelineRun (FK); какие промпт-файлы использовались — в PromptFileUsage.
 model GeneratedPost {
-  id        String   @id @default(cuid())
+  id            String   @id @default(cuid())
+  pipelineRunId String?  @unique
   pillar    PostType
   anchorId  String?
   topic     String?
@@ -258,5 +312,22 @@ model GeneratedPost {
   fallback  Boolean  @default(false)
   createdAt DateTime @default(now())
 
+  promptFiles PromptFileUsage[]
+  run         PipelineRun?      @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
+
   @@index([pillar, createdAt])
+}
+
+// Какие промпт-файлы (имя + версия) скармливали LLM при генерации поста.
+// Без текста — только ссылка/имя и версия, чтобы знать «из чего» генерировали.
+model PromptFileUsage {
+  id              String   @id @default(cuid())
+  generatedPostId String
+  name            String
+  version         String
+  createdAt       DateTime @default(now())
+
+  post GeneratedPost @relation(fields: [generatedPostId], references: [id], onDelete: Cascade)
+
+  @@index([generatedPostId])
 }

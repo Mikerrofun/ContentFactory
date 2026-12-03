@@ -1,24 +1,8 @@
-// Константы генерации. Ничего не хардкодим в логике.
-
-// Лимит output-токенов модели (сырые посты — нужно больше).
+// Константы генерации тела.
 export const DEFAULT_MAX_TOKENS = 7000;
 
-// Макс. длина заголовка (≤60, LESSONS L2).
-export const TITLE_MAX_CHARS = 60;
-
-// Порядок секций (§3). id = source-id.
-export const SECTION_ORDER = [
-  "00",
-  "01",
-  "02",
-  "03",
-  "04",
-  "05",
-  "06",
-  "07",
-  "08",
-  "09",
-] as const;
+// Порядок секций. id = source-id.
+export const SECTION_ORDER = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09"] as const;
 
 // Единый source-id → XML-тег (используется и в sections, и в assemble).
 export const SECTION_HEADERS: Record<string, string> = {
