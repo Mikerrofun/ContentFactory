@@ -30,6 +30,13 @@ PipelineRun (корень: время, pillar, anchor, статус)
  └─ PromptFileUsage   1:N  — какие промпт-файлы (имя+версия) использовались
 ```
 
+**Связи — через `pipelineRunId` на детях (FK, `ON DELETE CASCADE`):**
+- у каждого артефакта (`RetrievalBundle` / `EvalRun` / `GeneratedPost`) есть `pipelineRunId` → `PipelineRun`;
+- `PromptFileUsage` отходит от `GeneratedPost` (1:N).
+
+Этого достаточно: **полный `PipelineRun` легко подсосать по id** через Prisma `include`
+(см. §5) — не нужно дублировать id в обратных колонках.
+
 ---
 
 ## 2. Модели (`prisma/schema.prisma`)
@@ -146,12 +153,16 @@ LEFT JOIN "PromptFileUsage" pfu ON pfu."generatedPostId" = gp.id
 WHERE pr.id = '<runId>';
 ```
 
-В Prisma:
+В Prisma — полный `PipelineRun` по id (дети подтягиваются через `pipelineRunId`):
 
 ```ts
 const run = await prisma.pipelineRun.findUnique({
   where: { id: runId },
-  include: { bundle: true, eval: true, post: { include: { promptFiles: true } } },
+  include: {
+    bundle: true,
+    eval: true,
+    post: { include: { promptFiles: true } },
+  },
 });
 ```
 
