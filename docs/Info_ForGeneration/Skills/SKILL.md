@@ -498,7 +498,3 @@ metadata:
 - Датированные, привязанные к эпохе отсылки: сленг, мемы и внутренние шутки из конкретного года и субкультуры.
 - Выбор от первого лица, который автор может объяснить.
 - Настоящее отступление, скобочное замечание или самокоррекция: «(Мне всё время хочется сказать здесь «почти», но это действительно было наверняка.)»
-
-## Источник
-
-Паттерны взяты из [«Signs of AI writing»](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing) в Википедии, поддерживаемого WikiProject AI Cleanup, а также из обзоров сгенерированного ИИ текста в Википедии и за её пределами. Большинство этих сигналов меняются вместе с моделью и типом текста: El Attar, Dönmez, Maurer, and Falenska, "A Systematic Analysis of Linguistic Features in AI-Generated English Text Detection Across Domains and Models" ([arXiv:2606.04177](https://arxiv.org/abs/2606.04177), 2026), охватывающая 30 LLM.
