@@ -1,6 +1,6 @@
 // Запись сырого поста в GeneratedPost. DI-friendly (клиент можно подменить).
 import { prisma } from "@/db/prisma";
-import type { GeneratedPostMeta, GenerationResult, Pillar, PostType } from "../types";
+import type { GeneratedPostMeta, GenerationResult, Pillar, PostType } from "../../types";
 
 export type GeneratedPostClient = Pick<typeof prisma, "generatedPost">;
 

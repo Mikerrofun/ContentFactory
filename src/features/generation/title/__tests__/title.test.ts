@@ -1,0 +1,79 @@
+import "dotenv/config";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { generateTitle, validateTitle } from "../lib/title";
+import { buildTitleSections, assembleTitlePrompt } from "../prompt/title-assemble";
+import { TITLE_MAX_ATTEMPTS, TITLE_SECTION_ORDER } from "../config/title.config";
+import type { ChatMessage, ChatResult } from "../../BodyGeneration/lib/chat-types";
+import type { TitleInput } from "../types/title.types";
+
+const files = new Map<string, string>([
+  ["VOICE", "voice body"],
+  ["GUARDRAILS", "guardrails body"],
+  ["STANDARD", "standard body"],
+  ["VOICE_FINGERPRINT", "fingerprint body"],
+  ["anti_markers", "anti body"],
+  ["biomarkers", "bio body"],
+  ["title-examples", "examples body"],
+  ["title-skill", "skill body"],
+]);
+
+function input(p: Partial<TitleInput> = {}): TitleInput {
+  return { topic: "сайты", pillar: "PROOF", type: "proof", format: "A", body: "Тело поста.\n\nВторой абзац.", files, ...p };
+}
+
+const ok = (text: string): ChatResult => ({ text, model: "m", fallback: false });
+
+test("buildTitleSections: порядок 00..05, тело в 01, статика/скилл/примеры на местах", () => {
+  const sections = buildTitleSections(input());
+  assert.deepEqual(sections.map((s) => s.id), TITLE_SECTION_ORDER as unknown as string[]);
+  const byId = Object.fromEntries(sections.map((s) => [s.id, s.body]));
+  assert.equal(byId["01"], "Тело поста.\n\nВторой абзац.");
+  assert.ok(byId["02"].includes("skill body"));
+  assert.ok(byId["03"].includes("examples body"));
+  for (const name of ["voice", "guardrails", "standard", "fingerprint", "anti", "bio"]) {
+    assert.ok(byId["04"].includes(`${name} body`));
+  }
+  assert.ok(!JSON.stringify(sections).includes("PILLARS"));
+});
+
+test("buildTitleSections: пустые файлы не ломают сборку", () => {
+  const prompt = assembleTitlePrompt(buildTitleSections(input({ files: new Map() })));
+  assert.equal(prompt.sections.length, TITLE_SECTION_ORDER.length);
+  assert.ok(prompt.text.includes('<section id="01"'));
+});
+
+test("validateTitle: пусто / длинно / ок", () => {
+  assert.ok(validateTitle(""));
+  assert.ok(validateTitle("Очень длинный заголовок который точно больше шестидесяти символов и должен обрезаться"));
+  assert.equal(validateTitle("Короткий заголовок"), null);
+});
+
+test("generateTitle: happy path — только заголовок", async () => {
+  const out = await generateTitle(input(), async () => ok("Сильный заголовок"));
+  assert.deepEqual(out, { title: "Сильный заголовок" });
+});
+
+test("generateTitle: пустой ответ → 3 попытки → fallback на первую строку тела", async () => {
+  const seen: string[] = [];
+  const out = await generateTitle(input(), async (messages: ChatMessage[]) => {
+    seen.push(messages[messages.length - 1].content);
+    return ok("   ");
+  });
+  assert.equal(seen.length, TITLE_MAX_ATTEMPTS);
+  assert.ok(seen[1].includes("Прошлая попытка невалидна"));
+  assert.equal(out.title, "Тело поста.");
+});
+
+test("generateTitle: длинный ответ → ошибка агенту → успех со второй попытки", async () => {
+  let calls = 0;
+  const long = "Очень длинный заголовок который точно больше шестидесяти символов и должен обрезаться";
+  const out = await generateTitle(input(), async (messages: ChatMessage[]) => {
+    calls += 1;
+    if (calls === 1) return ok(long);
+    assert.ok(messages[messages.length - 1].content.includes("длиннее 60"));
+    return ok("Короткий");
+  });
+  assert.equal(calls, 2);
+  assert.equal(out.title, "Короткий");
+});

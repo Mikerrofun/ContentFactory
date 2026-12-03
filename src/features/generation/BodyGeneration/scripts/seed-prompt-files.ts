@@ -2,7 +2,7 @@
 // Запуск: npx tsx src/features/generation/scripts/seed-prompt-files.ts
 import "dotenv/config";
 import { readFileSync } from "node:fs";
-import { prisma } from "../../../db/prisma";
+import { prisma } from "@/db/prisma";
 
 // name = ключ; order = позиция (для стабильной сортировки секций).
 const FILES: { name: string; path: string }[] = [
