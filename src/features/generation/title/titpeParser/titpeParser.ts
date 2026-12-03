@@ -38,6 +38,8 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 function decodeEntities(s: string): string {
   return s
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
@@ -162,7 +164,9 @@ export async function collect(cfg: ParserConfig): Promise<{ kept: TitleCandidate
     console.log(`[parser] стр. ${total.pages}: +${posts.length} постов (oldest ${oldest ?? "?"})`);
 
     if (oldest && new Date(oldest) < cutoff) break;
-    before = posts[posts.length - 1].id;
+    // Посты в DOM по возрастанию id → самый старый = минимальный id.
+    const oldestId = posts.reduce((acc, p) => (Number(p.id) < Number(acc) ? p.id : acc), posts[0].id);
+    before = oldestId;
     await sleep(cfg.delayMs);
   }
 
@@ -172,8 +176,9 @@ export async function collect(cfg: ParserConfig): Promise<{ kept: TitleCandidate
 
 // --- Вывод ---
 
-export function toMarkdown(kept: TitleCandidate[]): string {
-  const header = `# Примеры заголовков (webpuzat, посты, полгода)\n\n`;
+export function toMarkdown(kept: TitleCandidate[], months = 6): string {
+  const period = months >= 12 ? "год" : months === 6 ? "полгода" : `${months} мес.`;
+  const header = `# Примеры заголовков (webpuzat, посты, ${period})\n\n`;
   return header + kept.map((k) => `- ${k.title}`).join("\n") + "\n";
 }
 
@@ -184,7 +189,7 @@ async function main() {
   const { kept, stats } = await collect(cfg);
   const out = resolve(process.cwd(), cfg.out);
   mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, toMarkdown(kept), "utf8");
+  writeFileSync(out, toMarkdown(kept, cfg.months), "utf8");
 
   console.log(
     `[parser] итого: страниц=${stats.pages} постов=${stats.posts} ` +

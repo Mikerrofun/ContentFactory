@@ -30,7 +30,11 @@
 
 1. **`body`** — готовый текст поста (самое важное).
 2. **Скилл title** — `title-skill` (новый файл, создаёт пользователь; принципы copy-writing/humanizer применительно к заголовкам).
-3. **Примеры с разборами** — `title-examples` (новый файл, создаёт пользователь: реальные заголовки канала + best + разбор «почему работает»).
+3. **Примеры с разборами** — `title-examples` ✅ **ГОТОВО и в БД**: файл
+   `docs/Info_ForGeneration/Skills/title-examples.md` (159 заголовков: 84 из парсера
+   webpuzat + 64 BEST + 11 SWIPE; к каждому под-буллет `Разбор:` — чем цепляет,
+   близость к теме инвестиций, приём). Загружен в `PromptGenerationsFiles` (name
+   `title-examples`, order 17) через `seed-prompt-files.ts`.
 4. **6 статических файлов** (короткий набор):
    `VOICE`, `GUARDRAILS`, `STANDARD`, `VOICE_FINGERPRINT`, `anti_markers`, `biomarkers`.
 
@@ -82,8 +86,10 @@ TITLE 05 OUTPUT (верни только строку заголовка)
 ## 7. БД
 
 - 6 файлов уже в `PromptGenerationsFiles`.
-- Добавить 2 строки в seed: `title-skill`, `title-examples` (upsert по name).
-- `TITLE_SECTION_SOURCES` в `generation.config.ts` — 6 файлов + 2 новых.
+- `title-examples` ✅ **добавлен и в БД** (name `title-examples`, order 17) через
+  `seed-prompt-files.ts` (upsert по name).
+- Осталось добавить `title-skill` (создаёт пользователь) в seed.
+- `TITLE_SECTION_SOURCES` в `generation.config.ts` — 6 файлов + `title-examples` (+ `title-skill` позже).
 
 ---
 

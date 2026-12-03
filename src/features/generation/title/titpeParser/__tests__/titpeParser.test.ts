@@ -29,6 +29,12 @@ test("parsePosts: распознаёт id, дату, первую строку",
   assert.match(p.text, /Как выбрать первый проект/);
 });
 
+test("parsePosts: числовые HTML-сущности раскодируются", () => {
+  const html = `<div class="tgme_widget_message" data-post="webpuzat/1"><div class="tgme_widget_message_text">&#036;7 трлн&#33; &amp; &#x1F680;</div></div>`;
+  const [p] = parsePosts(html, "webpuzat");
+  assert.equal(p.text, "$7 трлн! & 🚀");
+});
+
 test("selectTitles: служебные отбрасываются, первые строки берутся (вкл. пост с фото)", () => {
   const posts = parsePosts(PAGE, "webpuzat");
   const { kept, stats } = selectTitles(posts);
@@ -68,7 +74,8 @@ test("selectTitles: сортировка свежие сверху", () => {
 });
 
 test("toMarkdown: заголовок + список", () => {
-  const md = toMarkdown([{ title: "Раз", id: "1", url: "u", date: null }]);
+  const md = toMarkdown([{ title: "Раз", id: "1", url: "u", date: null }], 12);
   assert.match(md, /^# Примеры заголовков/);
+  assert.match(md, /год/);
   assert.match(md, /- Раз/);
 });
