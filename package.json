@@ -27,6 +27,7 @@
     "generate": "tsx src/features/generation/BodyGeneration/run.ts",
     "parse:titles": "tsx src/features/generation/title/titpeParser/titpeParser.ts",
     "pipeline": "tsx src/features/generation/BodyGeneration/pipeline.ts",
+    "pipeline:batch": "tsx src/features/generation/scripts/run-batch.ts",
     "test:retrieval": "node --import tsx --test src/features/retrieval/__tests__/*.test.ts",
     "test:generation": "node --import tsx --test src/features/generation/BodyGeneration/__tests__/*.test.ts src/features/generation/title/__tests__/*.test.ts src/features/generation/title/titpeParser/__tests__/*.test.ts"
   },

@@ -217,6 +217,7 @@ model PipelineRun {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
+  // Дочерние артефакты (FK на детях: pipelineRunId → PipelineRun, ON DELETE CASCADE).
   bundle RetrievalBundle?
   eval   EvalRun?
   post   GeneratedPost?
