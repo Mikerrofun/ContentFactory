@@ -22,7 +22,8 @@ const FILES: { name: string; path: string }[] = [
   { name: "fear_markers", path: "docs/Info_ForGeneration/Markers/fear_markers.md" },
   { name: "humanizer", path: "docs/Info_ForGeneration/Skills/SKILL.md" },
   { name: "copy-writing", path: "docs/Info_ForGeneration/Skills/copy-writing-principles.md" },
-  { name: "title-examples", path: "docs/Info_ForGeneration/Skills/title-examples.md" },
+  { name: "title-examples", path: "docs/Info_ForGeneration/title-examples.md" },
+  { name: "title-skill", path: "docs/Info_ForGeneration/Skills/SKILL(Title_generation).md" },
 ];
 
 async function main() {

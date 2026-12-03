@@ -1,26 +1,36 @@
 # План: генерация заголовка (отдельный шаг)
 
 > Статус: черновик. Связка: retrieve (готов) → generation (тело готово) → **title (этот план)** → validation (будущее).
-> Решение: заголовок — **отдельный шаг** `generateTitle`, с коротким набором статики.
+> Решение: заголовок — **отдельный шаг** `generateTitle`, с коротким набором статики и упором на `title-examples`.
+> Пайплайн генерации будет дальше резаться на части, поэтому title — отдельный шаг, встраиваемый в `generatePost`.
 
 ---
 
 ## 1. Цель
 
-Добавить в `src/features/generation/` отдельный шаг `generateTitle`, который по готовому телу поста + короткому набору статики + скиллу title + примерам с разборами генерирует `title` (≤60). `body` отдаётся без дублирующей заголовка первой строки.
+Добавить в `src/features/generation/` отдельный шаг `generateTitle`, который по готовому телу поста + короткому набору статики + скиллу title + `title-examples` генерирует `title` (≤60). `body` отдаётся без дублирующей заголовка первой строки.
 
-Почему отдельно (ресёрч): заголовок генерируют из готового поста; качество определяется полнотой контекста (весь пост + голос + примеры), а не ключевым словом. Отдельный шаг даёт title-специфичный набор и порядок, не тащит весь бандл.
+Почему отдельно (ресёрч): заголовок генерируют из готового поста; качество определяется полнотой контекста (весь пост + голос + примеры), а не ключевым словом.
 
 ---
 
-## 2. Что читать перед работой
+## 2. Что читать перед работой (куда встраивать)
 
-- `src/features/generation/index.ts` — текущий `generatePost` (тело + `generateTitle`).
-- `src/features/generation/lib/title.ts` — текущий шаг (переделать под новый набор/порядок).
-- `src/features/generation/prompt/assemble.ts`, `prompt/base/sections.ts` — сборка секций.
-- `src/features/generation/config/generation.config.ts` — `SECTION_ORDER`, `SECTION_HEADERS`, `SECTION_SOURCES`, `TITLE_MAX_CHARS`.
-- `src/features/generation/lib/prompt-files.ts` — загрузка статики из БД.
-- `docs/System/Generation/TitleSpec.md` — правила заголовка.
+Основной пайплайн генерации (главное):
+- `src/features/generation/index.ts` — `generatePost` (точка встраивания title: после получения `body`).
+- `src/features/generation/pipeline.ts` — `runPipeline` (pick → retrieve → eval → generate → save).
+- `src/features/generation/prompt/assemble.ts` + `prompt/base/sections.ts` — сборка промпта тела (title НЕ здесь).
+- `src/features/generation/config/generation.config.ts` + `config/models.config.ts` — секции, `TITLE_MAX_CHARS`, модели.
+- `src/features/generation/lib/` — `prompt-files.ts`, `llm.ts`, `openrouter.ts`, `chat-types.ts`, `title.ts`, `pick-anchor.ts`, `persist-generation.ts`.
+- `src/features/generation/types/generation.types.ts` + `types.ts` — контракты.
+
+Смежные файлы (вход/контекст):
+- `src/features/retrieval/index.ts` — `retrieveBundle → BundleResult` (вход генерации).
+- `src/features/retrieval/steps/assemble/assemble.ts` — состав бандла.
+- `docs/System/Generation/GenerationPlan.md`, `docs/System/Generation/TitleSpec.md`, `docs/Features(steps)/Generation/generationFeature.md`.
+- `docs/Facts:Case:Best/*` (VOICE/GUARDRAILS/STANDARD), `docs/Info_ForGeneration/*` (скиллы, `title-examples`).
+
+Где встраивать: `generateTitle` вызывается внутри `generatePost` (index.ts) **после** `chat` тела; это отдельный шаг, не часть `assemblePrompt` (тот собирает промпт тела).
 
 ---
 
@@ -29,16 +39,13 @@
 `generateTitle` получает **не весь бандл**, а:
 
 1. **`body`** — готовый текст поста (самое важное).
-2. **Скилл title** — `title-skill` (новый файл, создаёт пользователь; принципы copy-writing/humanizer применительно к заголовкам).
-3. **Примеры с разборами** — `title-examples` ✅ **ГОТОВО и в БД**: файл
-   `docs/Info_ForGeneration/Skills/title-examples.md` (159 заголовков: 84 из парсера
-   webpuzat + 64 BEST + 11 SWIPE; к каждому под-буллет `Разбор:` — чем цепляет,
-   близость к теме инвестиций, приём). Загружен в `PromptGenerationsFiles` (name
-   `title-examples`, order 17) через `seed-prompt-files.ts`.
-4. **6 статических файлов** (короткий набор):
-   `VOICE`, `GUARDRAILS`, `STANDARD`, `VOICE_FINGERPRINT`, `anti_markers`, `biomarkers`.
+2. **Скилл title** — `title-skill` (в БД, уже загружен; не перезагружаем).
+3. **`title-examples`** — реальные заголовки канала + BEST + SWIPE с разборами (строка в `PromptGenerationsFiles`, order 17). Просто кидаем в контекст как есть, без приоритетов.
+4. **6 статических файлов**: `VOICE`, `GUARDRAILS`, `STANDARD`, `VOICE_FINGERPRINT`, `anti_markers`, `biomarkers`.
 
-Остальные файлы (`PILLARS`, `LESSONS`, `STYLE_TRANSLATION`, `CONTENT_LEVELS`, `PRODUCT_FACTS`, `TOPICS`, `emotional_markers`, `fear_markers`, `copy-writing`, `humanizer`) в title НЕ идут — лишнее. Упор на `title-examples`.
+Остальные файлы (`PILLARS`, `LESSONS`, `STYLE_TRANSLATION`, `CONTENT_LEVELS`, `PRODUCT_FACTS`, `TOPICS`, `emotional_markers`, `fear_markers`, `copy-writing`, `humanizer`) в title НЕ идут.
+
+> `title-examples` — общая строка (order 17), встраивается в этап генерации постов как дополнительная секция.
 
 ---
 
@@ -47,7 +54,7 @@
 Вход:
 - `topic` (тема якоря), `pillar` (PROOF/METHOD/TRUST/HUMAN), `type`, `format` (A–M или null)
 - `body` (уже сгенерированный текст)
-- `files: Map<string,string>` (6 файлов + title-skill + title-examples)
+- `files: Map<string,string>` (6 файлов + `title-examples` + `title-skill`)
 
 Выход:
 - `title` — строка ≤60, первая строка поста
@@ -72,12 +79,15 @@ TITLE 05 OUTPUT (верни только строку заголовка)
 
 ## 6. Flow (без кода)
 
+Модели (как в основной генерации): **primary — ERNIE 5.5 Flash** (`baidu/ernie-5.5-flash-preview:free`), **fallback — GLM 5.3 Flash** (`z-ai/glm-5.3-flash`). Primary через withRetry → fallback без ретраев.
+
 1. В `index.ts` после получения `body` вызвать `generateTitle({ topic, pillar, type, format, body, files }, deps)` (DI: `deps.chat`/мок, `deps.loadTitleFiles`).
 2. `generateTitle`:
    - собирает system-промпт в порядке §5;
-   - `chat(...)` → `title`;
+   - `chat(...)` через **withRetry** (визари-драй) → `title`;
+   - **валидация** заголовка (≤60, непустой, без кавычек/нумерации): не прошёл → повторный запрос тем же промптом (withRetry, N попыток);
    - clamp ≤60 по границе слова, без разрыва эмодзи;
-   - если `title` пустой/мусорный — fallback: первая строка `body` (≤60), убрать её из `body`;
+   - если после ретраев `title` пустой/мусорный — fallback: первая строка `body` (≤60), убрать её из `body`;
    - если `title` совпал с началом `body` — вырезать дубль.
 3. Обновить тесты: `generation.test.ts` — мок-LLM возвращает заголовок; `title` заполнен, `body` без дубля.
 
@@ -85,24 +95,34 @@ TITLE 05 OUTPUT (верни только строку заголовка)
 
 ## 7. БД
 
-- 6 файлов уже в `PromptGenerationsFiles`.
-- `title-examples` ✅ **добавлен и в БД** (name `title-examples`, order 17) через
-  `seed-prompt-files.ts` (upsert по name).
-- Осталось добавить `title-skill` (создаёт пользователь) в seed.
-- `TITLE_SECTION_SOURCES` в `generation.config.ts` — 6 файлов + `title-examples` (+ `title-skill` позже).
+- 6 файлов + `title-examples` (order 17) + `title-skill` уже в `PromptGenerationsFiles`. Ничего не перезагружаем.
+- `TITLE_SECTION_SOURCES` в `generation.config.ts` — 6 файлов + `title-examples` + `title-skill`.
 
 ---
 
 ## 8. Тесты
 
 - `generation.test.ts` — мок `generateTitle`: `title` заполнен, `body` без дубля.
-- `title.test.ts` (новый) — clamp ≤60, fallback на первую строку, снятие дубля.
+- `title.test.ts` (новый) — clamp ≤60, fallback на первую строку, снятие дубля, ретрай при невалидном.
 - Без реальной БД/LLM.
 
 ---
 
-## 9. Открытые вопросы
+## 9. Ревью входных файлов
 
-1. Имена строк в БД: `title-skill` / `title-examples` — ок?
-2. Сколько примеров в `title-examples` (10–20) и формат разбора (1 строка «почему»)?
-3. `title-skill` — отдельный файл или секция внутри `title-examples`?
+**title-examples.md** — сильный: реальные заголовки + разборы (механика/приём/релевантность), 3 блока (канал/BEST/SWIPE), 159 записей, год — верно.
+- Механики (в т.ч. кликбейт/гарантии) могут быть ок — уточняется у собственника.
+- Почти-дубли между блоками — ок (дедуп не критичен).
+
+**SKILL(Title_generation).md** — каркас хороший; уже в БД. Подтянуть (не блокирует):
+1. `name`/«аудитория 25–65» — сделать общим под проект (Пузат.ру, 40–65).
+2. Явно: примеры — механика, не шаблоны; не копировать гарантии/кликбейт.
+3. Короткий анти-AI-чек + «конкретика > абстракция».
+4. «Первая строка, без кавычек, ≤60».
+
+---
+
+## 10. Открытые вопросы
+
+1. N попыток ретрая при невалидном заголовке (3?) — ок?
+2. Критерий валидации заголовка: только длина/пустота или ещё запрет кликбейта/гарантий?
