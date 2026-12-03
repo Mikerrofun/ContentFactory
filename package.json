@@ -25,6 +25,7 @@
     "markers:regex": "tsx src/scripts/chunking/markers-regex.ts",
     "retrieve": "tsx src/features/retrieval/run.ts",
     "generate": "tsx src/features/generation/run.ts",
+    "parse:titles": "tsx src/features/generation/title/titpeParser/titpeParser.ts",
     "pipeline": "tsx src/features/generation/pipeline.ts",
     "test:retrieval": "node --import tsx --test src/features/retrieval/__tests__/*.test.ts",
     "test:generation": "node --import tsx --test src/features/generation/__tests__/*.test.ts"
