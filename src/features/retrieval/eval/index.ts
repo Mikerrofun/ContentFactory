@@ -14,7 +14,7 @@ export async function evalRetrieve(
   result: BundleResult,
   trace: Trace | null = null,
   deps: JudgeDeps = {},
-  opts: { force?: boolean } = {},
+  opts: { force?: boolean; pipelineRunId?: string | null } = {},
 ): Promise<EvalResult | null> {
   // Гейт: eval выключен и не форсирован → тихий skip (null), ничего не пишем, judge не зовём.
   if (!config.EVAL_KIT_ENABLED && !opts.force) return null;
@@ -42,7 +42,7 @@ export async function evalRetrieve(
 
   // Одна запись: файл-отчёт + строка EvalRun (снимок всегда; метрики при успехе).
   const reportPath = await writeReport(snapshot, report, judgeError ?? undefined);
-  await saveEvalRun(snapshot, report, judgeError ?? undefined);
+  await saveEvalRun(snapshot, report, judgeError ?? undefined, opts.pipelineRunId);
 
   if (!report) {
     return {

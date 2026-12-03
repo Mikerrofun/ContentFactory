@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { runPipeline } from "../pipeline";
 import type { BundleResult } from "@/features/retrieval";
 import type { BodyResult, GenerationResult } from "../types/generation.types";
+import type { PipelineDeps } from "../../types";
 
 function bundle(topic: string | null, format: string | null): BundleResult {
   return {
@@ -25,7 +26,15 @@ const body: BodyResult = {
   promptVersion: "v",
 };
 
-const deps = () => ({
+// Общие моки новых шагов (PipelineRun + bundle + prompt-files).
+const runDeps = () => ({
+  createRun: async () => "run1",
+  updateRun: async () => {},
+  saveBundle: async () => {},
+  collectPromptFiles: async () => [{ name: "VOICE", version: "1" }],
+});
+
+const deps = (): PipelineDeps => ({
   pickAnchor: async () => "anc",
   retrieve: async () => bundle("тема", "A"),
   eval: async () => ({}),
@@ -33,20 +42,29 @@ const deps = () => ({
   generateTitle: async () => ({ title: "T" }),
   loadTitleFiles: async () => new Map<string, string>(),
   save: async () => "post1",
+  ...runDeps(),
 });
 
-test("runPipeline: порядок pick → retrieve → eval → тело → заголовок → save", async () => {
+test("runPipeline: порядок pick → createRun → retrieve → saveBundle → eval → тело → заголовок → save", async () => {
   const calls: string[] = [];
   const out = await runPipeline("PROOF", {
     pickAnchor: async (p) => { calls.push(`pick:${p}`); return "anc1"; },
+    createRun: async (m) => { calls.push(`createRun:${m.anchorId}`); return "run1"; },
     retrieve: async ({ anchorId }) => { calls.push(`retrieve:${anchorId}`); return bundle("тема", "A"); },
+    saveBundle: async (id) => { calls.push(`saveBundle:${id}`); },
+    updateRun: async (id, patch) => { calls.push(`updateRun:${patch.status ?? "-"}:${id}`); },
     eval: async () => { calls.push("eval"); return {}; },
     generateBody: async (input) => { calls.push(`body:${input.type}`); return body; },
-    generateTitle: async () => { calls.push("title"); return { title: "T" }; },
     loadTitleFiles: async () => { calls.push("files"); return new Map(); },
+    generateTitle: async () => { calls.push("title"); return { title: "T" }; },
+    collectPromptFiles: async () => { calls.push("promptFiles"); return []; },
     save: async (meta, r) => { calls.push(`save:${meta.pillar}:${r.title}`); return "post1"; },
   });
-  assert.deepEqual(calls, ["pick:PROOF", "retrieve:anc1", "eval", "body:proof", "files", "title", "save:proof:T"]);
+  // Порядок ключевых шагов (updateRun-шум не проверяем).
+  assert.deepEqual(
+    calls.filter((c) => !c.startsWith("updateRun")),
+    ["pick:PROOF", "createRun:anc1", "retrieve:anc1", "saveBundle:run1", "eval", "body:proof", "files", "title", "promptFiles", "save:proof:T"],
+  );
   assert.equal(out.id, "post1");
   assert.equal(out.result.title, "T");
   assert.equal(out.result.body, "Тело поста");
@@ -63,7 +81,7 @@ test("runPipeline: заголовок генерируется по готово
 
 test("runPipeline: topic/format берутся из якоря, type = pillar lowercase", async () => {
   let genInput: { type: string; pillar: string; format: string | null | undefined; description: string } | null = null;
-  let savedMeta: { pillar: string; anchorId: string; topic: string | null; format: string | null } | null = null;
+  let savedMeta: { pillar: string; anchorId: string; topic: string | null; format: string | null; pipelineRunId?: string | null } | null = null;
   await runPipeline("METHOD", {
     ...deps(),
     retrieve: async () => bundle("тема X", "D"),
@@ -71,20 +89,23 @@ test("runPipeline: topic/format берутся из якоря, type = pillar lo
     save: async (meta) => { savedMeta = meta; return "post2"; },
   });
   assert.deepEqual(genInput, { type: "method", pillar: "METHOD", format: "D", description: "тема X" });
-  assert.deepEqual(savedMeta, { pillar: "method", anchorId: "anc", topic: "тема X", format: "D" });
+  assert.deepEqual(savedMeta, { pillar: "method", anchorId: "anc", topic: "тема X", format: "D", pipelineRunId: "run1" });
 });
 
-test("runPipeline: ошибка retrieval → падаем, save не зовётся", async () => {
+test("runPipeline: ошибка retrieval → падаем, save не зовётся, run=failed", async () => {
   let saved = false;
+  let failed: string | null = null;
   await assert.rejects(
     runPipeline("TRUST", {
       ...deps(),
       retrieve: async () => { throw new Error("retrieval boom"); },
+      updateRun: async (_id, patch) => { if (patch.status === "failed") failed = patch.error ?? null; },
       save: async () => { saved = true; return "x"; },
     }),
     /retrieval boom/,
   );
   assert.equal(saved, false);
+  assert.equal(failed, "retrieval boom");
 });
 
 test("runPipeline: пустой topic → description пустая строка, topic null в save", async () => {
@@ -100,11 +121,12 @@ test("runPipeline: пустой topic → description пустая строка,
   assert.equal(savedMeta!.topic, null);
 });
 
-test("runPipeline: результат содержит тело и заголовок из разных шагов", async () => {
+test("runPipeline: результат содержит тело, заголовок и использованные промпт-файлы", async () => {
   const out = await runPipeline("PROOF", {
     ...deps(),
     generateBody: async () => ({ ...body, text: "тело", model: "bm", fallback: true }),
     generateTitle: async () => ({ title: "Заголовок" }),
+    collectPromptFiles: async () => [{ name: "VOICE", version: "2" }, { name: "title-skill", version: "1" }],
   });
   const r: GenerationResult = out.result;
   assert.equal(r.title, "Заголовок");
@@ -112,4 +134,5 @@ test("runPipeline: результат содержит тело и заголо�
   assert.equal(r.model, "bm");
   assert.equal(r.fallback, true);
   assert.equal(r.promptVersion, "v");
+  assert.deepEqual(r.promptFiles, [{ name: "VOICE", version: "2" }, { name: "title-skill", version: "1" }]);
 });

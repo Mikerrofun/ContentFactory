@@ -6,13 +6,17 @@ import { toEvalRunRow } from "./types";
 import type { FinalReport, TrackerSnapshot } from "./types";
 
 // Одна строка на прогон: снимок всегда; метрики — при успехе (report), иначе null + error.
+// pipelineRunId — FK на PipelineRun (null для retrieve-only прогонов).
 export async function saveEvalRun(
   snapshot: TrackerSnapshot,
   report: FinalReport | null,
   errorMsg?: string,
+  pipelineRunId?: string | null,
 ): Promise<void> {
   try {
-    await prisma.evalRun.create({ data: toEvalRunRow(snapshot, report, errorMsg) as unknown as Prisma.EvalRunCreateInput });
+    await prisma.evalRun.create({
+      data: toEvalRunRow(snapshot, report, errorMsg, pipelineRunId) as unknown as Prisma.EvalRunCreateInput,
+    });
   } catch (e) {
     console.error(`[eval] db write failed: ${(e as Error).message}`);
   }

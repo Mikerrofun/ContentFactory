@@ -1,4 +1,5 @@
-// Запись сырого поста в GeneratedPost. DI-friendly (клиент можно подменить).
+// Запись сырого поста в GeneratedPost + использованных промпт-файлов в PromptFileUsage.
+// DI-friendly (клиент можно подменить).
 import { prisma } from "@/db/prisma";
 import type { GeneratedPostMeta, GenerationResult, Pillar, PostType } from "../../types";
 
@@ -16,6 +17,7 @@ export async function saveGeneratedPost(
   const client = deps.client ?? prisma;
   const row = await client.generatedPost.create({
     data: {
+      pipelineRunId: meta.pipelineRunId ?? null,
       pillar: meta.pillar,
       anchorId: meta.anchorId,
       topic: meta.topic,
@@ -24,6 +26,9 @@ export async function saveGeneratedPost(
       body: result.body,
       model: result.model,
       fallback: result.fallback,
+      promptFiles: {
+        create: result.promptFiles.map((f) => ({ name: f.name, version: f.version })),
+      },
     },
     select: { id: true },
   });

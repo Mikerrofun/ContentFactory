@@ -40,6 +40,12 @@ export interface BodyResult {
   promptVersion: string;
 }
 
+// Ссылка на использованный промпт-файл (имя + версия), без текста.
+export interface PromptFileRef {
+  name: string;
+  version: string;
+}
+
 // Результат генерации (тело + заголовок + мета).
 export interface GenerationResult {
   title: string;
@@ -51,6 +57,8 @@ export interface GenerationResult {
   fallback: boolean;
   promptVersion: string;
   prompt?: AssembledPrompt;
+  // Какие промпт-файлы (имя + версия) использовались при генерации (body + title).
+  promptFiles: PromptFileRef[];
 }
 
 // DI-зависимости генерации тела.
