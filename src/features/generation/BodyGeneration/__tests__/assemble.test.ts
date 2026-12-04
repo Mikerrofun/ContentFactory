@@ -22,7 +22,6 @@ function bundle(): BundleResult {
 
 function input(p: Partial<GenerationInput> = {}): GenerationInput {
   return {
-    type: "proof",
     pillar: "PROOF",
     format: "A",
     description: "тема",

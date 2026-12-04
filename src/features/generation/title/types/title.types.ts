@@ -1,11 +1,10 @@
 // Контракты title-шага. Чистые структуры — без БД/сети.
 import type { ChatFn } from "../../BodyGeneration/lib/chat-types";
-import type { Pillar, PostType } from "../../BodyGeneration/types/generation.types";
+import type { Pillar } from "../../BodyGeneration/types/generation.types";
 
 export interface TitleInput {
   topic: string | null;
   pillar: Pillar;
-  type: PostType;
   format: string | null;
   // Тело поста — заголовок генерируется только по нему.
   body: string;

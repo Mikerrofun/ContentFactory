@@ -208,7 +208,7 @@ enum RunStatus {
 // статус обновляется по шагам; при крахе — failed + error (остаётся след для отладки).
 model PipelineRun {
   id        String    @id @default(cuid())
-  pillar    PostType
+  type      PostType
   anchorId  String?
   topic     String?
   format    String?
@@ -222,7 +222,7 @@ model PipelineRun {
   eval   EvalRun?
   post   GeneratedPost?
 
-  @@index([pillar, createdAt])
+  @@index([type, createdAt])
   @@index([anchorId])
 }
 
@@ -303,7 +303,7 @@ model PromptGenerationsFiles {
 model GeneratedPost {
   id            String   @id @default(cuid())
   pipelineRunId String?  @unique
-  pillar    PostType
+  type      PostType
   anchorId  String?
   topic     String?
   format    String?
@@ -316,7 +316,7 @@ model GeneratedPost {
   promptFiles PromptFileUsage[]
   run         PipelineRun?      @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
 
-  @@index([pillar, createdAt])
+  @@index([type, createdAt])
 }
 
 // Какие промпт-файлы (имя + версия) скармливали LLM при генерации поста.

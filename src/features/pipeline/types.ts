@@ -1,27 +1,17 @@
-// Типы pipeline (вход/выход/DI).
+// Типы полного пайплайна (retrieve → eval → body → title → persist).
 import type { BundleResult, Trace } from "@/features/retrieval";
+import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
 import type {
   BodyResult,
   GenerateBodyDeps,
+  GeneratedPostMeta,
   GenerationInput,
   GenerationResult,
   Pillar,
-  PostType,
-} from "./BodyGeneration/types/generation.types";
-import type { GenerateTitleFn } from "./title/types/title.types";
-import type { ChatFn } from "./BodyGeneration/lib/chat-types";
+} from "@/features/generation/BodyGeneration/types/generation.types";
+import type { GenerateTitleFn } from "@/features/generation/title/types/title.types";
 
-export * from "./BodyGeneration/types/generation.types";
-export * from "./title/types/title.types";
-
-export interface GeneratedPostMeta {
-  pillar: PostType;
-  anchorId: string;
-  topic: string | null;
-  format: string | null;
-  // FK на PipelineRun (корень прогона). null для retrieve-only/ручных прогонов.
-  pipelineRunId?: string | null;
-}
+export type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 
 export interface PipelineDeps {
   pickAnchor?: (pillar: Pillar) => Promise<string>;

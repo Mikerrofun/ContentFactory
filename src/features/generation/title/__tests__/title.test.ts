@@ -19,7 +19,7 @@ const files = new Map<string, string>([
 ]);
 
 function input(p: Partial<TitleInput> = {}): TitleInput {
-  return { topic: "сайты", pillar: "PROOF", type: "proof", format: "A", body: "Тело поста.\n\nВторой абзац.", files, ...p };
+  return { topic: "сайты", pillar: "PROOF", format: "A", body: "Тело поста.\n\nВторой абзац.", files, ...p };
 }
 
 const ok = (text: string): ChatResult => ({ text, model: "m", fallback: false });

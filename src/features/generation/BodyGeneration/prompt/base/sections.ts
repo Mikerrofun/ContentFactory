@@ -13,7 +13,6 @@ export function roleSection(input: GenerationInput): PromptSection {
     "",
     "Задача: написать ОДИН сырой пост по заданному типу, пиллару и бандлу фактуры.",
     "Заголовок НЕ пишем — он генерируется отдельным шагом. Только тело поста.",
-    `Тип поста: ${input.type}.`,
     `Пиллар: ${input.pillar}.`,
     formatLine,
     `Описание/тема: ${input.description}`,

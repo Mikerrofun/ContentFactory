@@ -1,9 +1,9 @@
 // Пакетный прогон пайплайна: N случайных case + M случайных knowledge → runPipeline по каждому.
-// Запуск: npx tsx src/features/generation/scripts/run-batch.ts [--case 7] [--knowledge 3]
+// Запуск: npx tsx src/features/pipeline/scripts/run-batch.ts [--case 7] [--knowledge 3]
 import "dotenv/config";
 import { prisma } from "@/db/prisma";
-import { runPipeline } from "../BodyGeneration/pipeline";
-import type { Pillar } from "../BodyGeneration/types/generation.types";
+import { runPipeline } from "../index";
+import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 
 const PILLARS: Pillar[] = ["PROOF", "METHOD", "TRUST", "HUMAN"];
 

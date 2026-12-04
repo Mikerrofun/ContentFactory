@@ -23,7 +23,7 @@ function roleSection(input: TitleInput): PromptSection {
     "Конкретика > абстракция: одна мысль → один крючок.",
     "0–2 эмодзи, только когда усиливают смысл.",
     "",
-    `Тип: ${input.type}; пиллар: ${input.pillar}${input.format ? `; формат ${input.format}` : ""}.`,
+    `Пиллар: ${input.pillar}${input.format ? `; формат ${input.format}` : ""}.`,
     input.topic ? `Тема: ${input.topic}.` : "",
   ]
     .filter(Boolean)

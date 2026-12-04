@@ -6,16 +6,16 @@ import "dotenv/config";
 import { prisma } from "@/features/retrieval/lib/prisma";
 import { retrieveBundle } from "@/features/retrieval";
 import { evalRetrieve } from "@/features/retrieval/eval";
-import { generateBody } from "./index";
-import { chatWithFallback } from "./lib/llm";
-import { pickAnchorByPillar } from "./lib/pick-anchor";
-import { pillarToPostType, saveGeneratedPost } from "./lib/persist-generation";
+import { generateBody } from "@/features/generation/BodyGeneration";
+import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
+import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
+import { pillarToPostType, saveGeneratedPost } from "@/features/generation/BodyGeneration/lib/persist-generation";
+import { collectUsedPromptFiles } from "@/features/generation/lib/prompt-file-usage";
+import { generateTitle, loadTitleFiles } from "@/features/generation/title";
 import { saveRetrievalBundle } from "./lib/persist-bundle";
 import { createPipelineRun, updatePipelineRun } from "./lib/pipeline-run";
-import { collectUsedPromptFiles } from "../lib/prompt-file-usage";
-import { generateTitle, loadTitleFiles } from "../title";
-import type { PipelineDeps, PipelineOutput, Pillar } from "../types";
-import type { GenerationResult } from "./types/generation.types";
+import type { PipelineDeps, PipelineOutput, Pillar } from "./types";
+import type { GenerationResult } from "@/features/generation/BodyGeneration/types/generation.types";
 
 const defaultChat: NonNullable<PipelineDeps["chat"]> = (messages) => chatWithFallback(messages);
 
@@ -56,7 +56,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
 
     // 1. Тело поста (без заголовка).
     const body = await makeBody(
-      { type: pillarToPostType(pillar), pillar, format, description: topic ?? "", bundle, trace },
+      { pillar, format, description: topic ?? "", bundle, trace },
       { chat },
     );
 
@@ -65,9 +65,8 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       {
         topic,
         pillar,
-        type: pillarToPostType(pillar),
         format: format ?? null,
-        body: body.text,
+        body: body.body,
         files: await loadTitle(),
       },
       chat,
@@ -78,8 +77,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
 
     const result: GenerationResult = {
       title,
-      body: body.text,
-      type: pillarToPostType(pillar),
+      body: body.body,
       pillar,
       format: format ?? null,
       model: body.model,
@@ -90,7 +88,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
     };
 
     await updateRun(runId, { status: "generated" });
-    const id = await save({ pillar: pillarToPostType(pillar), anchorId, topic, format, pipelineRunId: runId }, result);
+    const id = await save({ type: pillarToPostType(pillar), anchorId, topic, format, pipelineRunId: runId }, result);
 
     return { id, anchorId, pillar, topic, format, result };
   } catch (e) {
@@ -127,7 +125,7 @@ async function main() {
   }, null, 2));
 }
 
-if (process.argv[1] && process.argv[1].endsWith("pipeline.ts")) {
+if (process.argv[1] && process.argv[1].endsWith("index.ts")) {
   main()
     .catch((e) => {
       console.error(e);
@@ -135,3 +133,5 @@ if (process.argv[1] && process.argv[1].endsWith("pipeline.ts")) {
     })
     .finally(() => prisma.$disconnect());
 }
+
+export * from "./types";

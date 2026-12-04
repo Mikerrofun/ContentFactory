@@ -1,5 +1,5 @@
 // Сид промпт-файлов в PromptGenerationsFiles (upsert по name).
-// Запуск: npx tsx src/features/generation/scripts/seed-prompt-files.ts
+// Запуск: npx tsx src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts
 import "dotenv/config";
 import { readFileSync } from "node:fs";
 import { prisma } from "@/db/prisma";

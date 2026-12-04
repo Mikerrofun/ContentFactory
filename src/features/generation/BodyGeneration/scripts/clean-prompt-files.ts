@@ -1,7 +1,7 @@
 // Утилита: чистка промпт-файлов перед записью в БД.
 // Убирает артефакты DOCX→MD (\-\--, \*\*, \#, \" и т.п.), схлопывает пустые строки,
 // режет хвостовые пробелы. Правит файлы на месте (in place).
-// Запуск: npx tsx src/features/generation/scripts/clean-prompt-files.ts [files...]
+// Запуск: npx tsx src/features/generation/BodyGeneration/scripts/clean-prompt-files.ts [files...]
 import { readFileSync, writeFileSync } from "node:fs";
 
 // Снимаем backslash перед markdown-пунктуацией.

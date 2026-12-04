@@ -1,8 +1,8 @@
 // Запись PipelineRun (корень прогона) и обновление его статуса/полей.
 // DI-friendly: в тестах подменяется.
 import { prisma } from "@/db/prisma";
-import type { Pillar } from "../types/generation.types";
-import { pillarToPostType } from "./persist-generation";
+import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
+import { pillarToPostType } from "@/features/generation/BodyGeneration/lib/persist-generation";
 
 export type RunStatus = "pending" | "retrieved" | "evaluated" | "generated" | "failed";
 
@@ -22,7 +22,7 @@ export interface UpdateRunPatch {
 export async function createPipelineRun(meta: CreateRunMeta): Promise<string> {
   const row = await prisma.pipelineRun.create({
     data: {
-      pillar: pillarToPostType(meta.pillar),
+      type: pillarToPostType(meta.pillar),
       anchorId: meta.anchorId,
       status: "pending",
     },
