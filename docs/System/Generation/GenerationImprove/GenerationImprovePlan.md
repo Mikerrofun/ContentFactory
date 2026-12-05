@@ -68,9 +68,9 @@ src/features/generation/
 
 **G2. cleaner** — `Generation/steps/cleaner/{index.ts,prompt.ts,types.ts}`
 - **G2.1** Записать `flow.assembledPrompt` в БД: `GeneratedPost.promptDraft` (через `lib/persist-prompts.ts`).
-- **G2.2** Cleaner-вызов: модель **ERNIE 5.5 Flash**/GLM. Вход: собранный промпт + **базовый промпт** (16 файлов; базовый промпт в разработке).
-- **G2.3** Действие: чистит дубли/противоречия в инструкциях; факты не трогает; без подсчёта токенов.
-- **G2.4** Записать результат в `GeneratedPost.prompt`.
+- **G2.2** Cleaner-вызов: модель **ERNIE 5.5 Flash**/GLM. Вход: собранный промпт + `Generation_Cleaner_Prompt` (микропромпт чистильщика из `PromptGenerationsFiles`, версия = `fileVersion`).
+- **G2.3** Действие: чистит дубли/противоречия в **инструкциях**; факты бандла не трогает; без подсчёта токенов; без отчётов/логов. Минимальная очистка микро-моментов, ничего кардинально не меняется
+- **G2.4** Записать результат в `GeneratedPost.prompt`. Выход cleaner — только очищенный промпт (без changelog/обёрток).
 - Выход: `flow.cleanPrompt` → G3.
 - DI: `deps.cleanPrompt`.
 

@@ -25,6 +25,7 @@ const FILES: { name: string; path: string }[] = [
   { name: "title-examples", path: "docs/Info_ForGeneration/title-examples.md" },
   { name: "title-skill", path: "docs/Info_ForGeneration/Skills/SKILL(Title_generation).md" },
   { name: "Generation_Judge_Rules", path: "docs/Info_ForGeneration/Generation_Judge_Rules.md" },
+  { name: "Generation_Cleaner_Prompt", path: "docs/Info_ForGeneration/Generation_Cleaner_Prompt.md" },
 ];
 
 async function main() {
