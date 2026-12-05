@@ -4,12 +4,15 @@ import { GEN } from "../config/models.config";
 import type { ChatDeps, ChatFn, ChatMessage, ChatResult } from "./chat-types";
 import { chatText } from "./openrouter";
 
-const primary: ChatFn = (messages) => chatText(messages, { model: GEN.model, temperature: GEN.temperature });
-const fallback: ChatFn = (messages) => chatText(messages, { model: GEN.fallbackModel, temperature: GEN.temperature });
+function buildChat(model: string, temperature: number, maxTokens?: number): ChatFn {
+  return (messages) => chatText(messages, { model, temperature, maxTokens });
+}
 
 export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps = {}): Promise<ChatResult> {
-  const p = deps.primary ?? primary;
-  const f = deps.fallback ?? fallback;
+  const temperature = deps.temperature ?? GEN.temperature;
+  const maxTokens = deps.maxTokens;
+  const p = deps.primary ?? buildChat(GEN.model, temperature, maxTokens);
+  const f = deps.fallback ?? buildChat(GEN.fallbackModel, temperature, maxTokens);
 
   try {
     const r = await withRetry(() => p(messages), { attempts: 3, backoffMs: 1500 });

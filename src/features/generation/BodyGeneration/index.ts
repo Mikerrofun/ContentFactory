@@ -18,7 +18,7 @@ export async function generateBody(input: GenerationInput, deps: GenerateBodyDep
     { role: "user", content: "Напиши пост." },
   ]);
 
-  return { text: llm.text.trim(), model: llm.model, fallback: llm.fallback, prompt, promptVersion: PROMPT_VERSION };
+  return { body: llm.text.trim(), model: llm.model, fallback: llm.fallback, prompt, promptVersion: PROMPT_VERSION };
 }
 
 export type { AssembledPrompt, BodyResult, GenerateBodyDeps, GenerationInput, GenerationResult, Pillar, PostType, PromptSection } from "./types/generation.types";

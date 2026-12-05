@@ -1,5 +1,5 @@
 // Сид промпт-файлов в PromptGenerationsFiles (upsert по name).
-// Запуск: npx tsx src/features/generation/scripts/seed-prompt-files.ts
+// Запуск: npx tsx src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts
 import "dotenv/config";
 import { readFileSync } from "node:fs";
 import { prisma } from "@/db/prisma";
@@ -24,6 +24,8 @@ const FILES: { name: string; path: string }[] = [
   { name: "copy-writing", path: "docs/Info_ForGeneration/Skills/copy-writing-principles.md" },
   { name: "title-examples", path: "docs/Info_ForGeneration/title-examples.md" },
   { name: "title-skill", path: "docs/Info_ForGeneration/Skills/SKILL(Title_generation).md" },
+  { name: "Generation_Judge_Rules", path: "docs/Info_ForGeneration/Generation_Judge_Rules.md" },
+  { name: "Generation_Cleaner_Prompt", path: "docs/Info_ForGeneration/Generation_Cleaner_Prompt.md" },
 ];
 
 async function main() {

@@ -6,31 +6,20 @@ import "dotenv/config";
 import { prisma } from "@/features/retrieval/lib/prisma";
 import { retrieveBundle } from "@/features/retrieval";
 import { evalRetrieve } from "@/features/retrieval/eval";
-import { generateBody } from "./index";
-import { chatWithFallback } from "./lib/llm";
-import { pickAnchorByPillar } from "./lib/pick-anchor";
-import { pillarToPostType, saveGeneratedPost } from "./lib/persist-generation";
-import { saveRetrievalBundle } from "./lib/persist-bundle";
+import { runGeneration } from "@/features/generation/Generation";
+import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
 import { createPipelineRun, updatePipelineRun } from "./lib/pipeline-run";
-import { collectUsedPromptFiles } from "../lib/prompt-file-usage";
-import { generateTitle, loadTitleFiles } from "../title";
-import type { PipelineDeps, PipelineOutput, Pillar } from "../types";
-import type { GenerationResult } from "./types/generation.types";
-
-const defaultChat: NonNullable<PipelineDeps["chat"]> = (messages) => chatWithFallback(messages);
+import { saveRetrievalBundle } from "./lib/persist-bundle";
+import type { PipelineDeps, PipelineOutput, Pillar } from "./types";
+import type { GenerationResult } from "@/features/generation/BodyGeneration/types/generation.types";
 
 export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, anchorOverride?: string): Promise<PipelineOutput> {
   const pickAnchor = deps.pickAnchor ?? pickAnchorByPillar;
   const retrieve = deps.retrieve ?? retrieveBundle;
-  const makeBody = deps.generateBody ?? generateBody;
-  const makeTitle = deps.generateTitle ?? generateTitle;
-  const loadTitle = deps.loadTitleFiles ?? loadTitleFiles;
-  const chat = deps.chat ?? defaultChat;
-  const save = deps.save ?? saveGeneratedPost;
+  const makeGeneration = deps.runGeneration ?? runGeneration;
   const createRun = deps.createRun ?? createPipelineRun;
   const updateRun = deps.updateRun ?? updatePipelineRun;
   const saveBundle = deps.saveBundle ?? saveRetrievalBundle;
-  const collectPromptFiles = deps.collectPromptFiles ?? collectUsedPromptFiles;
   // Eval пишет EvalRun всегда (force), поэтому trace собираем всегда.
   const runEval = deps.eval ?? ((result, trace, pipelineRunId) => evalRetrieve(result, trace, {}, { force: true, pipelineRunId }));
 
@@ -54,45 +43,35 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
     await runEval(bundle, bundle.trace ?? null, runId);
     await updateRun(runId, { status: "evaluated" });
 
-    // 1. Тело поста (без заголовка).
-    const body = await makeBody(
-      { type: pillarToPostType(pillar), pillar, format, description: topic ?? "", bundle, trace },
-      { chat },
-    );
-
-    // 2. Заголовок — отдельный шаг, только по готовому телу.
-    const { title } = await makeTitle(
+    // Шаг Generation (G1..G7): assemble → cleaner → multi ×3 → judge → title → persist.
+    const gen = await makeGeneration(
       {
-        topic,
+        pipelineRunId: runId,
         pillar,
-        type: pillarToPostType(pillar),
+        anchorId,
+        topic,
         format: format ?? null,
-        body: body.text,
-        files: await loadTitle(),
+        description: topic ?? "",
+        bundle,
+        trace,
       },
-      chat,
+      { chat: deps.chat },
     );
-
-    // Какие промпт-файлы (имя + версия) использовались при генерации.
-    const promptFiles = await collectPromptFiles();
-
-    const result: GenerationResult = {
-      title,
-      body: body.text,
-      type: pillarToPostType(pillar),
-      pillar,
-      format: format ?? null,
-      model: body.model,
-      fallback: body.fallback,
-      promptVersion: body.promptVersion,
-      prompt: body.prompt,
-      promptFiles,
-    };
 
     await updateRun(runId, { status: "generated" });
-    const id = await save({ pillar: pillarToPostType(pillar), anchorId, topic, format, pipelineRunId: runId }, result);
 
-    return { id, anchorId, pillar, topic, format, result };
+    const result: GenerationResult = {
+      title: gen.title,
+      body: gen.body,
+      pillar,
+      format: format ?? null,
+      model: gen.model,
+      fallback: gen.fallback,
+      promptVersion: "",
+      promptFiles: [],
+    };
+
+    return { id: gen.generatedPostId, anchorId, pillar, topic, format, result };
   } catch (e) {
     await updateRun(runId, { status: "failed", error: (e as Error).message });
     throw e;
@@ -127,7 +106,7 @@ async function main() {
   }, null, 2));
 }
 
-if (process.argv[1] && process.argv[1].endsWith("pipeline.ts")) {
+if (process.argv[1] && process.argv[1].endsWith("index.ts")) {
   main()
     .catch((e) => {
       console.error(e);
@@ -135,3 +114,5 @@ if (process.argv[1] && process.argv[1].endsWith("pipeline.ts")) {
     })
     .finally(() => prisma.$disconnect());
 }
+
+export * from "./types";

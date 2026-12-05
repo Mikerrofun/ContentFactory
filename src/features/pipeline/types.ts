@@ -1,27 +1,10 @@
-// Типы pipeline (вход/выход/DI).
+// Типы полного пайплайна (retrieve → eval → Generation → persist).
 import type { BundleResult, Trace } from "@/features/retrieval";
-import type {
-  BodyResult,
-  GenerateBodyDeps,
-  GenerationInput,
-  GenerationResult,
-  Pillar,
-  PostType,
-} from "./BodyGeneration/types/generation.types";
-import type { GenerateTitleFn } from "./title/types/title.types";
-import type { ChatFn } from "./BodyGeneration/lib/chat-types";
+import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
+import type { GeneratedPostMeta, GenerationResult, Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
+import type { RunGenerationInput, RunGenerationOutput } from "@/features/generation/Generation";
 
-export * from "./BodyGeneration/types/generation.types";
-export * from "./title/types/title.types";
-
-export interface GeneratedPostMeta {
-  pillar: PostType;
-  anchorId: string;
-  topic: string | null;
-  format: string | null;
-  // FK на PipelineRun (корень прогона). null для retrieve-only/ручных прогонов.
-  pipelineRunId?: string | null;
-}
+export type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 
 export interface PipelineDeps {
   pickAnchor?: (pillar: Pillar) => Promise<string>;
@@ -33,11 +16,8 @@ export interface PipelineDeps {
     patch: { status?: "pending" | "retrieved" | "evaluated" | "generated" | "failed"; error?: string | null; topic?: string | null; format?: string | null },
   ) => Promise<void>;
   saveBundle?: (pipelineRunId: string, bundle: BundleResult) => Promise<void>;
-  collectPromptFiles?: () => Promise<{ name: string; version: string }[]>;
   chat?: ChatFn;
-  generateBody?: (input: GenerationInput, deps?: GenerateBodyDeps) => Promise<BodyResult>;
-  generateTitle?: GenerateTitleFn;
-  loadTitleFiles?: () => Promise<Map<string, string>>;
+  runGeneration?: (input: RunGenerationInput, deps?: import("@/features/generation/Generation/types/generation-flow.types").GenerationDeps) => Promise<RunGenerationOutput>;
   save?: (meta: GeneratedPostMeta, result: GenerationResult) => Promise<string>;
 }
 

@@ -7,14 +7,13 @@ import { pickAnchor } from "@/features/retrieval/steps/anchor/anchor";
 import { generateBody } from "./index";
 import { chatWithFallback } from "./lib/llm";
 import { generateTitle, loadTitleFiles } from "../title";
-import type { Pillar, PostType } from "./types/generation.types";
+import type { Pillar } from "./types/generation.types";
 
 async function main() {
   const arg = process.argv.slice(2).find((a) => !a.startsWith("--"));
   const anchorId = arg ?? (await pickAnchor());
   if (!arg) console.log(`[generate] якорь выбран случайно (по depletion): ${anchorId}`);
 
-  const type = (process.env.GEN_TYPE as PostType) ?? "proof";
   const pillar = (process.env.GEN_PILLAR as Pillar) ?? "PROOF";
   const format = process.env.GEN_FORMAT ?? null;
   const description = process.env.GEN_DESCRIPTION ?? "Пост по теме якоря";
@@ -23,14 +22,13 @@ async function main() {
 
   const bundle = await retrieveBundle({ anchorId, trace });
 
-  const body = await generateBody({ type, pillar, format, description, bundle, trace }, { chat });
+  const body = await generateBody({ pillar, format, description, bundle, trace }, { chat });
   const { title } = await generateTitle(
     {
       topic: bundle.anchor.profile.topic,
       pillar,
-      type,
       format: format ?? null,
-      body: body.text,
+      body: body.body,
       files: await loadTitleFiles(),
     },
     chat,
@@ -39,12 +37,11 @@ async function main() {
   console.log("=== post ===");
   console.log(`ЗАГОЛОВОК: ${title}`);
   console.log("");
-  console.log(body.text);
+  console.log(body.body);
   console.log("=== meta ===");
   console.log(
     JSON.stringify(
       {
-        type,
         pillar,
         format,
         model: body.model,

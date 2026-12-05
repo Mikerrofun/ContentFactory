@@ -8,9 +8,8 @@ export type PostType = "human" | "proof" | "method" | "trust";
 // Пиллар поста (из PILLARS.md, uppercase): PROOF / METHOD / TRUST / HUMAN.
 export type Pillar = "PROOF" | "METHOD" | "TRUST" | "HUMAN";
 
-// Вход генерации: тип поста + описание + бандл (из retrieval).
+// Вход генерации: пиллар + описание + бандл (из retrieval).
 export interface GenerationInput {
-  type: PostType;
   pillar: Pillar;
   format?: string | null;
   description: string;
@@ -33,7 +32,7 @@ export interface AssembledPrompt {
 
 // Результат генерации тела (без заголовка).
 export interface BodyResult {
-  text: string;
+  body: string;
   model: string;
   fallback: boolean;
   prompt: AssembledPrompt;
@@ -50,7 +49,6 @@ export interface PromptFileRef {
 export interface GenerationResult {
   title: string;
   body: string;
-  type: PostType;
   pillar: Pillar;
   format: string | null;
   model: string;
@@ -66,4 +64,14 @@ export interface GenerateBodyDeps {
   loadSections?: (input: GenerationInput) => Promise<PromptSection[]>;
   assemble?: (sections: PromptSection[]) => AssembledPrompt;
   chat?: ChatFn;
+}
+
+// Мета записи GeneratedPost (уровень БД, lowercase PostType).
+export interface GeneratedPostMeta {
+  type: PostType;
+  anchorId: string;
+  topic: string | null;
+  format: string | null;
+  // FK на PipelineRun (корень прогона). null для retrieve-only/ручных прогонов.
+  pipelineRunId?: string | null;
 }

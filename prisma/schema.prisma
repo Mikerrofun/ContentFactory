@@ -102,6 +102,18 @@ enum Verdict {
   fail
 }
 
+// Статус шага Generation для GeneratedPost (обновляется оркестратором по шагам).
+enum GeneratedPostStatus {
+  pending
+  assembled
+  cleaned
+  drafted
+  judged
+  titled
+  done
+  failed
+}
+
 model Post {
   id            String        @id @default(cuid())
   type          PostType
@@ -208,7 +220,7 @@ enum RunStatus {
 // статус обновляется по шагам; при крахе — failed + error (остаётся след для отладки).
 model PipelineRun {
   id        String    @id @default(cuid())
-  pillar    PostType
+  type      PostType
   anchorId  String?
   topic     String?
   format    String?
@@ -217,11 +229,12 @@ model PipelineRun {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
+  // Дочерние артефакты (FK на детях: pipelineRunId → PipelineRun, ON DELETE CASCADE).
   bundle RetrievalBundle?
   eval   EvalRun?
   post   GeneratedPost?
 
-  @@index([pillar, createdAt])
+  @@index([type, createdAt])
   @@index([anchorId])
 }
 
@@ -302,7 +315,7 @@ model PromptGenerationsFiles {
 model GeneratedPost {
   id            String   @id @default(cuid())
   pipelineRunId String?  @unique
-  pillar    PostType
+  type      PostType
   anchorId  String?
   topic     String?
   format    String?
@@ -310,12 +323,48 @@ model GeneratedPost {
   body      String
   model     String
   fallback  Boolean  @default(false)
+  // Собранный промпт (G1, до чистки) и очищенный (G2, после чистильщика).
+  promptDraft String?
+  prompt      String?
+  status    GeneratedPostStatus @default(pending)
   createdAt DateTime @default(now())
 
   promptFiles PromptFileUsage[]
+  draftJudge  DraftJudge?
   run         PipelineRun?      @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
 
-  @@index([pillar, createdAt])
+  @@index([type, createdAt])
+}
+
+// ─────────────────────── DRAFT JUDGE (сравнение 3 драфтов) ───────────────────────
+
+// Сравнение трёх черновиков тела: 3 драфта (JSON) + победитель + шаги сравнения.
+// Отходит от GeneratedPost (FK); версия правил судьи — из PromptGenerationsFiles.fileVersion.
+model DraftJudge {
+  id              String   @id @default(cuid())
+  generatedPostId String   @unique
+  promptFileVersion String
+  drafts          Json
+  winnerLabel     String
+  createdAt       DateTime @default(now())
+
+  generatedPost GeneratedPost    @relation(fields: [generatedPostId], references: [id], onDelete: Cascade)
+  steps         DraftJudgeStep[]
+}
+
+// Один шаг сравнения двух драфтов (label left/right) → победитель + обоснование.
+model DraftJudgeStep {
+  id           String @id @default(cuid())
+  draftJudgeId String
+  step         Int
+  leftLabel    String
+  rightLabel   String
+  winnerLabel  String
+  justification String
+
+  draftJudge DraftJudge @relation(fields: [draftJudgeId], references: [id], onDelete: Cascade)
+
+  @@index([draftJudgeId])
 }
 
 // Какие промпт-файлы (имя + версия) скармливали LLM при генерации поста.
