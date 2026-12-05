@@ -1,8 +1,5 @@
 # Generation_Judge_Rules — правила судьи драфтов
 
-Версия: v3 (используется как `fileVersion` в `PromptGenerationsFiles` и `DraftJudge`).
-Назначение: правила для шага G5 (DraftJudge) плана `docs/System/Generation/GenerationImprove/GenerationImprovePlan.md`. Судья сравнивает два черновика тела поста и выбирает лучший. Задача судьи и формат обоснования — в базовом промпте (план, G5).
-
 ---
 
 ## 1. Контекст: компания, автор, аудитория
