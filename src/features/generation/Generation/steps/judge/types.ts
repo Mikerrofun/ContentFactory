@@ -1,0 +1,41 @@
+// Контракты judge-шага (G4/G5). Чистые структуры — без БД/сети.
+import type { Draft } from "../../types/generation-flow.types";
+import type { ChatFn } from "../../../BodyGeneration/lib/chat-types";
+
+// Запись шага сравнения (G5) для DraftJudgeStep.
+export interface JudgeStepRecord {
+  step: number;
+  leftLabel: string;
+  rightLabel: string;
+  winnerLabel: string;
+  justification: string;
+}
+
+// Вход одного judge-вызова (сравнение двух драфтов).
+export interface JudgeStepInput {
+  basePrompt: string;
+  rules: string;
+  left: Draft;
+  right: Draft;
+  // Слот самообучения (на будущее); сейчас пустой.
+  preferences?: string;
+}
+
+// Результат judge-шага (G4+G5): победитель + все шаги.
+export interface JudgeResult {
+  winner: Draft;
+  steps: JudgeStepRecord[];
+}
+
+// DI-зависимости judge.
+export interface JudgeDeps {
+  loadRules?: () => Promise<{ rules: string; version: string }>;
+  chat?: ChatFn;
+  createDraftJudge?: (meta: {
+    generatedPostId: string;
+    promptFileVersion: string;
+    drafts: Draft[];
+  }) => Promise<string>;
+  saveStep?: (draftJudgeId: string, step: JudgeStepRecord) => Promise<void>;
+  setWinner?: (draftJudgeId: string, winnerLabel: string) => Promise<void>;
+}

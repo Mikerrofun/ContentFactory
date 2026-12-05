@@ -1,0 +1,100 @@
+// Контракты шага Generation (G1..G7). Чистые структуры — без БД/сети.
+import type { BundleResult } from "@/features/retrieval";
+import type { ChatFn } from "../../BodyGeneration/lib/chat-types";
+import type {
+  AssembledPrompt,
+  GenerationInput,
+  Pillar,
+  PostType,
+  PromptSection,
+} from "../../BodyGeneration/types/generation.types";
+import type { GenerateTitleFn } from "../../title/types/title.types";
+import type { JudgeStepRecord } from "../steps/judge/types";
+import type { ChatTempFn } from "../steps/multi/types";
+
+// Статус шага Generation (совпадает с enum GeneratedPostStatus в schema.prisma).
+export type GeneratedPostStatus =
+  | "pending"
+  | "assembled"
+  | "cleaned"
+  | "drafted"
+  | "judged"
+  | "titled"
+  | "done"
+  | "failed";
+
+// Один черновик тела (G3): метка + текст + параметры генерации.
+export interface Draft {
+  label: "1" | "2" | "3";
+  text: string;
+  temperature: number;
+  instruction: string;
+}
+
+// Состояние прогона Generation, прокидывается G1→G7.
+export interface FlowState {
+  pipelineRunId: string | null;
+  generatedPostId: string | null;
+  input: GenerationInput;
+  bundle: BundleResult;
+  assembledPrompt?: string;
+  cleanPrompt?: string;
+  drafts?: Draft[];
+  winner?: Draft;
+}
+
+// Вход шага Generation (G1..G7).
+export interface RunGenerationInput {
+  pipelineRunId: string | null;
+  pillar: Pillar;
+  anchorId: string;
+  topic: string | null;
+  format: string | null;
+  description: string;
+  bundle: BundleResult;
+  trace?: boolean;
+}
+
+// Выход шага Generation.
+export interface RunGenerationOutput {
+  generatedPostId: string;
+  title: string;
+  body: string;
+  model: string;
+  fallback: boolean;
+}
+
+// DI-зависимости шага Generation.
+export interface GenerationDeps {
+  chat?: ChatFn;
+  chatTemp?: ChatTempFn;
+  // G1: сборка промпта (по умолчанию assembleStep).
+  assemble?: (input: GenerationInput) => Promise<string>;
+  // G2: cleaner читает promptDraft из БД по id (не собирает промпт заново).
+  cleanPrompt?: (generatedPostId: string, chat: ChatFn) => Promise<string>;
+  generateDrafts?: (cleanPrompt: string, chatTemp: ChatTempFn) => Promise<Draft[]>;
+  judge?: (drafts: Draft[], chat: ChatFn) => Promise<{ winner: Draft; steps: JudgeStepRecord[] }>;
+  generateTitle?: GenerateTitleFn;
+  loadTitleFiles?: () => Promise<Map<string, string>>;
+  // G1: createGeneratedPost пишет promptDraft + status=assembled.
+  createGeneratedPost?: (meta: {
+    pipelineRunId: string | null;
+    type: PostType;
+    anchorId: string;
+    topic: string | null;
+    format: string | null;
+    promptDraft: string;
+  }) => Promise<string>;
+  // Запись промптов/статуса (G2 prompt, промежуточные статусы).
+  persistPrompts?: (
+    generatedPostId: string,
+    patch: { promptDraft?: string; prompt?: string; status?: GeneratedPostStatus },
+  ) => Promise<void>;
+  // G7: финальные поля тела/заголовка + status=done.
+  saveResult?: (
+    generatedPostId: string,
+    result: { title: string; body: string; model: string; fallback: boolean; status?: GeneratedPostStatus },
+  ) => Promise<void>;
+}
+
+export type { AssembledPrompt, GenerationInput, Pillar, PostType, PromptSection };

@@ -26,4 +26,6 @@ export type ChatFn = (messages: ChatMessage[]) => Promise<ChatResult>;
 export interface ChatDeps {
   primary?: ChatFn;
   fallback?: ChatFn;
+  temperature?: number;
+  maxTokens?: number;
 }
