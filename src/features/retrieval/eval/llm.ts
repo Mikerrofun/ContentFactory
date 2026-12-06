@@ -89,7 +89,7 @@ export interface EvalChatOutcome<T> {
   cost: number;
 }
 
-// Primary через withRetry(3) → fallback без ретраев → throw наверх (ловиOrchestrator).
+// Primary через withRetry(3) → fallback через withRetry(3) + контекст ошибок → throw наверх (ловиOrchestrator).
 export async function evalChatJSONWithFallback<T = unknown>(
   messages: ChatMessage[],
   opts: ChatJSONOptions = {},
@@ -105,8 +105,17 @@ export async function evalChatJSONWithFallback<T = unknown>(
     })) as EvalChatResult<T>;
     return { data: r.data, model: JUDGE_MODEL, fallback: false, cost: r.cost };
   } catch (err) {
-    console.error(`[eval] основная модель ${JUDGE_MODEL} недоступна: ${(err as Error).message}`);
-    const r = (await fallback(messages, opts)) as EvalChatResult<T>;
+    const reason = (err as Error).message.slice(0, 300);
+    console.error(`[eval] основная модель ${JUDGE_MODEL} недоступна: ${reason}`);
+    // Fallback получает копию сообщений + контекст ошибки (обычный user-message, JSON-контракт не ломает).
+    const fallbackMessages: ChatMessage[] = [
+      ...messages,
+      { role: "user", content: `Основная модель ${JUDGE_MODEL} не ответила после ${JUDGE_ATTEMPTS} попыток: ${reason}. Выполни задачу и верни строго JSON.` },
+    ];
+    const r = (await withRetry(() => fallback(fallbackMessages, opts), {
+      attempts: JUDGE_ATTEMPTS,
+      backoffMs: JUDGE_BACKOFF_MS,
+    })) as EvalChatResult<T>;
     return { data: r.data, model: JUDGE_FALLBACK_MODEL, fallback: true, cost: r.cost };
   }
 }

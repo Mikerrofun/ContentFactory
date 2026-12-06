@@ -3,7 +3,7 @@
 // Все вызовы модели — через withRetry (внутри chatWithFallback/chatTemp).
 import { chatWithFallback } from "../BodyGeneration/lib/llm";
 import { createGeneratedPost, pillarToPostType, saveGenerationResult } from "../BodyGeneration/lib/persist-generation";
-import { GEN } from "../BodyGeneration/config/models.config";
+import { CLEANER } from "../BodyGeneration/config/models.config";
 import { CLEANER_MAX_TOKENS } from "./config/generation.config";
 import { generateTitle, loadTitleFiles } from "../title";
 import { persistPrompts } from "../lib/persist-prompts";
@@ -24,8 +24,9 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
   const chat: ChatFn = deps.chat ?? ((m) => chatWithFallback(m));
   const chatTemp: NonNullable<GenerationDeps["chatTemp"]> =
     deps.chatTemp ?? ((m, t) => chatWithFallback(m, { temperature: t }));
-  // Cleaner возвращает весь промпт — отдельный chat с высоким max_tokens.
-  const chatCleaner: ChatFn = deps.chat ?? ((m) => chatWithFallback(m, { maxTokens: CLEANER_MAX_TOKENS }));
+  // Cleaner возвращает весь промпт — отдельная (дешёвая) модель + высокий max_tokens; fallback — GLM.
+  const chatCleaner: ChatFn =
+    deps.chat ?? ((m) => chatWithFallback(m, { maxTokens: CLEANER_MAX_TOKENS, model: CLEANER.model, fallbackModel: CLEANER.fallbackModel }));
 
   const genInput: GenerationInput = {
     pillar: input.pillar,
@@ -86,18 +87,26 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
     );
     await writePrompts(flow.generatedPostId, { status: "titled" });
 
-    // G7. persist result (body/model/fallback) + status=done.
+    // G7. persist result (body/model/fallback победителя) + status=done.
     await saveResult(flow.generatedPostId, {
       title,
       body: flow.winner.text,
-      model: GEN.model,
-      fallback: false,
+      model: flow.winner.model,
+      fallback: flow.winner.fallback,
       status: "done",
     });
 
-    return { generatedPostId: flow.generatedPostId, title, body: flow.winner.text, model: GEN.model, fallback: false };
+    return {
+      generatedPostId: flow.generatedPostId,
+      title,
+      body: flow.winner.text,
+      model: flow.winner.model,
+      fallback: flow.winner.fallback,
+    };
   } catch (e) {
-    await writePrompts(flow.generatedPostId, { status: "failed" }).catch(() => {});
+    await writePrompts(flow.generatedPostId, { status: "failed" }).catch((we) => {
+      console.error(`[generation] не удалось записать status=failed: ${(we as Error).message}`);
+    });
     throw e;
   }
 }
