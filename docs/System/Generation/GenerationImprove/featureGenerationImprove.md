@@ -453,3 +453,14 @@ updatePipelineRun(generated)
 4. **Judge без tie** — шаг 1 = случайная пара из трёх драфтов, шаг 2 = победитель шага 1 vs оставшийся. Всегда есть победитель. Правила судьи — из БД (`PromptGenerationsFiles`), базовый промпт — константа.
 5. **Все вызовы модели через `withRetry` + `chatWithFallback`** — ретраи и primary→fallback; ошибку (пустой/невалидный ответ) не скипаем, а передаём текст в следующий промпт.
 6. **DI через `deps`** — каждый шаг подменяем в тестах без БД/сети; константы в `config/`, типы в `types/` (FSD).
+
+## 8. Смена моделей и провайдеров (OpenRouter)
+
+Модели generation (body/title/cleaner) переведены на **дешёвый fallback с жёстко прибитым провайдером** — чтобы OpenRouter не уводил запросы на дорогих провайдеров. Источник правды — реестр `src/config/model-registry.ts`, подробности — `docs/models.md`.
+
+- **Primary везде — `baidu/ernie-5.5-flash-preview:free`** (бесплатная, качество ок), задаётся в `.env` → `LLM_MODEL`.
+- **Fallback — по «случаям» (per-task)** из `FALLBACK_REGISTRY`:
+  - `generation` / `title` → `z-ai/glm-5.3-flash`, провайдеры `wafer/us`, `relace/fp4` (`allow_fallbacks:false`).
+  - `cleaner` → `qwen/qwen4-35b-a3b`, провайдеры `primeintellect/flex`, `primeintellect/fp8` (`allow_fallbacks:false`).
+- В запрос OpenRouter уходит объект `"provider": { "order": [...], "allow_fallbacks": false }` — клиент `BodyGeneration/lib/openrouter.ts` прокидывает его; `chatWithFallback` берёт fallback-модель и провайдер из реестра по `deps.case` (по умолчанию `generation`).
+- Cleaner в оркестраторе (`Generation/index.ts`) получил свой `chatCleaner` с `case: "cleaner"` (кэш статичного промпта, cache read $0.0015).
