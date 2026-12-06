@@ -25,8 +25,9 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
       messages,
       temperature: opts.temperature ?? 0,
       max_tokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
+      ...(opts.provider ? { provider: opts.provider } : {}),
     }),
-    signal: opts.signal,
+    signal: opts.signal ?? AbortSignal.timeout(120000),
   });
 
   if (!res.ok) {

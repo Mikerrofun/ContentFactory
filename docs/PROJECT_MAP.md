@@ -26,6 +26,7 @@
 ```
 docs/
 ├── PROJECT_MAP.md              ← этот файл (карта всей документации)
+├── models.md                   ← какие модели/провайдеры OpenRouter для каких задач (реестр кейсов)
 ├── TZ/                         ← исходный бриф и оглавление ТЗ
 ├── System/                     ← системные доки: план, архитектура, этапы 1–6
 ├── Facts:Case:Best/            ← базовый контент-сырьё (6 типов чанков)
@@ -40,6 +41,14 @@ docs/
 - «Как собирается контекст (retrieval)» → `System/Retrieval/*`, `Features(steps)/Retrieval/*`.
 - «Как генерируется пост» → `System/Generation/*`, `Features(steps)/Generation/*`, `System/Prompt/prompt.md`.
 - «Правила качества/стиля/метрики» → `System/Metrics/metrics.md`, `Info_ForGeneration/*`.
+
+---
+
+## 1.1. Модели и провайдеры (OpenRouter)
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `models.md` | Служебное | Справочник моделей/провайдеров OpenRouter: primary — `ernie-5.5-flash-preview:free` (всегда), fallback — по «случаям» (per-task) с жёстко прибитым провайдером (`provider.order` + `allow_fallbacks:false`). Кейсы: `chunking`/`retrieve` → DeepSeek V4.1 Flash 1017 (sail-research), `generation`/`title` → GLM 5.3 Flash (wafer/us), `cleaner` → Qwen4 35B A3B (primeintellect/flex). Источник правды в коде — `src/config/model-registry.ts`. |
 
 ---
 
@@ -117,6 +126,8 @@ docs/
 | `System/Generation/GenerationImprove/GeneratonImproveRefactoring.md` | План/TЗ | План рефакторинга generation: честные model/fallback в БД (Блок 1), fallback с контекстом ошибок + `withRetry` в 3 реализациях (Блок 2), title без `fallbackFromBody` → throw (Блок 3), `loadRules` файлом целиком (Блок 4), мелочи (Блок 5). |
 | `System/Generation/GenerationImprove/featureGenerationImprove.md` | Фича-описание | Реализация улучшения: `src/features/generation/improve/` (quality-gate/few-shot), 17 тегов, `validateDraft {attempted,ok,issues}`, `NEIGHBOURS=8`. |
 | `System/Generation/GenerationImprove/generationImproveRefactoringFeature.md` | Фича-описание | Реализация рефакторинга: `Draft`+`model`/`fallback` (G7 пишет реальные), fallback с контекстом+3 ретраями (3 копии), title `throw` вместо body-фоллбэка, `loadRules` целиком, `Promise.all` в multi ×3. |
+| `System/Generation/GenerationImprove/GenerationJudge_Cleaner_ImproveFeature.md` | Фича-описание | Улучшение judge/cleaner/multi: слепой судья (`draftBlock` без t/угол), пул `DRAFT_ANGLES` (5 углов) + ротация по seed=generatedPostId, температуры 0.8/0.95/1.1; cleaner — формат SEARCH/REPLACE + «чисти смело» + maxTokens 15000 (БД v2); Правило 7 эмодзи (БД v2). |
+| `System/Generation/CleanerAgent/CleanerAgentPlan.md` | План/TЗ | План CleanerAgent (G2): cleaner как агент с diff (Aider SEARCH/REPLACE) — возвращает только блоки правок, применяет код-аппликатор (секунды вместо 10 мин). Под-шаги `input→diff→applicator→guard`; guard по % (длина ≤30%, цифры ≤15%, секция 01 не меняется) + ретрай diff с ошибкой; модель cleaner → ERNIE (primary)/GLM (fallback), без `LLM_CLEANER_MODEL`/`CLEANER_MAX_TOKENS`; fallback с контекстом+withRetry(3). |
 | `System/Generation/TitleSpec.md` | Промпт/правила | Контракт заголовка ≤60, 2–5 слов, без клише/эмодзи/кавычек + 5 типов (Результат-цифра/Вектор/Анти-code/Наблюдение/Сравнение). |
 | `System/Generation/run.md` | Служебное | Команды запуска генерации: `npm run generate -- PROOF [topic] [format] [variantId]`; tsconfig/package.json; переменные `LLM_MODEL`, `GEN_SEED`, `TITLE_MAX_CHARS`. |
 | `System/Generation/title/TitleGeneration/PlanTitleGeneration.md` | План/TЗ | План TitleGeneration: 3 варианта, 2 user-сообщения. `src/features/title-generation/`, `chatWithFallback`, `validateTitleOutputs`. |

@@ -1,4 +1,6 @@
 // Общие типы чат-сообщений для генерации.
+import type { ModelCase, ProviderRoute } from "@/config/model-registry";
+
 export type ChatRole = "system" | "user" | "assistant";
 
 export interface ChatMessage {
@@ -11,6 +13,8 @@ export interface ChatTextOptions {
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
+  // Маршрут к провайдеру OpenRouter (пин дешёвого провайдера).
+  provider?: ProviderRoute;
 }
 
 // Результат LLM-вызова + фактически использованная модель.
@@ -30,4 +34,6 @@ export interface ChatDeps {
   maxTokens?: number;
   model?: string;
   fallbackModel?: string;
+  // Кейс из реестра (fallback-модель + провайдер). По умолчанию "generation".
+  case?: ModelCase;
 }
