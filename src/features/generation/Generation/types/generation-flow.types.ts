@@ -78,7 +78,7 @@ export interface GenerationDeps {
   assemble?: (input: GenerationInput) => Promise<string>;
   // G2: cleaner читает promptDraft из БД по id; ok=false → откат (prompt не пишем).
   cleanPrompt?: (generatedPostId: string, chat: ChatFn) => Promise<CleanerResult>;
-  generateDrafts?: (cleanPrompt: string, chatTemp: ChatTempFn) => Promise<Draft[]>;
+  generateDrafts?: (cleanPrompt: string, chatTemp: ChatTempFn, pillar: Pillar, seed?: string) => Promise<Draft[]>;
   judge?: (drafts: Draft[], chat: ChatFn) => Promise<{ winner: Draft; steps: JudgeStepRecord[] }>;
   generateTitle?: GenerateTitleFn;
   loadTitleFiles?: () => Promise<Map<string, string>>;

@@ -24,15 +24,15 @@ function parseVerdict(raw: string): { winner: string; justification: string } | 
   }
 }
 
-function draftBlock(label: string, text: string, temperature: number, instruction: string): string {
-  return `<draft label="${label}" temperature="${temperature}" instruction="${instruction}">\n${text}\n</draft>`;
+function draftBlock(label: string, text: string): string {
+  return `<draft label="${label}">\n${text}\n</draft>`;
 }
 
 function buildMessages(input: JudgeStepInput, error: string | null): ChatMessage[] {
   const user = [
     input.rules,
-    draftBlock(input.left.label, input.left.text, input.left.temperature, input.left.instruction),
-    draftBlock(input.right.label, input.right.text, input.right.temperature, input.right.instruction),
+    draftBlock(input.left.label, input.left.text),
+    draftBlock(input.right.label, input.right.text),
     input.preferences ? `Предпочтения (самообучение):\n${input.preferences}` : "",
     error
       ? `Прошлая попытка невалидна: ${error}\nВерни строго JSON {"winner":"<label>","justification":"..."}.`

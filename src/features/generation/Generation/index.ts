@@ -22,8 +22,8 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
   const chat: ChatFn = deps.chat ?? ((m) => chatWithFallback(m));
   const chatTemp: NonNullable<GenerationDeps["chatTemp"]> =
     deps.chatTemp ?? ((m, t) => chatWithFallback(m, { temperature: t }));
-  // Cleaner — свой кейс (Qwen4 Flex, кэш статик. промпта).
-  const chatCleaner: ChatFn = deps.chatCleaner ?? ((m) => chatWithFallback(m, { case: "cleaner" }));
+  // Cleaner — свой кейс (Qwen4 Flex, кэш статик. промпта), увеличенный вывод под большие диффы.
+  const chatCleaner: ChatFn = deps.chatCleaner ?? ((m) => chatWithFallback(m, { case: "cleaner", maxTokens: 15000 }));
 
   const genInput: GenerationInput = {
     pillar: input.pillar,
@@ -75,8 +75,8 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
       await writePrompts(flow.generatedPostId, { status: "cleaned" });
     }
 
-    // G3. multi ×3 → status=drafted.
-    flow.drafts = await doDrafts(flow.cleanPrompt, chatTemp);
+    // G3. multi ×3 → status=drafted. Углы — по пиллару (тип поста) + seed=generatedPostId (ротация).
+    flow.drafts = await doDrafts(flow.cleanPrompt, chatTemp, input.pillar, flow.generatedPostId);
     await writePrompts(flow.generatedPostId, { status: "drafted" });
 
     // G4/G5. judge (свои колонки) → status=judged.
