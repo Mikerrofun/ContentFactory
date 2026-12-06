@@ -1,17 +1,12 @@
-// Модели/параметры генерации. Значения — из config/env.
+// Модели/параметры генерации. Значения — из config/env + реестр моделей.
 import { config } from "@/config/env";
+import { getFallback } from "@/config/model-registry";
 
-// Генерация: сильная модель; фоллбэк — лёгкая (OpenRouter).
+// Генерация: primary — ernie 5.5 free; fallback — из реестра (кейс generation, GLM/Wafer).
 export const GEN = {
   model: config.LLM_MODEL,
-  fallbackModel: config.LLM_FALLBACK_MODEL,
+  fallbackModel: getFallback("generation").model,
   temperature: config.LLM_TEMPERATURE,
-} as const;
-
-// Cleaner (G2): отдельная (дешёвая) модель; fallback — общий LLM_FALLBACK_MODEL.
-export const CLEANER = {
-  model: config.LLM_CLEANER_MODEL,
-  fallbackModel: config.LLM_FALLBACK_MODEL,
 } as const;
 
 // Версия промпта — пишется в Post.promptVersion (для чистоты сравнений).

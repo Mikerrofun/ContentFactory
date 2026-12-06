@@ -1,21 +1,24 @@
 // LLM-клиент генерации: текстовое завершение. Основная модель → фоллбэк.
 // Primary: withRetry(3). Fallback: тоже withRetry(3) + контекст ошибок основной модели.
 import { withRetry } from "@/shared/lib/net/with-retry";
+import { getFallback, type ProviderRoute } from "@/config/model-registry";
 import { GEN } from "../config/models.config";
 import type { ChatDeps, ChatFn, ChatMessage, ChatResult } from "./chat-types";
 import { chatText } from "./openrouter";
 
-function buildChat(model: string, temperature: number, maxTokens?: number): ChatFn {
-  return (messages) => chatText(messages, { model, temperature, maxTokens });
+function buildChat(model: string, temperature: number, maxTokens?: number, provider?: ProviderRoute): ChatFn {
+  return (messages) => chatText(messages, { model, temperature, maxTokens, provider });
 }
 
 export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps = {}): Promise<ChatResult> {
   const temperature = deps.temperature ?? GEN.temperature;
   const maxTokens = deps.maxTokens;
   const model = deps.model ?? GEN.model;
-  const fallbackModel = deps.fallbackModel ?? GEN.fallbackModel;
+  // Fallback-модель + прибитый провайдер — из реестра по кейсу (по умолчанию generation).
+  const spec = getFallback(deps.case ?? "generation");
+  const fallbackModel = deps.fallbackModel ?? spec.model;
   const p = deps.primary ?? buildChat(model, temperature, maxTokens);
-  const f = deps.fallback ?? buildChat(fallbackModel, temperature, maxTokens);
+  const f = deps.fallback ?? buildChat(fallbackModel, temperature, maxTokens, spec.provider);
 
   try {
     const r = await withRetry(() => p(messages), { attempts: 3, backoffMs: 1500 });

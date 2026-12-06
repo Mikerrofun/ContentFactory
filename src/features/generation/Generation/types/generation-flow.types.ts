@@ -9,6 +9,7 @@ import type {
   PromptSection,
 } from "../../BodyGeneration/types/generation.types";
 import type { GenerateTitleFn } from "../../title/types/title.types";
+import type { CleanerResult } from "../steps/cleaner/types";
 import type { JudgeStepRecord } from "../steps/judge/types";
 import type { ChatTempFn } from "../steps/multi/types";
 
@@ -71,10 +72,12 @@ export interface RunGenerationOutput {
 export interface GenerationDeps {
   chat?: ChatFn;
   chatTemp?: ChatTempFn;
+  // Cleaner-вызов (свой кейс cleaner из реестра).
+  chatCleaner?: ChatFn;
   // G1: сборка промпта (по умолчанию assembleStep).
   assemble?: (input: GenerationInput) => Promise<string>;
-  // G2: cleaner читает promptDraft из БД по id (не собирает промпт заново).
-  cleanPrompt?: (generatedPostId: string, chat: ChatFn) => Promise<string>;
+  // G2: cleaner читает promptDraft из БД по id; ok=false → откат (prompt не пишем).
+  cleanPrompt?: (generatedPostId: string, chat: ChatFn) => Promise<CleanerResult>;
   generateDrafts?: (cleanPrompt: string, chatTemp: ChatTempFn) => Promise<Draft[]>;
   judge?: (drafts: Draft[], chat: ChatFn) => Promise<{ winner: Draft; steps: JudgeStepRecord[] }>;
   generateTitle?: GenerateTitleFn;

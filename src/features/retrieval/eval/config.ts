@@ -1,10 +1,11 @@
 // Конфиг retrieval-eval: модели judge, лимиты, версии, пути записи.
-// Модели/лимиты берём из config/env (дубли не хардкодим).
+// Модели/лимиты берём из config/env + реестр моделей (дубли не хардкодим).
 import { config } from "../../../config/env";
+import { getFallback } from "../../../config/model-registry";
 
-// Judge переиспользует модели LLM-прохода: primary ernie 5.5 → fallback glm 5.3 flash.
+// Judge: primary ernie 5.5 → fallback из реестра (кейс retrieve: DeepSeek 1017 / sail-research).
 export const JUDGE_MODEL = config.LLM_MODEL;
-export const JUDGE_FALLBACK_MODEL = config.LLM_FALLBACK_MODEL;
+export const JUDGE_FALLBACK_MODEL = getFallback("retrieve").model;
 
 // Версия промпта judge — пишется в final-отчёт.
 export const JUDGE_PROMPT_VERSION = "retrieval-eval-judge-v2";

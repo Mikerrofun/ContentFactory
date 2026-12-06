@@ -33,9 +33,9 @@ export const CLEANER_PROMPT_FILE = "Generation_Cleaner_Prompt";
 // Попытки судьи (G5) при невалидном JSON-вердикте.
 export const JUDGE_MAX_ATTEMPTS = 3;
 
-// Попытки cleaner (G2) при пустом/невалидном ответе.
+// Попытки cleaner (G2) при невалидном diff/guard.
 export const CLEANER_MAX_ATTEMPTS = 3;
 
-// Cleaner должен вернуть весь очищенный промпт (до ~250k символов) — поднимаем max_tokens.
-// 250k символов кириллицы ≈ 125k токенов (консервативно 2 символа/токен).
-export const CLEANER_MAX_TOKENS = 130000;
+// Guard cleaner (G2): допустимые потери при чистке (доли от оригинала).
+export const CLEANER_MAX_LEN_DROP = 0.3; // потеря длины > 30% → fail
+export const CLEANER_MAX_DIGIT_DROP = 0.12; // потеря цифр/фактов > 12% → fail

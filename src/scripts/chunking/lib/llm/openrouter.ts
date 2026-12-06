@@ -32,6 +32,7 @@ export async function chatJSON<T = unknown>(messages: ChatMessage[], opts: ChatJ
       temperature: opts.temperature ?? LLM_TEMPERATURE,
       max_tokens: opts.maxTokens ?? LLM_MAX_TOKENS,
       response_format: { type: "json_object" },
+      ...(opts.provider ? { provider: opts.provider } : {}),
     }),
     signal: opts.signal,
   });

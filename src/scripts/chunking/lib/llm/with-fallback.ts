@@ -1,12 +1,17 @@
 import { withRetry } from "../../../../shared/lib/net/with-retry";
+import { getFallback } from "../../../../config/model-registry";
 import { LLM_ATTEMPTS, LLM_BACKOFF_MS, LLM_FALLBACK_MODEL, LLM_MODEL } from "./config";
 import { chatJSON } from "./openrouter";
 import type { ChatJSONOptions, ChatJSONResult, ChatMessage } from "./types";
 
 export type ChatJSONFn = (messages: ChatMessage[], opts?: ChatJSONOptions) => Promise<unknown>;
 
+// Fallback-провайдер — из реестра (кейс chunking), пин дешёвого провайдера.
+const FALLBACK_PROVIDER = getFallback("chunking").provider;
+
 const defaultPrimary: ChatJSONFn = (messages, opts) => chatJSON(messages, { ...opts, model: LLM_MODEL });
-const defaultFallback: ChatJSONFn = (messages, opts) => chatJSON(messages, { ...opts, model: LLM_FALLBACK_MODEL });
+const defaultFallback: ChatJSONFn = (messages, opts) =>
+  chatJSON(messages, { ...opts, model: LLM_FALLBACK_MODEL, provider: FALLBACK_PROVIDER });
 
 export interface FallbackDeps {
   primary?: ChatJSONFn;

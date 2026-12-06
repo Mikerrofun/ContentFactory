@@ -1,8 +1,10 @@
-// Конфиг LLM-прохода. Модели/лимиты — из config/env, дубли не хардкодим.
+// Конфиг LLM-прохода. Модели/лимиты — из config/env + реестр моделей.
 import { config } from "../../../../config/env";
+import { getFallback } from "../../../../config/model-registry";
 
 export const LLM_MODEL = config.LLM_MODEL;
-export const LLM_FALLBACK_MODEL = config.LLM_FALLBACK_MODEL;
+// Fallback — из реестра (кейс chunking: DeepSeek 1017 / sail-research).
+export const LLM_FALLBACK_MODEL = getFallback("chunking").model;
 export const LLM_TEMPERATURE = config.LLM_TEMPERATURE;
 
 // Сколько чанков обрабатываем параллельно. У :free-моделей жёсткий rate-limit,

@@ -1,6 +1,7 @@
 // Eval-клиент: паттерн chatJSONWithFallback (primary ernie → fallback glm),
 // но читает ОТДЕЛЬНЫЙ ключ OPENROUTER_API_KEY_EVALKIT (деньги judge — отдельно).
 import { RetryableError, isRetryableStatus, withRetry } from "../../../shared/lib/net/with-retry";
+import { getFallback } from "../../../config/model-registry";
 import type { ChatJSONOptions, ChatMessage } from "../../../scripts/chunking/lib/llm/types";
 import {
   JUDGE_ATTEMPTS,
@@ -44,6 +45,7 @@ export async function evalChatJSON<T = unknown>(messages: ChatMessage[], opts: C
       temperature: opts.temperature ?? 0,
       max_tokens: opts.maxTokens ?? JUDGE_MAX_TOKENS,
       response_format: { type: "json_object" },
+      ...(opts.provider ? { provider: opts.provider } : {}),
     }),
     signal: opts.signal,
   });
@@ -74,7 +76,10 @@ export async function evalChatJSON<T = unknown>(messages: ChatMessage[], opts: C
 export type EvalChatJSONFn = (messages: ChatMessage[], opts?: ChatJSONOptions) => Promise<EvalChatResult<unknown>>;
 
 const defaultPrimary: EvalChatJSONFn = (messages, opts) => evalChatJSON(messages, { ...opts, model: JUDGE_MODEL });
-const defaultFallback: EvalChatJSONFn = (messages, opts) => evalChatJSON(messages, { ...opts, model: JUDGE_FALLBACK_MODEL });
+// Fallback-провайдер — из реестра (кейс retrieve), пин дешёвого провайдера.
+const FALLBACK_PROVIDER = getFallback("retrieve").provider;
+const defaultFallback: EvalChatJSONFn = (messages, opts) =>
+  evalChatJSON(messages, { ...opts, model: JUDGE_FALLBACK_MODEL, provider: FALLBACK_PROVIDER });
 
 export interface EvalFallbackDeps {
   primary?: EvalChatJSONFn;

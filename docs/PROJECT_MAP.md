@@ -26,6 +26,7 @@
 ```
 docs/
 ├── PROJECT_MAP.md              ← этот файл (карта всей документации)
+├── models.md                   ← какие модели/провайдеры OpenRouter для каких задач (реестр кейсов)
 ├── TZ/                         ← исходный бриф и оглавление ТЗ
 ├── System/                     ← системные доки: план, архитектура, этапы 1–6
 ├── Facts:Case:Best/            ← базовый контент-сырьё (6 типов чанков)
@@ -40,6 +41,14 @@ docs/
 - «Как собирается контекст (retrieval)» → `System/Retrieval/*`, `Features(steps)/Retrieval/*`.
 - «Как генерируется пост» → `System/Generation/*`, `Features(steps)/Generation/*`, `System/Prompt/prompt.md`.
 - «Правила качества/стиля/метрики» → `System/Metrics/metrics.md`, `Info_ForGeneration/*`.
+
+---
+
+## 1.1. Модели и провайдеры (OpenRouter)
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `models.md` | Служебное | Справочник моделей/провайдеров OpenRouter: primary — `ernie-5.5-flash-preview:free` (всегда), fallback — по «случаям» (per-task) с жёстко прибитым провайдером (`provider.order` + `allow_fallbacks:false`). Кейсы: `chunking`/`retrieve` → DeepSeek V4.1 Flash 1017 (sail-research), `generation`/`title` → GLM 5.3 Flash (wafer/us), `cleaner` → Qwen4 35B A3B (primeintellect/flex). Источник правды в коде — `src/config/model-registry.ts`. |
 
 ---
 
