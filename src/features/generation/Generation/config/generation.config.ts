@@ -30,7 +30,7 @@ export const JUDGE_RULES_FILE = "Generation_Judge_Rules";
 // Имя микропромпта чистильщика в PromptGenerationsFiles (G2).
 export const CLEANER_PROMPT_FILE = "Generation_Cleaner_Prompt";
 
-// Диапазон версий правил судьи (6–10 правил) — informational, не лимит кода.
+// Попытки судьи (G5) при невалидном JSON-вердикте.
 export const JUDGE_MAX_ATTEMPTS = 3;
 
 // Попытки cleaner (G2) при пустом/невалидном ответе.

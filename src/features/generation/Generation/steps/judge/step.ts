@@ -1,5 +1,5 @@
 // G5. Один шаг сравнения двух драфтов: basePrompt + rules + left/right (+ t/инструкция) → winner+justification.
-// Порядок left/right детерминированный (без рандома): шаг 1 = 1 vs 2, шаг 2 = победитель vs оставшийся.
+// Порядок пары случайный (шафл в index.ts); шаг 2 = победитель шага 1 vs оставшийся.
 // Прошлые ошибки (невалидный JSON) передаём в следующий user-message.
 import { withRetry } from "@/shared/lib/net/with-retry";
 import { JUDGE_MAX_ATTEMPTS } from "../../config/generation.config";

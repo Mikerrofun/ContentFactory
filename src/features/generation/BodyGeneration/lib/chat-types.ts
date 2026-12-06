@@ -28,4 +28,6 @@ export interface ChatDeps {
   fallback?: ChatFn;
   temperature?: number;
   maxTokens?: number;
+  model?: string;
+  fallbackModel?: string;
 }

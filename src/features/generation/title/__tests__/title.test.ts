@@ -54,15 +54,18 @@ test("generateTitle: happy path — только заголовок", async () =
   assert.deepEqual(out, { title: "Сильный заголовок" });
 });
 
-test("generateTitle: пустой ответ → 3 попытки → fallback на первую строку тела", async () => {
+test("generateTitle: пустой ответ → 3 попытки → throw", async () => {
   const seen: string[] = [];
-  const out = await generateTitle(input(), async (messages: ChatMessage[]) => {
-    seen.push(messages[messages.length - 1].content);
-    return ok("   ");
-  });
+  await assert.rejects(
+    () =>
+      generateTitle(input(), async (messages: ChatMessage[]) => {
+        seen.push(messages[messages.length - 1].content);
+        return ok("   ");
+      }),
+    /не удалось получить валидный заголовок/,
+  );
   assert.equal(seen.length, TITLE_MAX_ATTEMPTS);
   assert.ok(seen[1].includes("Прошлая попытка невалидна"));
-  assert.equal(out.title, "Тело поста.");
 });
 
 test("generateTitle: длинный ответ → ошибка агенту → успех со второй попытки", async () => {

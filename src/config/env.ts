@@ -23,6 +23,8 @@ const schema = z.object({
   OPENROUTER_BASE_URL: z.string().url().default("https://openrouter.ai/api/v1"),
   LLM_MODEL: z.string().default("baidu/ernie-5.5-flash-preview:free"),
   LLM_FALLBACK_MODEL: z.string().default("z-ai/glm-5.3-flash"),
+  // Модель только для cleaner (G2); fallback cleaner — LLM_FALLBACK_MODEL.
+  LLM_CLEANER_MODEL: z.string().default("deepseek/deepseek-v4.1-flash-1017"),
   LLM_TEMPERATURE: z.coerce.number().default(0),
   LLM_CONCURRENCY: z.coerce.number().int().positive().default(3),
   EVAL_KIT_ENABLED: bool(false),

@@ -23,12 +23,15 @@ export type GeneratedPostStatus =
   | "done"
   | "failed";
 
-// Один черновик тела (G3): метка + текст + параметры генерации.
+// Один черновик тела (G3): метка + текст + параметры генерации + фактическая модель.
 export interface Draft {
   label: "1" | "2" | "3";
   text: string;
   temperature: number;
   instruction: string;
+  // Модель, которая реально сгенерировала драфт (основная или fallback).
+  model: string;
+  fallback: boolean;
 }
 
 // Состояние прогона Generation, прокидывается G1→G7.
@@ -88,7 +91,7 @@ export interface GenerationDeps {
   // Запись промптов/статуса (G2 prompt, промежуточные статусы).
   persistPrompts?: (
     generatedPostId: string,
-    patch: { promptDraft?: string; prompt?: string; status?: GeneratedPostStatus },
+    patch: { prompt?: string; status?: GeneratedPostStatus },
   ) => Promise<void>;
   // G7: финальные поля тела/заголовка + status=done.
   saveResult?: (

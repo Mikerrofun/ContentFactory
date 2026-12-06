@@ -1,0 +1,269 @@
+# Карта документации проекта «Контент-завод»
+
+Навигационный файл по всей документации в `/docs`. Содержит дерево папок и таблицу по каждому
+содержательному документу: путь, тип, назначение и ключевые пункты. Служебные авто-отчёты
+(`System/Retrieval/eval/report/*`, `System/Retrieval/runs/*`, `System/Generation/runs/*`, `.DS_Store`)
+не описаны построчно — они собраны в конце как группы.
+
+Как пользоваться: агент/разработчик сначала смотрит нужный блок ниже, по таблице находит файл,
+затем открывает сам файл. Цель — понять, «что где лежит и о чём», не читая все 90+ документов.
+
+---
+
+## 0. Легенда типов
+
+| Тип | Что значит |
+|---|---|
+| **План/TЗ** | План реализации или техническое задание (что делать, этапы, поля, пороги). |
+| **Фича-описание** | Описание уже реализованной фичи (структура кода, поведение). |
+| **Контент/данные** | Базовый контент/сырьё (кейсы, факты, эталоны, банк языка). |
+| **Промпт/правила** | Промпты, чек-листы, словарь, правила и метрики качества. |
+| **Презентация** | Простое объяснение для людей (без кода). |
+| **Служебное** | Команды запуска, конфиги, снимки БД, оглавления. |
+
+## 1. Карта блоков верхнего уровня
+
+```
+docs/
+├── PROJECT_MAP.md              ← этот файл (карта всей документации)
+├── TZ/                         ← исходный бриф и оглавление ТЗ
+├── System/                     ← системные доки: план, архитектура, этапы 1–6
+├── Facts:Case:Best/            ← базовый контент-сырьё (6 типов чанков)
+├── Features(steps)/            ← планы и фичи чанкинга по типам + retrieval/generation
+├── Info_ForGeneration/         ← промпты, правила, маркеры, скиллы для генерации
+└── (eval/report, runs)         ← авто-генерируемые отчёты и прогоны (см. §8)
+```
+
+Быстрый маршрут по типовым задачам:
+- «Что за проект и из чего состоит» → `TZ/brief.md`, `System/MainPLAN.md`.
+- «Как устроены данные/чанки» → `System/Chunks/chunks.md`, `Facts:Case:Best/*`.
+- «Как собирается контекст (retrieval)» → `System/Retrieval/*`, `Features(steps)/Retrieval/*`.
+- «Как генерируется пост» → `System/Generation/*`, `Features(steps)/Generation/*`, `System/Prompt/prompt.md`.
+- «Правила качества/стиля/метрики» → `System/Metrics/metrics.md`, `Info_ForGeneration/*`.
+
+---
+
+## 2. Блок `TZ/` — исходный бриф
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `TZ/brief.md` | План/TЗ | Исходный бриф. Продукт: Роман Пузат / Пузат.ру / BINET.PRO; аудитория 40–65 (5 сегментов, 7 страхов). 5 типов постов: HUMAN-история / PROOF-кейс / METHOD-чек-лист / TRUST-границы / PROOF-«мой путь». 6 этапов; 3 поста/день одного типа + учёт после человека. Деплой: 217.16.20.42, factory.puzat.ru, AI — только OpenRouter. |
+| `TZ/README.md` | Служебное | Оглавление ТЗ: что где лежит (ПД, архитектура, фичи, этапы). Навигационная страница. |
+
+---
+
+## 3. Блок `System/` — системная документация
+
+### 3.1. Общие планы и архитектура
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `System/MainPLAN.md` | План/TЗ | Главный план: 6 этапов. 1 чанки → 2 валидация (5 тактов + 17 метрик) → 3 обучение → 4 промпт+самокритика → 5 учёт → 6 бот. 17 метрик: 1–4 детерм, 5 LLM, 6–10 детерм, 11–17 LLM-ранжирование. 5 типов постов, гейты G1–G5. MVP = Этапы 1–2; 3 поста/день одного типа. В конце — старый план v3 (скоры/выработка чанков, bundle ~20, MMR, tokenBudget). |
+| `System/Architecture/architecture.md` | План/TЗ | Архитектура/стек (Этап 6). Стек: Next.js 16, React 19, Prisma 7 + Neon + pgvector, grammY, AI SDK + OpenRouter, Zod, tsx. FSD 6 фич: chunking/generation/validation/learning/accounting/bot. Индексация: бот→Source(received)→cron:index→тип→чанкер→эмбеддинг→active. `depletion @default(1.0)`. |
+
+### 3.2. Чанки (Этап 1)
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `System/Chunks/chunks.md` | План/TЗ | Архитектура чанков: 2 изнашиваемых ядра + 4 эталонных пула. Класс A: knowledge (по фактам), case (полный+cooldown). Класс B: fact/voice/swipe/audience. fearClosed (7 страхов), 5 слотов сборки, 3 поста/день одного типа. |
+| `System/Chunks/chunkPresentation.md` | Презентация | Простое объяснение 6 типов. Тратятся: знания, кейсы; не тратятся: факты/золотые/свайпы/язык. 3 темы/день + обвязка. Правки идут в обучение. |
+| `System/Chunking/database.md` | Служебное | Снимок БД чанков (02.12.2026): общие поля, заполненность по типам (fact 98, case 68, best 64, swipe 56, audience 118, knowledge 9), где поле участвует (recall/fusion/MMR/rerank/assemble). |
+
+### 3.3. Валидация и метрики (Этап 2)
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `System/Validation/validation.md` | План/TЗ | Валидация: 5 тактов (черновик→self-check→исправление→повтор→финал) + 17 метрик (8 детерм + 2 LLM + 7 LLM-ранжирование), гейт `gate.ts`, вердикт `verdict.ts`. `src/features/validation/`. |
+| `System/Validation/validationPresentation.md` | Презентация | Простое объяснение 5 тактов + 17 метрик, гейт G2, связь с Этапом 3. |
+| `System/Metrics/metrics.md` | План/TЗ | 17 метрик качества: формулы, пороги, веса. 1–4 детерм, 5 LLM (0–3), 6–10 детерм, 11–17 LLM-ранжирование (стиль/структура/факты/голос/гарды/язык/свежесть). Веса: стиль 1.4 … свежесть 1.0. |
+
+### 3.4. Обучение (Этап 3)
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `System/Learning/learning.md` | План/TЗ | Самообучение: 3 слоя — правила/веса/эпизоды (`Rule`/`Weight`/`Episode`). Жизненный цикл правила candidate→active→deprecated. `recordPreference`, `extractRules`. 4 источника сигналов. |
+| `System/Learning/learningPresentation.md` | Презентация | Простое объяснение 3 слоёв (правила/веса/память эпизодов) и источников сигналов. |
+
+### 3.5. Промпт (Этап 4)
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `System/Prompt/prompt.md` | Промпт/правила | Промпт-бук: 10 секций `00..09`. 00 ROLE/задача, 01 BUNDLE, 02..07 статика (гарды/голос/пиллары/стандарт/копирайт/словари), 08 few-shot, 09 OUTPUT. Рендер в XML `<section id source>`. Статика из БД (`PromptGenerationsFiles`, 16 строк). Без подсчёта токенов. |
+
+### 3.6. Учёт (Этап 5)
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `System/Accounting/accounting.md` | План/TЗ | Учёт после человека + 3 поста/день. Утро: 3 якоря одного типа → 5 генераций (15); выбор лучшей по 17 метрикам + LLM-критик. 3 лучших → копирайтеру; учёт после правок. Износ: knowledge по фактам, case полный+cooldown. Эпизод → Этап 3. |
+
+### 3.7. Retrieval
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `System/Retrieval/RetrievalPlan.md` | План/TЗ | Ранний базовый пайплайн: recall→fusion→depletion→mmr→rerank→assemble. Якорь `(1−depletion)^α`, recall ≥0.55 K=120, MMR λ=0.7, rerank ядра top-8, бюджет 50k. |
+| `System/Retrieval/RetrievalVersion6Plan.md` | План/TЗ | Краткий план v6 (v2→v6): единый честный скор `lib/rrf.ts`; гейты 0.55; rerank только best/swipe; cap'ы; бюджет 50k. Сравнение прогонов KNOW-0001. |
+| `System/Retrieval/RetrievalVersion6FullPlan.md` | План/TЗ | Полный детальный план v6: `lib/rrf.ts` (взвешенное среднее + relative presence), recall 0.55, depletion ≤0.7, MMR λ=0.7, rerank ядро+best/swipe, cap'ы best 3/swipe 2/fact 10/audience 5, бюджет 50k (js-tiktoken gpt-4o). |
+| `System/Retrieval/Feature_RetrievalV6.md` | Фича-описание | Реализация v6: `lib/rrf.ts` (RRF_K=60, PRIOR_K, FRESH_ALPHA), recall 0.55, MMR λ=0.7, cap'ы, donors top-8, бюджет 50k. `retrieveBundle → BundleResult`, CLI `npm run retrieve`. |
+| `System/Retrieval/PresentationRetrieve.md` | Презентация | Простое объяснение сборки контекста: якорь + доноры + кейс + эталоны + шаблон + факты + фразы; 5 стадий recall→rrf→depletion→mmr→rerank. |
+| `System/Retrieval/flowState.md` | Служебное | Состояние потока: 5 стадий и накопление скоров (trace с id/type/score); presence-бонус относительный. |
+
+### 3.8. Генерация
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `System/Generation/Generation/GenerationPlan.md` | План/TЗ | План фичи: 3 якоря → retrieveBundle → 5 генераций (seed 42+anchor+variant). Промпт `00..09`, без подсчёта токенов. 17 метрик + LLM-критик → топ-1. `GeneratedPost` + `GenerationEpisode`. |
+| `System/Generation/Generation/FeatureGeneration.md` | Фича-описание | Фича 5 постов/день (3 якоря × 5) + 17 метрик + критик. `runDay`, углы a0–a4, `chatWithFallback`, DI, `EVAL_KIT_ENABLED` только retrieval. |
+| `System/Generation/GenerationImprove/GenerationImprovePlan.md` | План/TЗ | Улучшение генерации: 5 подсистем (промпт/quality-gate/few-shot/state/рефактор). `PromptSection`, `generateRawPost`, `validateDraft`, `generatePost` orchestrator. 16→17 строк промпта. |
+| `System/Generation/GenerationImprove/GeneratonImproveRefactoring.md` | План/TЗ | План рефакторинга generation: честные model/fallback в БД (Блок 1), fallback с контекстом ошибок + `withRetry` в 3 реализациях (Блок 2), title без `fallbackFromBody` → throw (Блок 3), `loadRules` файлом целиком (Блок 4), мелочи (Блок 5). |
+| `System/Generation/GenerationImprove/featureGenerationImprove.md` | Фича-описание | Реализация улучшения: `src/features/generation/improve/` (quality-gate/few-shot), 17 тегов, `validateDraft {attempted,ok,issues}`, `NEIGHBOURS=8`. |
+| `System/Generation/GenerationImprove/generationImproveRefactoringFeature.md` | Фича-описание | Реализация рефакторинга: `Draft`+`model`/`fallback` (G7 пишет реальные), fallback с контекстом+3 ретраями (3 копии), title `throw` вместо body-фоллбэка, `loadRules` целиком, `Promise.all` в multi ×3. |
+| `System/Generation/TitleSpec.md` | Промпт/правила | Контракт заголовка ≤60, 2–5 слов, без клише/эмодзи/кавычек + 5 типов (Результат-цифра/Вектор/Анти-code/Наблюдение/Сравнение). |
+| `System/Generation/run.md` | Служебное | Команды запуска генерации: `npm run generate -- PROOF [topic] [format] [variantId]`; tsconfig/package.json; переменные `LLM_MODEL`, `GEN_SEED`, `TITLE_MAX_CHARS`. |
+| `System/Generation/title/TitleGeneration/PlanTitleGeneration.md` | План/TЗ | План TitleGeneration: 3 варианта, 2 user-сообщения. `src/features/title-generation/`, `chatWithFallback`, `validateTitleOutputs`. |
+| `System/Generation/title/TitleGeneration/FeatureTitleGeneration.md` | Фича-описание | TitleGeneration: 1 сильный + 2 запасных (≤60). 3 кандидата rank 0/1/2, без LLM-судьи, DI `deps.chat`. |
+| `System/Generation/title/TitleParser/PlanTitleParser.md` | План/TЗ | План TitleParser: `parseTitlesBlock(raw, expected=3)`, регэксп `^\s*(\d+)[.)]\s*(.+)$`, DI `deps.readFile`, CLI `npm run title:parse`. |
+| `System/Generation/title/TitleParser/TitleParserFeature.md` | Фича-описание | Реализация TitleParser: `src/features/title-parser/`, `ParsedTitle {rank,title}`, без БД/LLM. |
+
+### 3.9. Eval / Pipeline
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `System/Eval/EvalPlan.md` | План/TЗ | Retrieval Eval Kit: модуль `eval/`, 4 шкалы 0–3 (coherence/coverage/legibility/noise), composite=среднее, trace 5 стадий, ключ `OPENROUTER_API_KEY_EVALKIT`. |
+| `System/Eval/EvalDBPlan.md` | План/TЗ | Запись eval в БД (таблица `RetrieveTracking`): тумблер `EVAL_KIT_ENABLED`, поля tracker/final, `cost` только final, best-effort. |
+| `System/Eval/Feature_EvalKit.md` | Фича-описание | Реализация EvalKit: 1 прогон = 1 строка `EvalRun` + файл-отчёт; judge+zod, `evalChatJSONWithFallback` (ernie→glm). |
+| `System/Pipeline/featurePipeline.md` | Фича-описание | Оркестратор 5 шагов: pick→retrieve→eval→generate→save. `src/features/pipeline/`, `pickAnchorByPillar`, EvalRun всегда (force). |
+| `System/Pipeline/PipelineRun.md` | Служебное | Запуск pipeline: `npm run pipeline -- PROOF [topic] [format]`; DI, поток 5 шагов, `pipelineRunId`. |
+
+---
+
+## 4. Блок `Facts:Case:Best/` — базовый контент-сырьё
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `Facts:Case:Best/Knowledge/KNOWLEDGE.md` | Контент/данные | Прозаическое ядро (биография/путь/бизнес Романа, ~1109 слов) → `knowledge`. Нарезка окном 300–600 слов (перекрытие ~12%). LLM извлекает facts 3–7 + topic; pillar/format=null. depletion=0. |
+| `Facts:Case:Best/Knowledge/KNOWLEDGE2.md` | Контент/данные | Второй источник ядра (`chunk knowledge2`, id с KNOW-0004). Multi-label pillar 1–3, режим `--pillars-only`. Матчинг по пересечению pillar. |
+| `Facts:Case:Best/CASE.md` | Контент/данные | 68–69 кейсов учеников (CASE_0001…0069) → `case`. Поля source/proof/date/topic/pillar(PROOF)/START/GOAL/ACTIONS/RESULT/INSIGHT/STEP; fearClosed 1–7; depletion/cooldown. Полный износ. |
+| `Facts:Case:Best/FACTS.md` | Контент/данные | 71 карточка-история про автора (F-0001…0071) → `fact`. Два формата карточек. Поля Период/Сцена/Контекст/Что произошло/Вывод/Эмоция/Можно публично/Запреты/Теги. canPublish yes/partial/no. |
+| `Facts:Case:Best/BEST.md` | Контент/данные | 64–67 эталонных «золотых» постов → `best` (бывш. voice). Поле Пиллар (HUMAN/METHOD/PROOF/TRUST), Формат A–M, S-схемы S1–S15, типы финалов, маркеры. Эталон стиля для few-shot. |
+| `Facts:Case:Best/SWIPES.md` | Контент/данные | 56 карточек-шаблонов чужих постов (5 секций) → `swipe`. META/КЛАССИФИКАЦИЯ/ТЕГИ/TEXT/РАЗБОР (whyItWorks/structure/patternsToBorrow/doNotCopy/adaptation). pillar HUMAN 42/METHOD 13/PROOF 1. |
+| `Facts:Case:Best/AUDIENCE.md` | Контент/данные | Банк живого языка аудитории 40–65 → `audience`. 7 страхов, фразы-узнавание дословно. 1 чанк ≈ 3 фразы. Основа `adaptability` и слота «узнавание». |
+| `Facts:Case:Best/TOPICS.md` | Контент/данные | Справочник тем/ниш для `knowledge.topic`. 8 базовых тем (контентные сайты, монетизация, обучение, трафик, делегирование, предпринимательство, реинвестирование, личный бренд). |
+| `Facts:Case:Best/PILLARS.md` | Промпт/правила | 4 пиллара (PROOF/METHOD/TRUST/HUMAN) + типы постов A–M. Ортогонально CONTENT_LEVELS и LESSONS. pillar: у best/swipe/case один, у knowledge 1–3. |
+| `Facts:Case:Best/VOICE.md` | Промпт/правила | Описание голоса/стиля Романа + каталог S-схем S1–S15 и типов финалов. Спокойная уверенность наставника, анти-иллюзии + маршрут. |
+| `Facts:Case:Best/STANDARD.md` | Промпт/правила | Стандарты оформления постов: заголовок ≤60, одна мысль на абзац, короткие предложения 6–12 слов, один финальный приём, без перебора оформления. |
+| `Facts:Case:Best/GUARDRAILS.md` | Промпт/правила | Жёсткие гарды: нельзя «гарантированно/100%/без усилий», выдуманные цифры/кейсы/регалии. Если факта нет — гипотеза/пример/вопрос/принцип. Безопасный микро-шаг = 10–30 мин с телефона. |
+
+---
+
+## 5. Блок `Features(steps)/` — планы и фичи чанкинга
+
+### 5.1. Общий план чанкинга
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `Features(steps)/Chunking/ChunkingPlanMain.md` | План/TЗ | Главный план: пайплайн clean→chunk→validate→load→embed→llm, 6 типов. Per-type чанкер + общий `lib/` + `withRetry`. Весь контент в `text` (он же в вектор). Износ: knowledge по фактам, case полный, эталоны почти нет. |
+
+### 5.2. Чанкинг по типам
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `Features(steps)/Chunking/knowledge/knowledgePlan.md` | План/TЗ | План knowledge v2: BLOCK 300/600/500, OVERLAP 0.12, `KNOWLEDGE_TOPICS`, счётчик динамический, depletion=0. facts/factEmbeddings — LLM-проход. |
+| `Features(steps)/Chunking/knowledge/KnowledgeFeature.md` | Фича-описание | Реализация knowledge: окно 300–600 (цель 500), перекрытие 12%, KNOW-####. LLM facts 3–7 + topic + векторы. pillar/format=null. |
+| `Features(steps)/Chunking/case/case.md` | План/TЗ | Разбор структуры CASE.md: шапка отсекается, граница `## CASE_`, whitelist полей, text=6 секций. fearClosed/embedding=null. |
+| `Features(steps)/Chunking/case/casePlan.md` | План/TЗ | План case: EXPECTED_CASE_COUNT=68, CASE_FIELDS, TEXT_ORDER, fearClosed (7 страхов, заполнит LLM), load без canPublish, depletion=1.0. |
+| `Features(steps)/Chunking/case/CaseFeature.md` | Фича-описание | Реализация case: `CaseChunk` (id CASE_####, text, topic, pillar, fearClosed, depletion, cooldownUntil), SINGLE_LINE-защита, валидация V1–V9. |
+| `Features(steps)/Chunking/case/CaseFactsPlan.md` | План/TЗ | План добавления facts/factEmbeddings к case: 5 фактов, расширить `case/llm-validating`, `getChunksMissing` по facts===null. |
+| `Features(steps)/Chunking/case/CaseFactsFeature.md` | Фича-описание | Реализация case.facts: FACTS_MIN=MAX=5, LLM-проход + векторы фактов (ключ `OPENROUTER_API_KEY_EMBEDING`), очередь по facts===null. |
+| `Features(steps)/Chunking/facts/facts.md` | План/TЗ | Разбор чанкинга fact: два формата карточек (F-0001–0024 / F-0025–0071), canPublish yes/partial/no, PRODUCT_FACTS id=PF-0001. |
+| `Features(steps)/Chunking/facts/FactsFeature.md` | Фича-описание | Реализация fact (эталон per-type): общий `lib/` + `withRetry` (3 попытки), 71 FACTS + 27 PRODUCT_FACTS → 98 чанков, миграция `add_canpublish`. |
+| `Features(steps)/Chunking/best/bestPlan.md` | План/TЗ | План best: EXPECTED_BEST_COUNT=65, BEST_FIELDS, PILLAR_VALUES, валидация V1–V9, load upsert `{type:"best",...}`. |
+| `Features(steps)/Chunking/best/BestFeature.md` | Фича-описание | Реализация best (voice→best): id BEST-####, pillar/format из метаданных, sScheme/closingType/markers/embedding=null (LLM позже), 65 постов. |
+| `Features(steps)/Chunking/swipe/swipePlan.md` | План/TЗ | План swipe: EXPECTED_SWIPE_COUNT=56, граница `**ЕДИНАЯ КАРТОЧКА ПОСТА**`, SWIPE_FIELDS, секция 5 → 4 массива. |
+| `Features(steps)/Chunking/swipe/SwipeFeature.md` | Фича-описание | Реализация swipe: `SwipeChunk` (id SW-####, text, pillar, format, whyItWorks/structure/patternsToBorrow/doNotCopy), Json через `Prisma.JsonNull`. |
+| `Features(steps)/Chunking/audience/audiencePlan.md` | План/TЗ | План audience: `AudienceChunk` (id AUD-, text 3 фразы, emotion, fearType, phrases), fearType 1..7\|null, вектор — позже. |
+| `Features(steps)/Chunking/audience/AudienceFeature.md` | Фича-описание | Реализация audience: PHRASES_PER_CHUNK=3, emotion детерминированно, fearType 1–7 (LLM), 118 чанков, без вектора. |
+| `Features(steps)/Chunking/embeddings/embeddingPlan.md` | План/TЗ | План векторов: 624 чанка, размерность 4096, модель qwen, миграция `add_chunk_embedding`, `lib/embed/` skip-по-хэшу. |
+| `Features(steps)/Chunking/embeddings/EmbeddingsFeature.md` | Фича-описание | Универсальные эмбеддинги (pgvector) для 624 чанков: `chunkEmbedding vector(4096)`, модель `qwen/qwen3-embedding-8b`, батч 32, гейт `validate-embed.ts`. |
+| `Features(steps)/Chunking/llm-content/llmContent.md` | Промпт/правила | Карта LLM-заполняемых полей: case.fearClosed, best.sScheme/closingType/markers, audience.fearType, knowledge.facts/topic + как встроены в бандл/метрики/износ. |
+| `Features(steps)/Chunking/llm-content/llmContentPlan.md` | План/TЗ | План LLM-заполнения: общий клиент OpenRouter с фоллбэком, per-type валидация полей, запись одного поля по id, 3 повтора → null+failed. |
+| `Features(steps)/Chunking/llm-content/llmContentFeature.md` | Фича-описание | Реализация LLM-заполнения (167 чанков): `lib/llm/` (openrouter/with-fallback/concurrency), модели ernie-5.5-flash→glm-5.3-flash, regex-маркеры 355 правил. |
+
+### 5.3. Retrieval / Generation (фичи)
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `Features(steps)/Retrieval/RetrieveFeature.md` | Фича-описание | Retrieval v2/v6: роли anchor/donor/case_proof/best/swipe/fact/audience, recall ≥0.55 K=120, `lib/rrf.ts`, depletion ≤0.7, MMR λ=0.7, rerank ядро+best/swipe, cap'ы, бюджет 50k. |
+| `Features(steps)/Generation/generationFeature.md` | Фича-описание | Генерация сырого поста из `BundleResult` + оркестратор pipeline. Промпт 10 секций `00..09`, `generateTitle` ≤60, `pickAnchorByPillar` `(1−depletion)^α`, EvalRun всегда. |
+
+---
+
+## 6. Блок `Info_ForGeneration/` — промпты и правила
+
+### 6.1. Правила и уровни
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `Info_ForGeneration/CONTENT_LEVELS.md` | Промпт/правила | Уровни глубины L1–L4 (лестница Ханта): L1 40–50%, L2 30–35%, L3 10–15%, L4 5–10%. Серия 2–3 поста L1–L2; 3 L4 подряд запрещено. Уровень = угол подачи. |
+| `Info_ForGeneration/LESSONS.md` | Промпт/правила | Канонические правила L1–L10 из правок Романа. L2 заголовок ≤60, L7 простая лексика 40+, L9 подача цифр, L10 матрица роли кейса (cooldown 180/60/30). |
+| `Info_ForGeneration/VOICE_FINGERPRINT.md` | Промпт/правила | 21 структурное правило голоса Пузата: именуй сцену, договаривай референт, короткие предложения 6–12 слов, «вы» не «ты», один closing-приём. |
+| `Info_ForGeneration/STYLE_TRANSLATION.md` | Промпт/правила | Словарь «AI говорит → Пузат говорит»: корпоративное→разговорное, абстракция→конкретный страх, сложно→проще, бренд-термины. |
+| `Info_ForGeneration/Generation_Judge_Rules.md` | Промпт/правила | 10 правил судьи драфтов: живой язык 6–12 слов, без AI-паттернов, голос автора, без обещаний, целостность/финал, польза «И что», близость. |
+| `Info_ForGeneration/Generation_Cleaner_Prompt.md` | Промпт/правила | Микропромпт чистильщика промпта: ничего не теряем (числа/имена/даты ровно раз), секцию 01 не трогать, порядок 00..09 сохранять. |
+| `Info_ForGeneration/PRODUCT_FACTS.md` | Контент/данные | Паспорт проверенных продуктовых/числовых фактов (number-guard): цены/сроки/обороты; чего НЕ обещаем; TODO(Роман). |
+| `Info_ForGeneration/title-examples.md` | Контент/данные | Примеры заголовков (webpuzat/BEST/SWIPE) с разбором приёмов (образ/цифра/вопрос/контраст/признание). |
+
+### 6.2. Маркеры
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `Info_ForGeneration/Markers/biomarkers.md` | Промпт/правила | Био-маркеры (+ к human_factor): возраст 30–80, семья, профессии 40–65 (исключены айти/маркетолог/дизайнер), здоровье, география. |
+| `Info_ForGeneration/Markers/emotional_markers.md` | Промпт/правила | Эмоциональные маркеры (+ к human_factor): страхи, выгорание, сомнения, перелом/катарсис, радость без пафоса, семейный контекст. |
+| `Info_ForGeneration/Markers/fear_markers.md` | Промпт/правила | Маркеры закрытия 7 страхов (индексация case.fearClosed/audience.fearType). Каждый закрытый страх → + к adaptability. |
+| `Info_ForGeneration/Markers/anti_markers.md` | Промпт/правила | Анти-маркеры (− к adaptability для L1–L2): тех-жаргон, бизнес-абстракции, пенальти за доход >500к/мес. |
+
+### 6.3. Скиллы
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `Info_ForGeneration/Skills/SKILL.md` | Промпт/правила | Humanizer v4 — убрать паттерны ИИ-письма (§1–§22): постановка/ритм/раздувание/форматирование/остатки чата. |
+| `Info_ForGeneration/Skills/SKILL(copy-writing).md` | Промпт/правила | Написание конверсионных текстов с нуля: диагностика A/B/C, гейт 3 вопроса, принципы, No AI Tells, CTA-формулы. |
+| `Info_ForGeneration/Skills/copy-writing-principles.md` | Промпт/правила | Вырезка принципов copy-writing для постов (без лендинг-фреймворка): ясность/выгоды/конкретность/язык клиента, punch 1–2. |
+| `Info_ForGeneration/Skills/SKILL(copy-editing).md` | Промпт/правила | Редактирование текста через 7 проходов (Clarity/Voice/So What/Prove It/Concreteness/Emotion/Zero Risk), режимы A/B/C, экспертная панель. |
+| `Info_ForGeneration/Skills/SKILL(Title_generation).md` | Промпт/правила | Генерация одного заголовка ≤60 без кликбейта: главная мысль → 3–5 вариантов → лучший; 6 антипаттернов. |
+| `Info_ForGeneration/Skills/SKILL(angel-finder).md` | Промпт/правила | Angle Finder: генерация свежих углов/хуков (Direct/Translocate), 7 шагов, 20–26 карточек, топ-3. |
+| `Info_ForGeneration/Skills/SKILL(complience-checker).md` | Промпт/правила | Проверка direct-response на комплаенс (Meta/Google/TikTok/YouTube/ClickBank): классификация, 7 грехов FB, оценка X/10. |
+
+---
+
+## 7. Блок `Features/` (пустой маркер)
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `Features/` | — | Папка-маркер без собственных .md (основное содержимое фич — в `Features(steps)/` и `System/`). |
+
+---
+
+## 8. Служебные авто-отчёты (группы, без построчного описания)
+
+Эти файлы генерируются автоматически и пересоздаются при прогонах. Агентам обычно не нужно читать
+их целиком — достаточно знать, что они существуют и где.
+
+| Группа | Тип | Что это |
+|---|---|---|
+| `System/Retrieval/eval/report/*.md` | Служебное | Отчёты LLM-судьи retrieval по кейсам (CASE_00xx / KNOW-000x + дата). Прогон = файл. |
+| `System/Retrieval/runs/*.md` | Служебное | Снапшоты/бандлы прогонов retrieval (`KNOW-0001.bundle(version retrieve N)`, `new`) для сравнения версий. |
+| `System/Generation/runs/*.md` | Служебное | Прогоны генерации по кейсам (CASE_0033/0045, KNOW-0002). |
+| `**/.DS_Store` | Служебное | Метаданные macOS, игнорировать. |
+
+---
+
+## 9. Сквозные сущности (глоссарий)
+
+- **6 типов чанков:** `knowledge`, `case` (изнашиваемые ядра) + `fact`, `best` (бывш. voice), `swipe`, `audience` (эталоны).
+- **5 типов постов:** HUMAN / PROOF / METHOD / TRUST / PROOF-«мой путь».
+- **4 пиллара:** PROOF / METHOD / TRUST / HUMAN; типы постов A–M.
+- **17 метрик:** 1–4 детерм, 5 LLM, 6–10 детерм, 11–17 LLM-ранжирование (0–3).
+- **5 тактов валидации:** черновик → self-check → исправление → повтор → финал.
+- **5 стадий retrieval:** recall → rrf → depletion → mmr → rerank (→ assemble).
+- **Промпт:** 10 (→17) секций `00..09/16`; статика из `PromptGenerationsFiles`.
+- **Стек:** Next.js 16, Prisma 7, Neon + pgvector, grammY, AI SDK + OpenRouter, Zod, tsx.

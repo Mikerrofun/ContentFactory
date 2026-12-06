@@ -11,7 +11,7 @@ export interface PersistPromptsDeps {
 
 export async function persistPrompts(
   generatedPostId: string,
-  patch: { promptDraft?: string; prompt?: string; status?: GeneratedPostStatus },
+  patch: { prompt?: string; status?: GeneratedPostStatus },
   deps: PersistPromptsDeps = {},
 ): Promise<void> {
   const client = deps.client ?? prisma;
