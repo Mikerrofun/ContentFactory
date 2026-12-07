@@ -31,6 +31,16 @@
 
 > Primary во всех кейсах — `ernie-5.5-flash-preview:free`.
 
+## Вне реестра: `/api/summarize` (микро-summary для фронта)
+
+Роут `src/app/api/summarize/route.ts` (краткое summary justification судьи в блоке Judge на
+фронте) **намеренно отвязан** от реестра моделей и генерации: модель и провайдер прибиты
+хардкодом прямо в роуте, чтобы правки `FALLBACK_REGISTRY` не влияли на фронт-фичу.
+
+- Модель: `z-ai/glm-5.3-flash`, провайдер `wafer/us` → `relace/fp4` (`allow_fallbacks:false`).
+- `temperature 0`, `max_tokens 200`, вход обрезается до 6000 символов, `AbortSignal.timeout(30s)`.
+- Stateless: в БД ничего не пишет, ключ `OPENROUTER_API_KEY` только на сервере.
+
 ## Модели и цены (OpenRouter, на 06.12.2026)
 
 Цены за 1M токенов (вход / выход). Провайдеры — точные слаги для `provider.order`.

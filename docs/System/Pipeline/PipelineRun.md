@@ -102,11 +102,8 @@ PipelineRun (корень: время, pillar, anchor, статус)
 | 4 | `updatePipelineRun(runId, {status:"retrieved", topic, format})` | `UPDATE PipelineRun` |
 | 5 | `evalRetrieve(bundle, trace, {}, {force:true, pipelineRunId:runId})` | `INSERT EvalRun (FK runId)` |
 | 6 | `updatePipelineRun(runId, {status:"evaluated"})` | `UPDATE PipelineRun` |
-| 7 | `generateBody(...)` → тело | — |
-| 8 | `generateTitle(...)` → заголовок | — |
-| 9 | `collectUsedPromptFiles()` | — (чтение `PromptGenerationsFiles`) |
-| 10 | `updatePipelineRun(runId, {status:"generated"})` | `UPDATE PipelineRun` |
-| 11 | `saveGeneratedPost(meta, result)` | `INSERT GeneratedPost (FK runId)` + `INSERT PromptFileUsage` |
+| 7 | `runGeneration({pipelineRunId:runId, ...})` — G1..G7 (assemble→cleaner→multi ×3→judge→title→persist) | `INSERT GeneratedPost` + `DraftJudge`/`DraftJudgeStep` + `PromptFileUsage` (по шагам) |
+| 8 | `updatePipelineRun(runId, {status:"generated"})` | `UPDATE PipelineRun` |
 | — | при ошибке на любом шаге | `UPDATE PipelineRun (failed, error)` → rethrow |
 
 ---
@@ -123,11 +120,9 @@ npm run pipeline -- PROOF
  ↓ updatePipelineRun(runId, {retrieved, topic, format})
  ↓ evalRetrieve(bundle, trace, {}, {force:true, pipelineRunId:runId})  [EvalRun]
  ↓ updatePipelineRun(runId, {evaluated})
- ↓ generateBody(...) → body
- ↓ generateTitle(...) → title
- ↓ collectUsedPromptFiles() → [{name, version}]
+ ↓ runGeneration({pipelineRunId:runId, ...}) → G1..G7 (assemble→cleaner→multi ×3→judge→title→persist)
+ ↓   [GeneratedPost + DraftJudge/DraftJudgeStep + PromptFileUsage]
  ↓ updatePipelineRun(runId, {generated})
- ↓ saveGeneratedPost({...,pipelineRunId:runId}, result)  [GeneratedPost + PromptFileUsage]
  ↓ print
 ```
 
@@ -172,10 +167,10 @@ const run = await prisma.pipelineRun.findUnique({
 
 | Файл | Роль |
 |---|---|
-| `src/features/generation/BodyGeneration/pipeline.ts` | оркестратор: создаёт `PipelineRun`, статусы, `saveBundle`, `collectPromptFiles`, `failed` |
-| `src/features/generation/BodyGeneration/lib/pipeline-run.ts` | `createPipelineRun` / `updatePipelineRun` |
-| `src/features/generation/BodyGeneration/lib/persist-bundle.ts` | `saveRetrievalBundle` → `RetrievalBundle` |
-| `src/features/generation/BodyGeneration/lib/persist-generation.ts` | `saveGeneratedPost` → `GeneratedPost` + `PromptFileUsage` |
+| `src/features/pipeline/index.ts` | оркестратор: создаёт `PipelineRun`, статусы, `saveBundle`, `runGeneration`, `failed` |
+| `src/features/pipeline/lib/pipeline-run.ts` | `createPipelineRun` / `updatePipelineRun` |
+| `src/features/pipeline/lib/persist-bundle.ts` | `saveRetrievalBundle` → `RetrievalBundle` |
+| `src/features/generation/BodyGeneration/lib/persist-generation.ts` | `createGeneratedPost` / `saveGenerationResult` → `GeneratedPost` |
 | `src/features/generation/lib/prompt-file-usage.ts` | `collectUsedPromptFiles` (body + title, что есть в БД) |
 | `src/features/retrieval/eval/db.ts` | `saveEvalRun(..., pipelineRunId)` → `EvalRun` |
 | `prisma/migrations/20261203210000_add_pipeline_run` | миграция (drop+recreate, FK) |

@@ -5,6 +5,8 @@
 
 ---
 
+> **Актуализация:** этот документ описывает первый (одношаговый) вариант генерации — `generatePost`. Текущий конвейер — G1..G7 (`runGeneration`), см. `System/Generation/GenerationImprove/featureGenerationImprove.md` и `System/Generation/GenerationImprove/GenerationJudge_Cleaner_ImproveFeature.md`. `generatePost` заменён на `runGeneration`; `runPipeline` переехал в `src/features/pipeline/`.
+
 ## 1. Зачем
 
 Retrieval отдаёт готовый бандл фактуры вокруг якоря, но поста из него нет. Нужна точечная фича: **взять `BundleResult` и получить сырой пост** — `generatePost` собирает промпт из 16 статических файлов (голос/гарды/словари/скиллы) + бандл, шлёт в LLM, отдельным шагом делает заголовок и возвращает `{title, body}`. Плюс оркестратор `pipeline`: по пиллару выбирает якорь, гоняет retrieve → eval → generate и пишет сырой пост в `GeneratedPost`.

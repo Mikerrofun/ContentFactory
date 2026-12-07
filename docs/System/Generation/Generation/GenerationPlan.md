@@ -2,6 +2,7 @@
 
 > Статус: v4 (добавлены humanizer + copy-writing; валидация — суб-агенты со скиллами).
 > Связка: retrieve (готов) → **generation (этот этап)** → validation (будущее) → learning (будущее).
+> **Актуализация:** это план первого (одношагового) варианта генерации — `generatePost`. Текущий конвейер — G1..G7 (`runGeneration`), см. `GenerationImprove/GenerationImprovePlan.md` и `GenerationImprove/featureGenerationImprove.md`. `generatePost` заменён на `runGeneration`; `runPipeline` переехал в `src/features/pipeline/`.
 
 ---
 

@@ -49,7 +49,7 @@ docs/
 
 | Файл | Тип | Назначение и ключевые пункты |
 |---|---|---|
-| `models.md` | Служебное | Справочник моделей/провайдеров OpenRouter: primary — `ernie-5.5-flash-preview:free` (всегда), fallback — по «случаям» (per-task) с жёстко прибитым провайдером (`provider.order` + `allow_fallbacks:false`). Кейсы: `chunking`/`retrieve` → DeepSeek V4.1 Flash 1017 (sail-research), `generation`/`title` → GLM 5.3 Flash (wafer/us), `cleaner` → Qwen4 35B A3B (primeintellect/flex). Источник правды в коде — `src/config/model-registry.ts`. |
+| `models.md` | Служебное | Справочник моделей/провайдеров OpenRouter: primary — `ernie-5.5-flash-preview:free` (всегда), fallback — по «случаям» (per-task) с жёстко прибитым провайдером (`provider.order` + `allow_fallbacks:false`). Кейсы: `chunking`/`retrieve` → DeepSeek V4.1 Flash 1017 (sail-research), `generation`/`title` → GLM 5.3 Flash (wafer/us), `cleaner` → Qwen4 35B A3B (primeintellect/flex). Вне реестра — `/api/summarize` (хардкод GLM-5.3-flash/wafer). Источник правды в коде — `src/config/model-registry.ts`. |
 
 ---
 
@@ -121,28 +121,28 @@ docs/
 
 | Файл | Тип | Назначение и ключевые пункты |
 |---|---|---|
-| `System/Generation/Generation/GenerationPlan.md` | План/TЗ | План фичи: 3 якоря → retrieveBundle → 5 генераций (seed 42+anchor+variant). Промпт `00..09`, без подсчёта токенов. 17 метрик + LLM-критик → топ-1. `GeneratedPost` + `GenerationEpisode`. |
-| `System/Generation/Generation/FeatureGeneration.md` | Фича-описание | Фича 5 постов/день (3 якоря × 5) + 17 метрик + критик. `runDay`, углы a0–a4, `chatWithFallback`, DI, `EVAL_KIT_ENABLED` только retrieval. |
-| `System/Generation/GenerationImprove/GenerationImprovePlan.md` | План/TЗ | Улучшение генерации: 5 подсистем (промпт/quality-gate/few-shot/state/рефактор). `PromptSection`, `generateRawPost`, `validateDraft`, `generatePost` orchestrator. 16→17 строк промпта. |
+| `System/Generation/Generation/GenerationPlan.md` | План/TЗ | План сырой генерации: 16 статических файлов (голос/гарды/словари/скиллы), промпт 10 секций `00..09` (XML, без подсчёта токенов), `generatePost` (assemble→chat→title), `runPipeline` (pick→retrieve→eval→generate→save). |
+| `System/Generation/Generation/FeatureGeneration.md` | Фича-описание | Реализация сырой генерации: `generatePost` (одна попытка: assemble→chat→`generateTitle` ≤60), `runPipeline` (5 шагов), `pickAnchorByPillar` `(1−depletion)^α`, EvalRun всегда, DI. |
+| `System/Generation/GenerationImprove/GenerationImprovePlan.md` | План/TЗ | План улучшения генерации: оркестратор `runGeneration` G1..G7 (assemble→cleaner→multi ×3→judge→title→persist), FSD-подпапки на шаг, `DraftJudge`/`DraftJudgeStep`, `withRetry` везде, ошибка в следующий промпт. |
 | `System/Generation/GenerationImprove/GeneratonImproveRefactoring.md` | План/TЗ | План рефакторинга generation: честные model/fallback в БД (Блок 1), fallback с контекстом ошибок + `withRetry` в 3 реализациях (Блок 2), title без `fallbackFromBody` → throw (Блок 3), `loadRules` файлом целиком (Блок 4), мелочи (Блок 5). |
-| `System/Generation/GenerationImprove/featureGenerationImprove.md` | Фича-описание | Реализация улучшения: `src/features/generation/improve/` (quality-gate/few-shot), 17 тегов, `validateDraft {attempted,ok,issues}`, `NEIGHBOURS=8`. |
+| `System/Generation/GenerationImprove/featureGenerationImprove.md` | Фича-описание | Реализация улучшения: оркестратор `runGeneration` G1..G7, FSD-раскладка (`steps/assemble|cleaner|multi|judge`), машина статусов `GeneratedPost`, DI, `withRetry`+`chatWithFallback`. |
 | `System/Generation/GenerationImprove/generationImproveRefactoringFeature.md` | Фича-описание | Реализация рефакторинга: `Draft`+`model`/`fallback` (G7 пишет реальные), fallback с контекстом+3 ретраями (3 копии), title `throw` вместо body-фоллбэка, `loadRules` целиком, `Promise.all` в multi ×3. |
-| `System/Generation/GenerationImprove/GenerationJudge_Cleaner_ImproveFeature.md` | Фича-описание | Улучшение judge/cleaner/multi: слепой судья (`draftBlock` без t/угол), пул `DRAFT_ANGLES` (5 углов) + ротация по seed=generatedPostId, температуры 0.8/0.95/1.1; cleaner — формат SEARCH/REPLACE + «чисти смело» + maxTokens 15000 (БД v2); Правило 7 эмодзи (БД v2). |
-| `System/Generation/CleanerAgent/CleanerAgentPlan.md` | План/TЗ | План CleanerAgent (G2): cleaner как агент с diff (Aider SEARCH/REPLACE) — возвращает только блоки правок, применяет код-аппликатор (секунды вместо 10 мин). Под-шаги `input→diff→applicator→guard`; guard по % (длина ≤30%, цифры ≤15%, секция 01 не меняется) + ретрай diff с ошибкой; модель cleaner → ERNIE (primary)/GLM (fallback), без `LLM_CLEANER_MODEL`/`CLEANER_MAX_TOKENS`; fallback с контекстом+withRetry(3). |
+| `System/Generation/GenerationImprove/GenerationJudge_Cleaner_ImproveFeature.md` | Фича-описание | Улучшение judge/cleaner/multi: слепой судья (`draftBlock` без t/угол), пул `DRAFT_ANGLES` (6 углов с пилларами) + выбор по пиллару + ротация по seed=generatedPostId, температуры 0.8/0.95/1.1; cleaner — формат SEARCH/REPLACE + «чисти смело» + maxTokens 15000 (БД v2); Правило 7 эмодзи (БД v2). |
+| `System/Generation/CleanerAgent/CleanerAgentPlan.md` | План/TЗ | План CleanerAgent (G2): cleaner как агент с diff (Aider SEARCH/REPLACE) — возвращает только блоки правок, применяет код-аппликатор (секунды вместо 10 мин). Под-шаги `input→diff→applicator→guard`; guard по % (длина ≤30%, цифры ≤12%, секция 01 не меняется) + ретрай diff с ошибкой; модель cleaner → Qwen4 Flex (кэш), `CLEANER_MAX_TOKENS=15000`; fallback с контекстом+withRetry(3). |
 | `System/Generation/TitleSpec.md` | Промпт/правила | Контракт заголовка ≤60, 2–5 слов, без клише/эмодзи/кавычек + 5 типов (Результат-цифра/Вектор/Анти-code/Наблюдение/Сравнение). |
-| `System/Generation/run.md` | Служебное | Команды запуска генерации: `npm run generate -- PROOF [topic] [format] [variantId]`; tsconfig/package.json; переменные `LLM_MODEL`, `GEN_SEED`, `TITLE_MAX_CHARS`. |
-| `System/Generation/title/TitleGeneration/PlanTitleGeneration.md` | План/TЗ | План TitleGeneration: 3 варианта, 2 user-сообщения. `src/features/title-generation/`, `chatWithFallback`, `validateTitleOutputs`. |
-| `System/Generation/title/TitleGeneration/FeatureTitleGeneration.md` | Фича-описание | TitleGeneration: 1 сильный + 2 запасных (≤60). 3 кандидата rank 0/1/2, без LLM-судьи, DI `deps.chat`. |
-| `System/Generation/title/TitleParser/PlanTitleParser.md` | План/TЗ | План TitleParser: `parseTitlesBlock(raw, expected=3)`, регэксп `^\s*(\d+)[.)]\s*(.+)$`, DI `deps.readFile`, CLI `npm run title:parse`. |
-| `System/Generation/title/TitleParser/TitleParserFeature.md` | Фича-описание | Реализация TitleParser: `src/features/title-parser/`, `ParsedTitle {rank,title}`, без БД/LLM. |
+| `System/Generation/run.md` | Служебное | Снапшот прогонов генерации (KNOW-0005/KNOW-0003/CASE_0020/CASE_0045): заголовок + тело + model/fallback по каждому якорю. |
+| `System/Generation/title/TitleGeneration/PlanTitleGeneration.md` | План/TЗ | План title-шага: отдельный `generateTitle` (6 секций XML: ROLE/ТЕЛО/СКИЛЛ/ПРИМЕРЫ/СТАТИКА/OUTPUT), ≤60, 3 попытки с ошибкой агенту, DI `deps.chat`/`deps.loadTitleFiles`. |
+| `System/Generation/title/TitleGeneration/FeatureTitleGeneration.md` | Фича-описание | Реализация title-шага: 1 заголовок (≤60), 3 попытки, при неудаче — throw; `TitleOutput {title,model,fallback,files,cost}`, `loadTitleFiles`/`loadTitleFileRefs`, DI `deps.chat`. |
+| `System/Generation/title/TitleParser/PlanTitleParser.md` | План/TЗ | План мини-парсера заголовков канала `webpuzat` (t.me/s/) → `title-examples.md`: первая строка поста, фильтры (длина 10–120, дедуп), regex-парс HTML, без БД/LLM. |
+| `System/Generation/title/TitleParser/TitleParserFeature.md` | Фича-описание | Реализация парсера: `src/features/generation/title/titpeParser/`, CLI `npm run parse:titles`, 159 заголовков (парсер + BEST + SWIPE) в `title-examples.md`, без БД/LLM. |
 
 ### 3.9. Eval / Pipeline
 
 | Файл | Тип | Назначение и ключевые пункты |
 |---|---|---|
-| `System/Eval/EvalPlan.md` | План/TЗ | Retrieval Eval Kit: модуль `eval/`, 4 шкалы 0–3 (coherence/coverage/legibility/noise), composite=среднее, trace 5 стадий, ключ `OPENROUTER_API_KEY_EVALKIT`. |
-| `System/Eval/EvalDBPlan.md` | План/TЗ | Запись eval в БД (таблица `RetrieveTracking`): тумблер `EVAL_KIT_ENABLED`, поля tracker/final, `cost` только final, best-effort. |
-| `System/Eval/Feature_EvalKit.md` | Фича-описание | Реализация EvalKit: 1 прогон = 1 строка `EvalRun` + файл-отчёт; judge+zod, `evalChatJSONWithFallback` (ernie→glm). |
+| `System/Eval/EvalPlan.md` | План/TЗ | Retrieval Eval Kit: модуль `eval/`, 4 шкалы 0–3 (coherence/coverage/legibility/noise), composite=среднее, trace 8 стадий, ключ `OPENROUTER_API_KEY_EVALKIT`. |
+| `System/Eval/EvalDBPlan.md` | План/TЗ | Ранний план записи eval в БД (таблица `RetrieveTracking`, tracker/final) — **заменён** единой таблицей `EvalRun` (см. `Feature_EvalKit.md`). |
+| `System/Eval/Feature_EvalKit.md` | Фича-описание | Реализация EvalKit: 1 прогон = 1 строка `EvalRun` + файл-отчёт; judge+zod (v2), `evalChatJSONWithFallback` (ernie→glm, fallback с ретраями), `force`/`pipelineRunId`, trace 8 стадий, `proxy`. |
 | `System/Pipeline/featurePipeline.md` | Фича-описание | Оркестратор 5 шагов: pick→retrieve→eval→generate→save. `src/features/pipeline/`, `pickAnchorByPillar`, EvalRun всегда (force). |
 | `System/Pipeline/PipelineRun.md` | Служебное | Запуск pipeline: `npm run pipeline -- PROOF [topic] [format]`; DI, поток 5 шагов, `pipelineRunId`. |
 
@@ -151,7 +151,7 @@ docs/
 | Файл | Тип | Назначение и ключевые пункты |
 |---|---|---|
 | `System/frontend/frontendPipeline/frontenPipeline_Plan.md` | План/TЗ | Полный план фичи: контракт SSE-событий, поля, UI-структура, FSD-раскладка. |
-| `System/frontend/frontendPipeline/feature.md` | Фича-описание | Реализация: SSE-контракт, `emit`+`totalCost`, cost/usage, cleaner v2, angleId/pillars, judge cost/version, роуты `/api/anchors` + `/api/pipeline/run` (POST SSE + DELETE), стор (localStorage), UI, дедлайны без зависаний (gen/eval 5 мин, route 7 мин), карта файлов/env. |
+| `System/frontend/frontendPipeline/feature.md` | Фича-описание | Реализация: SSE-контракт, `emit`+`totalCost`, cost/usage, cleaner v2, angleId/pillars, judge cost/version, роуты `/api/anchors` + `/api/pipeline/run` (POST SSE + DELETE) + `/api/summarize` (stateless микро-summary, хардкод GLM), стор (localStorage), UI, дедлайны без зависаний (gen/eval 5 мин, route 7 мин), карта файлов/env. |
 
 ---
 

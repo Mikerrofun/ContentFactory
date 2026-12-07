@@ -13,6 +13,8 @@
 
   
 
+> **Актуализация:** этот документ описывает первый (одношаговый) вариант генерации — `generatePost`. Текущий конвейер — G1..G7 (`runGeneration`), см. `GenerationImprove/featureGenerationImprove.md` и `GenerationImprove/GenerationJudge_Cleaner_ImproveFeature.md`. `generatePost` заменён на `runGeneration`; `runPipeline` переехал в `src/features/pipeline/`.
+
 ## 1. Зачем
 
   

@@ -12,8 +12,8 @@
 1. **Якорь по пиллару** — `pickAnchorByPillar(pillar)`: из ядра (`case`/`knowledge`), у которых `pillar` (jsonb-массив) содержит заданный пиллар, взвешенно-случайно по `(1−depletion)^α`.
 2. **Бандл** — `retrieveBundle({anchorId, trace:true})` → `BundleResult`. Ошибка retrieval → падаем (retrieval — основа).
 3. **EvalRun** — `evalRetrieve(bundle, trace, {}, {force:true})` → пишет `EvalRun` **всегда** (снимок + judge).
-4. **Генерация** — `generatePost({type, pillar, format, description, bundle, trace})` → `GenerationResult` (title + body).
-5. **Запись поста** — `saveGeneratedPost(...)` → `GeneratedPost`.
+4. **Генерация** — `runGeneration({pipelineRunId, pillar, anchorId, topic, format, description, bundle, trace})` → G1..G7 (assemble→cleaner→multi ×3→judge→title→persist) → `{ generatedPostId, title, body, model, fallback }`.
+5. **Запись поста** — внутри `runGeneration` (G7): `GeneratedPost` + `DraftJudge`/`DraftJudgeStep` + `PromptFileUsage`.
 
 Печать: `id`, `pillar`, `anchorId`, `topic`, `format`, заголовок, тело, meta.
 
@@ -58,8 +58,8 @@ runPipeline("PROOF")
 ↓ pickAnchorByPillar("PROOF") → anchorId
 ↓ retrieveBundle({anchorId, trace:true}) → BundleResult
 ↓ evalRetrieve(bundle, trace, {}, {force:true}) → INSERT "EvalRun"
-↓ generatePost({type:"proof", pillar, format, description:topic, bundle}) → {title, body}
-↓ saveGeneratedPost({pillar:"proof", anchorId, topic, format}, result) → INSERT "GeneratedPost" → id
+↓ runGeneration({pipelineRunId:runId, pillar, anchorId, topic, format, description:topic, bundle}) → G1..G7
+↓   [GeneratedPost + DraftJudge/DraftJudgeStep + PromptFileUsage]
 ↓ print
 ```
 
@@ -67,4 +67,4 @@ runPipeline("PROOF")
 
 ## 4. DI и тесты
 
-`PipelineDeps`: `pickAnchor` / `retrieve` / `eval` / `generate` / `save` — подменяемы. Тесты (`pipeline.test.ts`) проверяют порядок вызовов и запись без реальной БД/LLM.
+`PipelineDeps`: `mode` / `onEvent` / `pickAnchor` / `retrieve` / `eval` / `createRun` / `updateRun` / `saveBundle` / `chat` / `runGeneration` / `save` — подменяемы. Тесты (`pipeline.test.ts`) проверяют порядок вызовов и запись без реальной БД/LLM.

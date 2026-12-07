@@ -24,7 +24,7 @@
 ```ts
 // src/features/generation/BodyGeneration/lib/llm.ts
 export async function chatWithFallback(messages: ChatMessage[], deps?: ChatDeps): Promise<ChatResult>
-// primary через withRetry(3, backoff 1500) → fallback без ретраев → throw наверх
+// primary через withRetry(3, backoff 1500) → fallback с контекстом ошибки + withRetry(3) → throw наверх
 ```
 
 ## 3. Реализация
@@ -46,13 +46,19 @@ title/              — генерация заголовка: config, lib, prom
 export interface TitleInput {
   topic: string | null;
   pillar: Pillar;
-  type: PostType;
   format: string | null;
   body: string;                 // тело поста — заголовок только по нему
   files: Map<string, string>;   // 6 статики + title-examples + title-skill
+  fileRefs?: PromptFileRef[];   // ссылки (имя+версия) для вывода
 }
 
-export interface TitleOutput { title: string; }
+export interface TitleOutput {
+  title: string;
+  model: string;                // реально ответившая модель (primary/fallback)
+  fallback: boolean;
+  files: PromptFileRef[];       // использованные промпт-файлы
+  cost: number;                 // USD (free → 0)
+}
 
 export type GenerateTitleFn = (input: TitleInput, chat: ChatFn) => Promise<TitleOutput>;
 ```
@@ -93,8 +99,8 @@ export function validateTitle(raw: string): string | null
 // пусто → "Заголовок пустой…"; длина > 60 → "Заголовок длиннее 60…"; иначе null
 
 export const generateTitle: GenerateTitleFn
-// 3 попытки: chat(промпт + текст ошибки) → validateTitle → успех: { title }
-// все попытки невалидны → fallback: первая непустая строка тела
+// 3 попытки: chat(промпт + текст ошибки) → validateTitle → успех: { title, model, fallback, files, cost }
+// все попытки невалидны → throw (аварийного фоллбэка на тело нет)
 ```
 
 Обрезки нет: ответ возвращается как есть, длина > 60 отправляет агента на перегенерацию.
@@ -149,7 +155,7 @@ runPipeline("PROOF")
 ↓ evalRetrieve(bundle, trace, {}, {force:true}) → INSERT EvalRun
 ↓ generateBody({type,pillar,format,description,bundle}, {chat}) → BodyResult { text, model, fallback, prompt }
 ↓ loadTitleFiles() → Map<name,text> (8 файлов из PromptGenerationsFiles)
-↓ generateTitle({topic,pillar,type,format,body:body.text,files}, chat) → { title }
+↓ generateTitle({topic,pillar,format,body:body.text,files,fileRefs}, chat) → { title, model, fallback, files, cost }
 ↓ saveGeneratedPost(meta, {title, body, ...}) → INSERT GeneratedPost → id
 ↓ print: id / pillar / anchorId / topic / format / ЗАГОЛОВОК / тело / meta
 ```
@@ -158,7 +164,7 @@ runPipeline("PROOF")
 
 - `runPipeline(pillar, deps)` — принимает пиллар, отдаёт `PipelineOutput`; связывает шаги и DI.
 - `generateBody(input, deps)` — принимает `GenerationInput` (с `BundleResult`), отдаёт `BodyResult` (тело без заголовка).
-- `generateTitle(input, chat)` — принимает `{topic,pillar,type,format,body,files}`, отдаёт `{title}`; 3 попытки, fallback на первую строку тела.
+- `generateTitle(input, chat)` — принимает `{topic,pillar,format,body,files,fileRefs}`, отдаёт `{title,model,fallback,files,cost}`; 3 попытки, при неудаче — throw.
 - `buildTitleSections(input)` / `assembleTitlePrompt(sections)` — собирают 6 XML-секций промпта.
 - `loadTitleFiles()` — читает 8 промпт-файлов из БД.
 - `validateTitle(raw)` — непустой + длина ≤ 60, иначе текст ошибки агенту.

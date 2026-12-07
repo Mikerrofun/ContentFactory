@@ -294,26 +294,26 @@ export const buildCleanerMessages: BuildCleanerMessages = ({ assembled, cleanerP
 
 ```ts
 // src/features/generation/Generation/steps/multi/index.ts
-export async function generateDrafts(cleanPrompt: string, chatTemp: ChatTempFn): Promise<Draft[]> {
-  const drafts: Draft[] = [];
-  for (const slot of DRAFT_SLOTS) {
-    const llm = await withRetry(
-      () => chatTemp([{ role: "system", content: cleanPrompt }, { role: "user", content: slot.instruction }], slot.temperature),
-      { attempts: 3, backoffMs: 1500 },
-    );
-    drafts.push({ label: slot.label, text: llm.text.trim(), temperature: slot.temperature, instruction: slot.instruction });
-  }
-  return drafts;
+export async function generateDrafts(cleanPrompt, chatTemp, pillar, seed = "default"): Promise<Draft[]> {
+  const angles = pickAngles(pillar, seed, DRAFT_SLOTS.length); // 3 угла по пиллару + seed
+  return Promise.all(DRAFT_SLOTS.map(async (slot, i) => {
+    const angle = angles[i];
+    const llm = await withRetry(() => chatTemp(messages(cleanPrompt, angle.instruction), slot.temperature), { attempts: 3, backoffMs: 1500 });
+    return { label: slot.label, text: llm.text.trim(), temperature: slot.temperature, instruction: angle.instruction,
+             angleId: angle.id, pillars: [...angle.pillars], model: llm.model, fallback: llm.fallback };
+  }));
 }
 ```
 
 ```ts
 // src/features/generation/Generation/config/generation.config.ts (слоты)
 export const DRAFT_SLOTS = [
-  { label: "1", temperature: 0.7, instruction: "Строго следуй формату и структуре, без самодеятельности." },
-  { label: "2", temperature: 0.9, instruction: "Живой разговорный тон, короткие фразы, воздух между абзацами." },
-  { label: "3", temperature: 1.1, instruction: "Нестандартный заход: начни с живого эпизода из реального опыта — конкретная ситуация, момент или диалог, — без шаблонных вступлений." },
+  { label: "1", temperature: 0.8 },
+  { label: "2", temperature: 0.95 },
+  { label: "3", temperature: 1.1 },
 ] as const;
+// Инструкция (угол) — из пула DRAFT_ANGLES (6 углов с пилларами), выбор по пиллару + seed.
+// Подробности ротации — в GenerationJudge_Cleaner_ImproveFeature.md.
 ```
 
 ### 4.6 G4/G5 — judge

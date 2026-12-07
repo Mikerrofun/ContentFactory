@@ -126,6 +126,11 @@ export async function DELETE(req: Request) {
 // src/app/api/anchors/route.ts  (GET) — case/knowledge, группы по pillar, без text
 ```
 
+```ts
+// src/app/api/summarize/route.ts  (POST) — микро-summary для блока Judge (stateless)
+// Модель/провайдер прибиты хардкодом (GLM-5.3-flash на wafer/us → relace/fp4), в БД не пишет.
+```
+
 ### 3.5 Дедлайны и устойчивость (без зависаний) — в корне
 
 Бесконечного цикла в коде нет, но у LLM-вызовов не было общего дедлайна — только `AbortSignal.timeout(120000)` на каждый fetch × ретраи (до ~18 мин на шаг). Итог — «зависание». Сделал три вещи:
@@ -258,7 +263,7 @@ const handleRemove = (runId: string) => {
 
 - `api/summarize.ts` — `summarize(text)` → `POST /api/summarize`, кэш по тексту (без повторных вызовов).
 - `JudgeBlock` при монтировании карточки сравнения дёргает summary, показывает 1–2 предложения; полный justification — в `details` (очищенный, скролл).
-- Бэкенд `/api/summarize` — `chatWithFallback` (дешёвый primary, `maxTokens 200`), ключ только на сервере.
+- Бэкенд `/api/summarize` — **самодостаточный** (не входит в реестр моделей/генерацию): модель и провайдер прибиты хардкодом — `z-ai/glm-5.3-flash` на `wafer/us` → `relace/fp4`, `temperature 0`, `max_tokens 200`, вход обрезается до 6000 символов, `AbortSignal.timeout(30s)`. В БД ничего не пишет (stateless), ключ `OPENROUTER_API_KEY` только на сервере.
 
 ## 5. Поток данных
 
