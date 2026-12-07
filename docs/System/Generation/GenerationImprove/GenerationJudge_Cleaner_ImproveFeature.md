@@ -169,3 +169,19 @@ _Статус: **реализовано** (6 углов, выбор по пил�
 - **Выбор по пиллару** — `problem-solution` (METHOD/TRUST) больше не выпадает на PROOF-поток, где проигрывал.
 
 _Оговорка: 3 якоря — малая выборка; правки сделаны мягко, без перегиба. Дальше — по win-rate «пиллар × угол» из БД (`DraftJudge.drafts` + `winnerLabel`) после 2–3 прогонов._
+
+---
+
+## 9. Надёжный парсинг вердикта судьи (JSON-режим)
+
+Судья (G5) иногда падал с «не удалось получить валидный вердикт»: модель добавляла markdown-фенсы, прозу со скобками или пример формата, а жадная регулярка `/{[\s\S]*}/` захватывала лишнее → `JSON.parse` падал. Плюс вывод мог обрезаться по `max_tokens`.
+
+Что сделано (`steps/judge/step.ts`, `Generation/index.ts`, `BodyGeneration/lib/*`):
+
+- **JSON-режим OpenRouter**: `response_format: { type: "json_object" }` для судьи, проброшен через `chatText`/`chatWithFallback` (`ChatTextOptions.responseFormat` / `ChatDeps.responseFormat`).
+- **Сбалансированный парсер** `extractJsonObject(raw)` вместо жадной регулярки: снимает фенсы, ищет первый `{` и считает скобки с учётом строк/экранирования — берёт ровно один объект (не «съедает» второй объект или прозу).
+- **Нормализация winner** `resolveWinner(value, left, right)`: точная метка, `left`/`right`, либо цифра внутри строки («Драфт 1», «draft 2», «вариант 3»).
+- **`JUDGE_MAX_TOKENS = 12000`** (`config/generation.config.ts`) — с запасом, чтобы JSON не обрезался на середине строки.
+- **Лог сырого ответа** при невалидном вердикте (`console.warn` с `llm.text.slice(0, 500)`) — для диагностики.
+
+Файлы: `BodyGeneration/lib/{chat-types,llm,openrouter}.ts`, `Generation/config/generation.config.ts`, `Generation/index.ts`, `Generation/steps/judge/step.ts`.

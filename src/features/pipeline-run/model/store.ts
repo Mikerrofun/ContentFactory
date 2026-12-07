@@ -194,6 +194,16 @@ export function setExpanded(expanded: ExpandedState): void {
   commit({ ...state, expanded });
 }
 
+// Раскрывает все шаги одного прогона (для копирования всей карточки) и возвращает
+// функцию восстановления прежнего состояния раскрытия.
+export function expandRun(runId: string): () => void {
+  const previous = state.expanded;
+  const perStep: Record<string, boolean> = {};
+  for (const step of STEP_ORDER) perStep[step] = true;
+  commit({ ...state, expanded: { ...state.expanded, [runId]: perStep } });
+  return () => setExpanded(previous);
+}
+
 export function removeRun(runId: string): void {
   const runs = { ...state.runs };
   delete runs[runId];

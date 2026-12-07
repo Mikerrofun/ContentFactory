@@ -189,14 +189,14 @@ if (!content) throw new RetryableError("OpenRouter: пустой ответ мо
 
 ```
 page.tsx (app)
-└─ Dashboard (ui/Dashboard.tsx)            ← useSyncExternalStore + hydrate + delete
-   ├─ header: totalCost + «N прогонов» + «Очистить всё»
+└─ Dashboard (ui/Dashboard.tsx)            ← useSyncExternalStore + hydrate + delete + снапшот
+   ├─ header: totalCost + «N прогонов» + «Скачать снапшот» + «Очистить всё»
    ├─ RunLauncher (ui/RunLauncher.tsx)      ← режимы/пиллар/якоря/запуск
    └─ RunGrid (ui/RunGrid.tsx)              ← до 3 карточек
-      └─ RunCard (ui/RunCard.tsx)           ← шапка (runId/режим/пиллар/якорь/totalCost/✕) + лента
-         └─ StepBlock ×8 (ui/StepBlock.tsx) ← статус + пошаговый collapse + стоимость
+      └─ RunCard (ui/RunCard.tsx)           ← шапка (runId/режим/пиллар/якорь/totalCost/«копировать карточку»/✕) + лента
+         └─ StepBlock ×8 (ui/StepBlock.tsx) ← статус + пошаговый collapse + стоимость + «копировать данные»
             └─ blocks/*                     ← Bundle/Eval/Assembled/Cleaned/Drafts/Judge/Title/Final
-               └─ common/*                  ← Badge/Card/DiffView/KVTable/Legend
+               └─ common/*                  ← Badge/Card/DiffView/KVTable/Legend/CopyButton
 ```
 
 ### 4.2 Стор (`model/store.ts`) — что умеет
@@ -270,6 +270,32 @@ const handleRemove = (runId: string) => {
 - `JudgeBlock` при монтировании карточки сравнения дёргает summary, показывает 1–2 предложения; полный justification — в `details` (очищенный, скролл).
 - Бэкенд `/api/summarize` — **самодостаточный** (не входит в реестр моделей/генерацию): модель и провайдер прибиты хардкодом — `z-ai/glm-5.3-flash` на `wafer/us` → `relace/fp4`, `temperature 0`, `max_tokens 200`, вход обрезается до 6000 символов, `AbortSignal.timeout(30s)`. В БД ничего не пишет (stateless), ключ `OPENROUTER_API_KEY` только на сервере.
 
+### 4.8 Копирование данных (блок и карточка)
+
+`ui/common/CopyButton.tsx` — одна кнопка на два уровня, область задаётся селектором `target` (атрибут `data-copy-target`):
+
+- **Блок** (`target="[data-step]"`, по умолчанию) — в раскрытом шаге, справа над содержимым; копирует текст шага.
+- **Карточка** (`target="[data-run]"`) — в шапке карточки, рядом с ✕; копирует **весь текст карточки** (шапка + все шаги).
+
+Текст берётся из DOM (`lib/copy.ts` → `blockText`), а не из стора, поэтому одинаково работает в живом дашборде и в статичном снапшоте. `blockText` раскрывает вложенные `<details>`, прячет служебные элементы (`[data-copy-skip]`: кнопки копирования, шевроны), читает `innerText` и возвращает всё как было.
+
+В живом дашборде свёрнутые шаги не отрисованы, поэтому кнопка карточки перед чтением раскрывает все шаги (`store.expandRun`), ждёт перерисовку (`nextPaint`) и возвращает прежнее состояние раскрытия. Копирование в буфер — `navigator.clipboard.writeText` со страховкой по времени (1 с) и запасным путём через `execCommand` (кросс-доменный iframe предпросмотра, `file://`).
+
+В статичном снапшоте React не работает — ту же кнопку обслуживает inline-скрипт `lib/copy-script.ts` (по атрибуту `data-copy-btn`, область — `data-copy-target`). Логику `blockText`/копирования держать синхронной между `copy.ts` и `copy-script.ts`.
+
+### 4.9 Статичный HTML-снапшот
+
+`lib/snapshot.ts` — «Скачать снапшот» в шапке дашборда собирает **один самодостаточный HTML-файл** со всеми прогонами:
+
+- клонирует `<main>`, инлайнит CSS (`collectCss`) и шрифты next/font как `data:`URL (`inlineFonts`);
+- перед клонированием раскрывает все шаги (`expandAll`), после — возвращает прежнее состояние;
+- шаги-кнопки переводит в нативные `<details>/<summary>` (`stepsToDetails`) — сворачивание без JS; по умолчанию открыт только `final`;
+- удаляет элементы с `data-snapshot-hide` (кнопки удаления/запуска/снапшота, крестик ошибки);
+- подменяет подзаголовок на «статичный снапшот прогонов · только просмотр»;
+- в конец вставляет `COPY_SCRIPT` — из интерактива в файле остаётся только копирование данных блока/карточки.
+
+Файл открывается локально (`file://`) и хостится как есть; запуск/удаление в нём не работают.
+
 ## 5. Поток данных
 
 ```
@@ -319,7 +345,8 @@ reader done / onError↓onStreamClosed → markRunningAsError("поток зак
 
 Фронт (new) `src/features/pipeline-run/`:
 - `model/{types,store}.ts`, `config/index.ts`, `api/{sse,anchors,delete,summarize}.ts`.
-- `ui/{Dashboard,RunLauncher,RunGrid,RunCard,StepBlock}.tsx`, `ui/blocks/*`, `ui/common/*`.
+- `lib/{copy,copy-script,snapshot}.ts` — копирование данных (блок/карточка) и статичный HTML-снапшот.
+- `ui/{Dashboard,RunLauncher,RunGrid,RunCard,StepBlock}.tsx`, `ui/blocks/*`, `ui/common/*` (в т.ч. `CopyButton`).
 - `src/app/page.tsx` — дашборд.
 
 Env (все опциональны, есть дефолты):
@@ -334,6 +361,7 @@ Env (все опциональны, есть дефолты):
 - ✅ Стоимость шага + нарастающий итог (usage.cost, free → $0).
 - ✅ Cleaner v2 (diff + % + версия + maxTokens, без дампа промпта); Drafts (угол/пиллары/легенда); Judge (**2 раздельных сравнения**, метки `draft N`, winner/justification + версия, краткий summary микро-моделью + чистимый полный текст).
 - ✅ Delete: карточка + БД (каскад), прерывание зависшего прогона.
+- ✅ Копирование данных блока и всей карточки (в т.ч. в статичном снапшоте) + скачивание HTML-снапшота.
 - ✅ Нет hydration mismatch и «вечного спиннера» (внутренние дедлайны: gen 15 мин + по шагам, eval 5 мин; внешний cap 25 мин + finalize).
 - ✅ Бэкенд-изменения минимальны/аддитивны; схема БД и модели не тронуты.
 

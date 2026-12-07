@@ -4,6 +4,7 @@
 // только копирование данных блока (inline-скрипт COPY_SCRIPT).
 import { expandAll, getSnapshot, setExpanded } from "../model/store";
 import { COPY_SCRIPT } from "./copy-script";
+import { nextPaint } from "./copy";
 
 const HIDE_ATTR = "data-snapshot-hide";
 const STEP_ATTR = "data-step";
@@ -23,12 +24,6 @@ const FONT_MIME: Record<string, string> = {
 // <details>/<summary> вместо кнопки: сворачивание без JS.
 const EXTRA_CSS = `summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }`;
-
-function nextPaint(): Promise<void> {
-  return new Promise((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-  });
-}
 
 function toBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);

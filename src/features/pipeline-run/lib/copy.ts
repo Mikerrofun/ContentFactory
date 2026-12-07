@@ -6,8 +6,17 @@
 
 const SKIP_SELECTOR = "[data-copy-skip]";
 
-// Полный текст блока: раскрываем вложенные <details>, прячем служебные элементы
-// (кнопка копирования, шеврон), читаем innerText и возвращаем всё как было.
+// Ждём два кадра отрисовки: после раскрытия шагов React должен успеть
+// перерисовать DOM, прежде чем мы прочитаем его текст.
+export function nextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
+// Полный текст области (шага или карточки): раскрываем вложенные <details>,
+// прячем служебные элементы (кнопки копирования, шевроны), читаем innerText
+// и возвращаем всё как было.
 export function blockText(step: HTMLElement): string {
   const closed: HTMLDetailsElement[] = [];
   step.querySelectorAll<HTMLDetailsElement>("details").forEach((d) => {
@@ -36,32 +45,44 @@ export function blockText(step: HTMLElement): string {
 }
 
 // navigator.clipboard недоступен в кросс-доменном iframe предпросмотра и на
-// file://, поэтому есть запасной путь через execCommand.
-export async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Падаем на execCommand ниже.
-  }
+// file://, поэтому есть запасной путь через execCommand. Плюс страховка по
+// времени: если writeText не отвечает (нет разрешения/фокуса), не ждём вечно.
+const CLIPBOARD_TIMEOUT_MS = 1000;
 
+function execCommandCopy(text: string): boolean {
   try {
     const area = document.createElement("textarea");
     area.value = text;
     area.setAttribute("readonly", "");
     area.style.position = "fixed";
-    area.style.top = "-1000px";
+    area.style.top = "0";
+    area.style.left = "0";
     area.style.opacity = "0";
     document.body.appendChild(area);
+    area.focus();
     area.select();
+    area.setSelectionRange(0, text.length);
     const ok = document.execCommand("copy");
     area.remove();
     return ok;
   } catch {
     return false;
   }
+}
+
+export async function copyToClipboard(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      const ok = await Promise.race([
+        navigator.clipboard.writeText(text).then(() => true),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), CLIPBOARD_TIMEOUT_MS)),
+      ]);
+      if (ok) return true;
+    } catch {
+      // Падаем на execCommand ниже.
+    }
+  }
+  return execCommandCopy(text);
 }
 
 export async function copyBlockText(step: HTMLElement): Promise<boolean> {

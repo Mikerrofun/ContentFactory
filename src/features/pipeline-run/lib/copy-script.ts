@@ -31,21 +31,35 @@ export const COPY_SCRIPT = `(function () {
     area.value = text;
     area.setAttribute("readonly", "");
     area.style.position = "fixed";
-    area.style.top = "-1000px";
+    area.style.top = "0";
+    area.style.left = "0";
     area.style.opacity = "0";
     document.body.appendChild(area);
+    area.focus();
     area.select();
+    area.setSelectionRange(0, text.length);
     var ok = false;
     try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
     area.remove();
     return ok;
   }
 
+  // Страховка по времени: если writeText не отвечает (file://, нет разрешения),
+  // не ждём вечно — уходим на execCommand, чтобы кнопка всегда дала ответ.
   function copy(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return fallbackCopy(text); });
-    }
-    return Promise.resolve(fallbackCopy(text));
+    return new Promise(function (resolve) {
+      var settled = false;
+      function finish(ok) { if (!settled) { settled = true; resolve(ok); } }
+      setTimeout(function () { finish(fallbackCopy(text)); }, 1000);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(
+          function () { finish(true); },
+          function () { finish(fallbackCopy(text)); },
+        );
+      } else {
+        finish(fallbackCopy(text));
+      }
+    });
   }
 
   function flash(button, label) {
@@ -60,7 +74,8 @@ export const COPY_SCRIPT = `(function () {
     if (!button) return;
     event.preventDefault();
 
-    var step = button.closest("[data-step]");
+    var target = button.getAttribute("data-copy-target") || "[data-step]";
+    var step = button.closest(target);
     if (!step) return;
 
     copy(blockText(step)).then(function (ok) {
