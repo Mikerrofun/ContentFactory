@@ -11,7 +11,12 @@ import { assembleStep } from "./steps/assemble";
 import { cleanPrompt } from "./steps/cleaner";
 import { buildDraftLegend, generateDrafts } from "./steps/multi";
 import { judgeDrafts } from "./steps/judge";
-import { CLEANER_MAX_TOKENS, GEN_RUN_TIMEOUT_MS, STEP_TIMEOUTS } from "./config/generation.config";
+import {
+  CLEANER_MAX_TOKENS,
+  GEN_RUN_TIMEOUT_MS,
+  JUDGE_RETRY_ATTEMPTS,
+  STEP_TIMEOUTS,
+} from "./config/generation.config";
 import type { ChatFn } from "../BodyGeneration/lib/chat-types";
 import type { GenerationInput, PromptFileRef } from "../BodyGeneration/types/generation.types";
 import type { ChatTempFn } from "./steps/multi/types";
@@ -62,6 +67,10 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
   // Cleaner — свой кейс (Qwen4 Flex, кэш статик. промпта), увеличенный вывод под большие диффы.
   const makeChatCleaner = (sig: AbortSignal): ChatFn =>
     deps.chatCleaner ?? ((m) => chatWithFallback(m, { case: "cleaner", maxTokens: CLEANER_MAX_TOKENS, signal: sig }));
+  // Судья — свой лимит ретраев: шаг тяжёлый (2 сравнения × 3 JSON-попытки), лишние
+  // повторы не спасают от лимита провайдера, а дедлайн шага выедают.
+  const makeChatJudge = (sig: AbortSignal): ChatFn =>
+    deps.chat ?? ((m) => chatWithFallback(m, { signal: sig, retryAttempts: JUDGE_RETRY_ATTEMPTS }));
 
   const genInput: GenerationInput = {
     pillar: input.pillar,
@@ -167,7 +176,7 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
 
     // G4/G5. judge (свои колонки) → status=judged.
     const judged = await withStepDeadline("judge", STEP_TIMEOUTS.judge, signal, (sig) =>
-      doJudge(flow.drafts!, makeChat(sig)),
+      doJudge(flow.drafts!, makeChatJudge(sig)),
     );
     flow.winner = judged.winner;
     await writePrompts(flow.generatedPostId!, { status: "judged" });

@@ -177,6 +177,23 @@ export function toggleExpanded(runId: string, stepId: StepId): void {
   commit({ ...state, expanded });
 }
 
+// Раскрывает все шаги всех прогонов — для статичного снапшота: в статике нет
+// React-состояния, поэтому контент должен попасть в DOM до клонирования.
+export function expandAll(): void {
+  const expanded: ExpandedState = {};
+  for (const runId of Object.keys(state.runs)) {
+    const perStep: Record<string, boolean> = {};
+    for (const step of STEP_ORDER) perStep[step] = true;
+    expanded[runId] = perStep;
+  }
+  commit({ ...state, expanded });
+}
+
+// Полностью заменяет состояние раскрытия (снапшот возвращает прежнее после клона).
+export function setExpanded(expanded: ExpandedState): void {
+  commit({ ...state, expanded });
+}
+
 export function removeRun(runId: string): void {
   const runs = { ...state.runs };
   delete runs[runId];

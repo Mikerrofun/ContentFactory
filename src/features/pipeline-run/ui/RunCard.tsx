@@ -1,4 +1,6 @@
+"use client";
 // Карточка одного прогона: шапка (runId/режим/пиллар/якорь/totalCost/статус) + лента шагов.
+import { useState } from "react";
 import type { ExpandedState, RunState, StepId } from "../model/types";
 import { formatCost, MODE_LABELS, STEP_ORDER } from "../config";
 import { Badge } from "./common/Badge";
@@ -43,8 +45,30 @@ function stepCost(run: RunState, stepId: StepId): number {
 const RUN_STATUS: Record<RunState["status"], { tone: "blue" | "green" | "red"; label: string }> = {
   running: { tone: "blue", label: "выполняется" },
   done: { tone: "green", label: "готово" },
-  error: { tone: "red", label: "ошибка" },
+  error: { tone: "green", label: "ошибка" },
 };
+
+// Ошибка прогона: сворачивается крестиком, чтобы не занимать карточку.
+// В статичном снапшоте крестик убирается (data-snapshot-hide), текст остаётся виден.
+function ErrorBanner({ message }: { message: string }) {
+  const [open, setOpen] = useState(true);
+  if (!open) return null;
+  return (
+    <div className="flex items-start justify-between gap-2 border-b border-slate-800 bg-emerald-950/30 px-4 py-2 text-xs text-emerald-300">
+      <span className="min-w-0 break-words">{message}</span>
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        className="shrink-0 text-emerald-500/70 transition-colors hover:text-emerald-300"
+        title="Свернуть ошибку"
+        aria-label="Свернуть ошибку"
+        data-snapshot-hide
+      >
+        ✕
+      </button>
+    </div>
+  );
+}
 
 export function RunCard({
   run,
@@ -86,9 +110,7 @@ export function RunCard({
         </div>
       </div>
 
-      {run.error ? (
-        <div className="border-b border-slate-800 bg-red-950/30 px-4 py-2 text-xs text-red-300">{run.error}</div>
-      ) : null}
+      {run.error ? <ErrorBanner message={run.error} /> : null}
 
       <div className="space-y-2 p-3">
         {STEP_ORDER.map((stepId) => (

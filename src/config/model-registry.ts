@@ -18,10 +18,14 @@ export interface ModelSpec {
   provider: ProviderRoute;
 }
 
-// Спека кейса: основная модель + запасная.
+// Спека кейса: основная модель + запасные (в порядке попытки).
 export interface CaseSpec {
   primary: ModelSpec;
   fallback: ModelSpec;
+  // Третий уровень: другая модель на ДРУГОМ провайдере. Нужен, когда primary и fallback
+  // сидят на одном провайдере и одновременно упёрлись в лимит — тогда спасает только
+  // отдельный провайдер с отдельной квотой.
+  fallback2?: ModelSpec;
 }
 
 // «Случаи» использования моделей в проекте.
@@ -48,11 +52,12 @@ export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   // Retrieval-eval judge (вход ~50k, выход крошечный) — дешёвый вход.
   retrieve: { primary: DEEPSEEK, fallback: GLM },
   // Генерация тела/заголовков (качество русского + скорость) — GLM на Wafer.
-  generation: { primary: GLM, fallback: DEEPSEEK },
+  // Третий уровень — Qwen4 на PrimeIntellect: отдельный провайдер, отдельная квота.
+  generation: { primary: GLM, fallback: DEEPSEEK, fallback2: QWEN },
   // Cleaner (diff-агент, статик. промпт → кэш) — GLM основной, Qwen4 Flex запасной.
   cleaner: { primary: GLM, fallback: QWEN },
   // Заголовки — тот же GLM/Wafer, что и генерация.
-  title: { primary: GLM, fallback: DEEPSEEK },
+  title: { primary: GLM, fallback: DEEPSEEK, fallback2: QWEN },
 };
 
 // Спека кейса (primary + fallback).

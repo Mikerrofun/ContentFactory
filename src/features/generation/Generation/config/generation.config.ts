@@ -58,6 +58,11 @@ export function cleanerLossRatio(original: string, cleaned: string): number {
 // Попытки судьи (G5) при невалидном JSON-вердикте.
 export const JUDGE_MAX_ATTEMPTS = 3;
 
+// Попытки withRetry на каждый LLM-вызов судьи. Судья — самый тяжёлый шаг (2 сравнения ×
+// 3 JSON-попытки × 2-3 модели), поэтому ретраев меньше: лишние повторы не спасают от
+// лимита провайдера, а дедлайн шага выедают.
+export const JUDGE_RETRY_ATTEMPTS = 2;
+
 // Попытки cleaner (G2) при невалидном diff/guard.
 export const CLEANER_MAX_ATTEMPTS = 3;
 

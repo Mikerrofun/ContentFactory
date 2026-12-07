@@ -1,8 +1,9 @@
 // Дашборд: шапка (итоговая стоимость + очистка) + лаунчер + сетка прогонов.
 "use client";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { StepId } from "../model/types";
 import { formatCost } from "../config";
+import { downloadSnapshot } from "../lib/snapshot";
 import {
   clearAll,
   getSnapshot,
@@ -29,6 +30,21 @@ export function Dashboard() {
     hydrateFromStorage();
   }, []);
 
+  const [snapshotBusy, setSnapshotBusy] = useState(false);
+
+  // Статичный HTML-снапшот: клон текущего DOM + инлайн CSS/шрифтов, без JS.
+  // Данные прогонов остаются как есть, интерактив (запуск/удаление) в файле не работает.
+  const handleSnapshot = async () => {
+    setSnapshotBusy(true);
+    try {
+      await downloadSnapshot();
+    } catch (e) {
+      console.error("[pipeline-run] снапшот не собрался:", e);
+    } finally {
+      setSnapshotBusy(false);
+    }
+  };
+
   const handleRemove = (runId: string) => {
     const run = snapshot.runs[runId];
     if (run?.status === "running") abortRun(runId);
@@ -41,7 +57,7 @@ export function Dashboard() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-slate-100">ContentFactory · Pipeline Run</h1>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500" data-snapshot-subtitle>
             Живой стрим шагов (SSE) · чёрно-синяя тема · снапшот в localStorage
           </p>
         </div>
@@ -49,6 +65,16 @@ export function Dashboard() {
           <span className="text-xs text-slate-500">итого стоимость</span>
           <span className="font-mono text-lg text-emerald-300">{formatCost(totalCost)}</span>
           <Badge tone="neutral">{runs.length} прогонов</Badge>
+          <button
+            type="button"
+            onClick={handleSnapshot}
+            disabled={snapshotBusy || runs.length === 0}
+            className="rounded-md border border-slate-800 px-2.5 py-1 text-xs text-slate-400 transition-colors hover:border-emerald-800 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-40"
+            title="Скачать один HTML-файл со всеми прогонами (без JS, только просмотр)"
+            data-snapshot-hide
+          >
+            {snapshotBusy ? "Собираю…" : "Скачать снапшот"}
+          </button>
           {runs.length > 0 ? (
             <button
               type="button"

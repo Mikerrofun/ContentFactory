@@ -1,5 +1,6 @@
-// Универсальный блок шага: статус (active — вращающийся border, done — зелёный, pending — серый,
-// error — красный) + пошаговое раскрытие + стоимость шага.
+// Универсальный блок шага: статус (active — вращающийся border, done/error — зелёный,
+// pending — серый) + пошаговое раскрытие + стоимость шага. Ошибка намеренно не красная:
+// прогон с ошибкой не должен выглядеть как авария, статус читается по подписи «ошибка».
 import type { ReactNode } from "react";
 import type { StepId, StepStatus } from "../model/types";
 import { formatCost, STEP_LABELS } from "../config";
@@ -8,14 +9,14 @@ import { cn } from "@/shared/lib/utils";
 const STATUS_RING: Record<StepStatus, string> = {
   active: "border-blue-600 shadow-[0_0_0_1px_rgba(37,99,235,0.7)] animate-pulse",
   done: "border-emerald-700",
-  error: "border-red-700",
+  error: "border-emerald-700",
   pending: "border-slate-800",
 };
 
 const STATUS_DOT: Record<StepStatus, string> = {
   active: "bg-blue-500",
   done: "bg-emerald-500",
-  error: "bg-red-500",
+  error: "bg-emerald-500",
   pending: "bg-slate-600",
 };
 
@@ -43,7 +44,10 @@ export function StepBlock({
 }) {
   const clickable = status === "done" || status === "error";
   return (
-    <div className={cn("rounded-xl border bg-slate-900/50 transition-colors", STATUS_RING[status])}>
+    <div
+      className={cn("rounded-xl border bg-slate-900/50 transition-colors", STATUS_RING[status])}
+      data-step={stepId}
+    >
       <button
         type="button"
         onClick={clickable ? onToggle : undefined}

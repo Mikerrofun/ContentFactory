@@ -40,4 +40,6 @@ export interface ChatDeps {
   signal?: AbortSignal;
   // Кейс из реестра (fallback-модель + провайдер). По умолчанию "generation".
   case?: ModelCase;
+  // Попытки withRetry на каждую модель (primary/fallback/fallback2). По умолчанию 3.
+  retryAttempts?: number;
 }

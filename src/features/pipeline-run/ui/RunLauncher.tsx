@@ -57,7 +57,10 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
   };
 
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 shadow-lg shadow-black/30">
+    <div
+      className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 shadow-lg shadow-black/30"
+      data-snapshot-hide
+    >
       <div className="flex flex-wrap items-center gap-2">
         {MODES.map((m) => (
           <button
