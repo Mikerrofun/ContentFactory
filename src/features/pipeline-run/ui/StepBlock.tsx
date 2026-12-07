@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import type { StepId, StepStatus } from "../model/types";
 import { formatCost, STEP_LABELS } from "../config";
+import { CopyButton } from "./common/CopyButton";
 import { cn } from "@/shared/lib/utils";
 
 const STATUS_RING: Record<StepStatus, string> = {
@@ -65,10 +66,21 @@ export function StepBlock({
         </span>
         <span className="flex shrink-0 items-center gap-3">
           <span className="font-mono text-[11px] text-slate-500">{formatCost(cost)}</span>
-          {clickable ? <span className="text-xs text-slate-500">{expanded ? "▾" : "▸"}</span> : null}
+          {clickable ? (
+            <span className="text-xs text-slate-500" data-copy-skip>
+              {expanded ? "▾" : "▸"}
+            </span>
+          ) : null}
         </span>
       </button>
-      {expanded && clickable ? <div className="border-t border-slate-800">{children}</div> : null}
+      {expanded && clickable ? (
+        <div className="border-t border-slate-800">
+          <div className="flex items-center justify-end px-4 pt-3" data-copy-skip>
+            <CopyButton />
+          </div>
+          {children}
+        </div>
+      ) : null}
     </div>
   );
 }

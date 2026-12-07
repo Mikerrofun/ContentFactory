@@ -1,7 +1,9 @@
 // Статичный HTML-снапшот дашборда: клонируем уже отрендеренный DOM, инлайним CSS
-// и шрифты → один самодостаточный файл. JS в снапшоте нет, поэтому удаление и
-// генерация физически отсутствуют, а шаги сворачиваются нативным <details>.
+// и шрифты → один самодостаточный файл. Удаление и генерация в снапшоте
+// отсутствуют, шаги сворачиваются нативным <details>, а из интерактива остаётся
+// только копирование данных блока (inline-скрипт COPY_SCRIPT).
 import { expandAll, getSnapshot, setExpanded } from "../model/store";
+import { COPY_SCRIPT } from "./copy-script";
 
 const HIDE_ATTR = "data-snapshot-hide";
 const STEP_ATTR = "data-step";
@@ -141,6 +143,9 @@ ${css}
 </head>
 <body class="${document.body.className}">
 ${clone.outerHTML}
+<script>
+${COPY_SCRIPT}
+</script>
 </body>
 </html>`;
 }
