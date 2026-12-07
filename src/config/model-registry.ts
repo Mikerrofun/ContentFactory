@@ -49,8 +49,8 @@ export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   retrieve: { primary: DEEPSEEK, fallback: GLM },
   // Генерация тела/заголовков (качество русского + скорость) — GLM на Wafer.
   generation: { primary: GLM, fallback: DEEPSEEK },
-  // Cleaner (diff-агент, статик. промпт → кэш) — Qwen4 Flex (cache read $0.0015).
-  cleaner: { primary: QWEN, fallback: GLM },
+  // Cleaner (diff-агент, статик. промпт → кэш) — GLM основной, Qwen4 Flex запасной.
+  cleaner: { primary: GLM, fallback: QWEN },
   // Заголовки — тот же GLM/Wafer, что и генерация.
   title: { primary: GLM, fallback: DEEPSEEK },
 };

@@ -8,7 +8,7 @@ import { applyDiffBlocks } from "./applicator";
 import { parseDiffBlocks } from "./diff";
 import { checkGuard } from "./guard";
 import { loadCleanerPrompt, loadPromptDraft } from "./input";
-import { buildCleanerMessages } from "./prompt";
+import { buildCleanerMessages, formatEvalContext } from "./prompt";
 import type { CleanerDeps, CleanerResult } from "./types";
 
 export async function cleanPrompt(
@@ -22,12 +22,13 @@ export async function cleanPrompt(
   const [assembled, micro] = await Promise.all([loadDraft(generatedPostId), loadMicro()]);
   const cleanerPrompt = micro.text;
   const version = micro.version;
+  const evalContext = formatEvalContext(deps.evalResult);
 
   let lastError: string | null = null;
   let lastDiff: string | null = null;
 
   for (let attempt = 1; attempt <= CLEANER_MAX_ATTEMPTS; attempt += 1) {
-    const messages = buildCleanerMessages({ assembled, cleanerPrompt, error: lastError, lastDiff });
+    const messages = buildCleanerMessages({ assembled, cleanerPrompt, error: lastError, lastDiff, evalContext });
     let raw: string;
     try {
       const llm = await chat(messages);

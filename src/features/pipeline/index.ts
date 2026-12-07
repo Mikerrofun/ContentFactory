@@ -100,6 +100,9 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
         description: topic ?? "",
         bundle,
         trace,
+        evalResult: evaluation
+          ? { metrics: evaluation.metrics ?? null, reasoning: evaluation.reasoning ?? null }
+          : null,
       },
       { chat: deps.chat, onEvent: emit },
     );

@@ -41,7 +41,15 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
       ...messages,
       { role: "user", content: `Основная модель ${model} не ответила после 3 попыток: ${reason}. Выполни задачу.` },
     ];
-    const r = await withRetry(() => f(fallbackMessages), { attempts: 3, backoffMs: 1500, signal });
-    return { text: r.text, model: fallbackModel, fallback: true, cost: r.cost };
+    console.warn(`[generation] пробуем fallback ${fallbackModel} (кейс ${deps.case ?? "generation"})`);
+    try {
+      const r = await withRetry(() => f(fallbackMessages), { attempts: 3, backoffMs: 1500, signal });
+      console.warn(`[generation] fallback ${fallbackModel} ответил (cost=${r.cost ?? 0})`);
+      return { text: r.text, model: fallbackModel, fallback: true, cost: r.cost };
+    } catch (fbErr) {
+      const fbReason = (fbErr as Error).message.slice(0, 300);
+      console.error(`[generation] fallback ${fallbackModel} тоже недоступен: ${fbReason}`);
+      throw fbErr;
+    }
   }
 }

@@ -30,10 +30,18 @@ export interface CleanerResult {
   maxTokens?: number; // лимит вывода cleaner
 }
 
+// Заключение eval (retrieval-judge): метрики + разбор. Прокидывается в промпт cleaner.
+export interface EvalContext {
+  metrics: { coherence: number; coverage: number; legibility: number; noise: number; composite: number } | null;
+  reasoning: Record<string, string> | null;
+}
+
 export interface CleanerDeps {
   // Читает уже записанный promptDraft из GeneratedPost (не собирает промпт заново).
   loadPromptDraft?: (generatedPostId: string) => Promise<string>;
   loadCleanerPrompt?: () => Promise<{ text: string; version: string }>;
+  // Заключение eval по бандлу (из pipeline, до генерации) — что можно чистить.
+  evalResult?: EvalContext | null;
   chat: ChatFn;
 }
 
@@ -44,6 +52,8 @@ export interface CleanerMessageInput {
   cleanerPrompt: string;
   error: string | null;
   lastDiff: string | null;
+  // Готовый текст заключения eval (или null, если eval не передан).
+  evalContext: string | null;
 }
 
 export type BuildCleanerMessages = (input: CleanerMessageInput) => ChatMessage[];

@@ -63,16 +63,16 @@ export const CLEANER_MAX_ATTEMPTS = 3;
 
 // Корневой дедлайн всего шага Generation (G1..G7) — страховка на весь прогон: если что-то
 // зависнет, прогон падает по AbortError за GEN_RUN_TIMEOUT_MS, а не висит. Переопределяется env.
-// Дефолт 15 мин; внешний кап стрима (PIPELINE_RUN_TIMEOUT_MS) должен быть больше.
-export const GEN_RUN_TIMEOUT_MS = Number(process.env.GEN_RUN_TIMEOUT_MS) || 15 * 60 * 1000;
+// Дефолт 20 мин; внешний кап стрима (PIPELINE_RUN_TIMEOUT_MS) должен быть больше.
+export const GEN_RUN_TIMEOUT_MS = Number(process.env.GEN_RUN_TIMEOUT_MS) || 20 * 60 * 1000;
 
 // Дедлайны по шагам (мс): каждый шаг падает сам, не дожидаясь корневого, и с понятной
-// ошибкой («cleaner: превышен дедлайн шага»). По 5 мин на шаг — с запасом на ретраи
-// (судья делает 2 вызова × до 3 попыток). Корневой кап (15 мин) — общий предохранитель.
+// ошибкой («judge: превышен дедлайн шага»). Долгие шаги (cleaner/drafts/judge) — 10 мин
+// с запасом на ретраи; title (один короткий вызов) — 5 мин. Корневой кап — общий предохранитель.
 export const STEP_TIMEOUTS = {
-  cleaner: Number(process.env.CLEANER_STEP_TIMEOUT_MS) || 5 * 60 * 1000,
-  drafts: Number(process.env.DRAFTS_STEP_TIMEOUT_MS) || 5 * 60 * 1000,
-  judge: Number(process.env.JUDGE_STEP_TIMEOUT_MS) || 5 * 60 * 1000,
+  cleaner: Number(process.env.CLEANER_STEP_TIMEOUT_MS) || 10 * 60 * 1000,
+  drafts: Number(process.env.DRAFTS_STEP_TIMEOUT_MS) || 10 * 60 * 1000,
+  judge: Number(process.env.JUDGE_STEP_TIMEOUT_MS) || 10 * 60 * 1000,
   title: Number(process.env.TITLE_STEP_TIMEOUT_MS) || 5 * 60 * 1000,
 } as const;
 

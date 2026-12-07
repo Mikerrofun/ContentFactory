@@ -5,7 +5,6 @@
 // Каждый вызов — cleanPrompt + инструкция угла; withRetry внутри chatTemp (chatWithFallback).
 // Три запроса идут ПАРАЛЛЕЛЬНО (Promise.all) — латентность шага падает примерно втрое.
 // Порядок результата сохраняется (label 1/2/3) — Promise.all не меняет порядок.
-import { withRetry } from "@/shared/lib/net/with-retry";
 import { DRAFT_ANGLES, DRAFT_SLOTS } from "../../config/generation.config";
 import type { Pillar } from "../../../BodyGeneration/types/generation.types";
 import type { ChatMessage } from "../../../BodyGeneration/lib/chat-types";
@@ -75,7 +74,7 @@ export async function generateDrafts(
   return Promise.all(
     DRAFT_SLOTS.map(async (slot, i) => {
       const angle = angles[i];
-      const llm = await withRetry(() => chatTemp(messages(cleanPrompt, angle.instruction), slot.temperature));
+      const llm = await chatTemp(messages(cleanPrompt, angle.instruction), slot.temperature);
       return {
         label: slot.label,
         text: llm.text.trim(),

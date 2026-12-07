@@ -123,7 +123,7 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
         cleanerCost += r.cost ?? 0;
         return r;
       };
-      return doClean(flow.generatedPostId!, tracked);
+      return doClean(flow.generatedPostId!, tracked, { evalResult: input.evalResult ?? null });
     });
     flow.cleanPrompt = cleaned.text;
     if (cleaned.ok) {

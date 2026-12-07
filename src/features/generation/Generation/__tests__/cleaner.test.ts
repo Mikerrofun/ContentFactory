@@ -47,12 +47,12 @@ test("applyDiffBlocks: ненайденный блок отклоняется", 
   assert.equal(rejected, 1);
 });
 
-test("applyDiffBlocks: защита секции 01 — блок в неё отклоняется", () => {
+test("applyDiffBlocks: блок в секцию 01 применяется (защита снята)", () => {
   const { rejected, text } = applyDiffBlocks(assembled, [
-    { search: "Факт: 42 клиента, 7 страхов.", replace: "Факт: 99 клиентов." },
+    { search: "Факт: 42 клиента, 7 страхов.", replace: "Факт: 42 клиента, 7 страхов, 3 отзыва." },
   ]);
-  assert.equal(rejected, 1);
-  assert.ok(text.includes("42 клиента"));
+  assert.equal(rejected, 0);
+  assert.ok(text.includes("3 отзыва"));
 });
 
 test("checkGuard: сильная обрезка длины → fail", () => {
@@ -61,20 +61,19 @@ test("checkGuard: сильная обрезка длины → fail", () => {
   assert.equal(g.ok, false);
 });
 
-test("checkGuard: неизменная секция 01 + малые правки → ok", () => {
+test("checkGuard: малые правки → ok", () => {
   const cleaned = assembled.replace("Вода-вода-вода.", "Кратко.");
   const g = checkGuard(assembled, cleaned, 0, 1);
   assert.equal(g.ok, true);
 });
 
-test("checkGuard: изменение секции 01 → fail", () => {
+test("checkGuard: правка секции 01 без потери цифр → ok (защита снята)", () => {
   const cleaned = assembled.replace("42 клиента", "99 клиентов");
   const g = checkGuard(assembled, cleaned, 0, 1);
-  assert.equal(g.ok, false);
-  assert.match(g.reason ?? "", /секция 01/);
+  assert.equal(g.ok, true);
 });
 
-test("checkGuard: потеря цифр вне секции 01 > 12% → fail", () => {
+test("checkGuard: потеря цифр > 12% → fail", () => {
   const orig =
     '<section id="00" source="role">\nЦена 100, 200, 300, 400, 500.\n</section>\n\n' +
     '<section id="01" source="bundle">\nФакт 42.\n</section>';
