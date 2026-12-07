@@ -11,16 +11,59 @@ interface RawVerdict {
   justification?: string;
 }
 
+// Достаёт первый СБАЛАНСИРОВАННЫЙ JSON-объект из ответа модели: снимает markdown-фенсы
+// и считает скобки с учётом строк/экранирования. Жадная /\{[\s\S]*\}/ ломалась, если
+// модель добавляла пример формата, второй объект или прозу со скобками.
+function extractJsonObject(raw: string): string | null {
+  const text = raw.replace(/```[a-z]*/gi, "");
+  const start = text.indexOf("{");
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
 function parseVerdict(raw: string): { winner: string; justification: string } | null {
-  const match = raw.match(/\{[\s\S]*\}/);
-  if (!match) return null;
+  const jsonText = extractJsonObject(raw);
+  if (!jsonText) return null;
   try {
-    const json = JSON.parse(match[0]) as RawVerdict;
+    const json = JSON.parse(jsonText) as RawVerdict;
     if (!json.winner || !json.justification) return null;
     return { winner: String(json.winner), justification: String(json.justification) };
   } catch {
     return null;
   }
+}
+
+// Приводит winner к метке одного из двух драфтов: точное совпадение, «left»/«right»,
+// либо цифра внутри строки («Драфт 1», «draft 2», «вариант 3»).
+function resolveWinner(value: string, left: { label: string }, right: { label: string }): string | null {
+  const v = value.trim().toLowerCase();
+  if (v === left.label.toLowerCase()) return left.label;
+  if (v === right.label.toLowerCase()) return right.label;
+  if (v === "left") return left.label;
+  if (v === "right") return right.label;
+  for (const d of v.match(/\d+/g) ?? []) {
+    if (d === left.label) return left.label;
+    if (d === right.label) return right.label;
+  }
+  return null;
 }
 
 function draftBlock(label: string, text: string): string {
@@ -58,17 +101,21 @@ export async function runJudgeStep(
     const messages = buildMessages(input, lastError);
     const llm = await chat(messages);
     const verdict = parseVerdict(llm.text);
-    if (verdict && (verdict.winner === left.label || verdict.winner === right.label)) {
+    const winner = verdict ? resolveWinner(verdict.winner, left, right) : null;
+    if (verdict && winner) {
       return {
         step: stepNumber,
         leftLabel: left.label,
         rightLabel: right.label,
-        winnerLabel: verdict.winner,
+        winnerLabel: winner,
         justification: verdict.justification,
         cost: llm.cost ?? 0,
       };
     }
     lastError = "Ответ не содержит корректный JSON с winner (label одного из драфтов) и justification.";
+    console.warn(
+      `[judge] шаг ${stepNumber}, попытка ${attempt}: невалидный вердикт — ${llm.text.slice(0, 500)}`,
+    );
   }
   throw new Error("judge: не удалось получить валидный вердикт");
 }

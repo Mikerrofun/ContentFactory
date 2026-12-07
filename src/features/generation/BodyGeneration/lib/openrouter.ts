@@ -33,6 +33,7 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
       temperature: opts.temperature ?? 0,
       max_tokens: maxTokens,
       ...(opts.provider ? { provider: opts.provider } : {}),
+      ...(opts.responseFormat ? { response_format: opts.responseFormat } : {}),
     }),
     signal: opts.signal ?? AbortSignal.timeout(120000),
   });

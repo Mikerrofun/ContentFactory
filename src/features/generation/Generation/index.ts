@@ -14,6 +14,7 @@ import { judgeDrafts } from "./steps/judge";
 import {
   CLEANER_MAX_TOKENS,
   GEN_RUN_TIMEOUT_MS,
+  JUDGE_MAX_TOKENS,
   JUDGE_RETRY_ATTEMPTS,
   STEP_TIMEOUTS,
 } from "./config/generation.config";
@@ -70,7 +71,14 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
   // Судья — свой лимит ретраев: шаг тяжёлый (2 сравнения × 3 JSON-попытки), лишние
   // повторы не спасают от лимита провайдера, а дедлайн шага выедают.
   const makeChatJudge = (sig: AbortSignal): ChatFn =>
-    deps.chat ?? ((m) => chatWithFallback(m, { signal: sig, retryAttempts: JUDGE_RETRY_ATTEMPTS }));
+    deps.chat ??
+    ((m) =>
+      chatWithFallback(m, {
+        signal: sig,
+        retryAttempts: JUDGE_RETRY_ATTEMPTS,
+        maxTokens: JUDGE_MAX_TOKENS,
+        responseFormat: { type: "json_object" },
+      }));
 
   const genInput: GenerationInput = {
     pillar: input.pillar,

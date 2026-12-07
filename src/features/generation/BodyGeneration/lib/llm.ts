@@ -19,22 +19,24 @@ function buildChat(
   maxTokens?: number,
   provider?: ProviderRoute,
   signal?: AbortSignal,
+  responseFormat?: { type: "json_object" },
 ): ChatFn {
-  return (messages) => chatText(messages, { model, temperature, maxTokens, provider, signal });
+  return (messages) => chatText(messages, { model, temperature, maxTokens, provider, signal, responseFormat });
 }
 
 export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps = {}): Promise<ChatResult> {
   const temperature = deps.temperature ?? GEN.temperature;
   const maxTokens = deps.maxTokens;
   const signal = deps.signal;
+  const responseFormat = deps.responseFormat;
   const attempts = deps.retryAttempts ?? DEFAULT_RETRY_ATTEMPTS;
   const modelCase = deps.case ?? "generation";
   // Модель + прибитый провайдер — из реестра по кейсу (по умолчанию generation).
   const spec = getCase(modelCase);
   const model = deps.model ?? spec.primary.model;
   const fallbackModel = deps.fallbackModel ?? spec.fallback.model;
-  const p = deps.primary ?? buildChat(model, temperature, maxTokens, spec.primary.provider, signal);
-  const f = deps.fallback ?? buildChat(fallbackModel, temperature, maxTokens, spec.fallback.provider, signal);
+  const p = deps.primary ?? buildChat(model, temperature, maxTokens, spec.primary.provider, signal, responseFormat);
+  const f = deps.fallback ?? buildChat(fallbackModel, temperature, maxTokens, spec.fallback.provider, signal, responseFormat);
 
   try {
     const r = await withRetry(() => p(messages), { attempts, backoffMs: RETRY_BACKOFF_MS, signal });
@@ -62,7 +64,7 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
       const second = spec.fallback2;
       if (!second) throw fbErr;
       const secondModel = second.model;
-      const s = buildChat(secondModel, temperature, maxTokens, second.provider, signal);
+      const s = buildChat(secondModel, temperature, maxTokens, second.provider, signal, responseFormat);
       console.warn(`[generation] пробуем второй fallback ${secondModel} (кейс ${modelCase})`);
       try {
         const r = await withRetry(() => s(fallbackMessages), { attempts, backoffMs: RETRY_BACKOFF_MS, signal });
