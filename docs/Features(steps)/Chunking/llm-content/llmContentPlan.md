@@ -4,7 +4,7 @@
 
 - `docs/Features(steps)/Chunking/llm-content/llmContent.md` — какие поля и зачем (v2).
 - `src/scripts/chunking/embed.ts`, `lib/embed/openrouter.ts`, `lib/embed/store.ts` — образец «клиент OpenRouter + store + dry-run/--apply».
-- `src/config/env.ts` — `LLM_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`.
+- `src/config/env.ts` — `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL` (модели — в реестре `src/config/model-registry.ts`).
 - `src/shared/lib/net/with-retry.ts` — общий ретрай (для основной модели).
 - `src/scripts/chunking/lib/fs/`, `lib/types.ts`, `lib/clean/` — общий слой.
 - `src/scripts/chunking/{case,best,audience}/` — per-type чанкеры (по образцу структуры).
@@ -17,7 +17,7 @@
 
 ## Модели и фоллбэк
 
-- Основная: `ernie-5.5-flash-preview` (OpenRouter), `temperature=0`, `response_format=json_object`.
+- Основная: `deepseek/deepseek-v4.1-flash-1017` (OpenRouter, кейс `chunking`), `temperature=0`, `response_format=json_object`.
 - Фоллбэк: `glm-5.3-flash` (OpenRouter).
 - Паттерн: запрос к основной через `withRetry` (3 попытки) → если все упали, запрос к фоллбэку **без ретраев** → если и фоллбэк упал (напр. невалидный ключ) — ошибка наверх, чанк помечается в отчёте как failed.
 
@@ -26,7 +26,7 @@
 `src/scripts/chunking/lib/llm/`:
 - `openrouter.ts` — `chatJSON(messages, opts)`: fetch на `${BASE_URL}/chat/completions`, `response_format=json_object`, парсинг JSON; ключ `OPENROUTER_API_KEY`.
 - `with-fallback.ts` — `chatJSONWithFallback(messages)`: основная модель с `withRetry(3)` → фоллбэк без ретраев → throw.
-- `config.ts` — `LLM_MODEL`, `LLM_FALLBACK_MODEL` (из `config/env`), `LLM_TEMPERATURE=0`.
+- `config.ts` — `LLM_MODEL`, `LLM_FALLBACK_MODEL` (из реестра `MODEL_REGISTRY`, кейс `chunking`), `LLM_TEMPERATURE=0`.
 - `types.ts` — типы сообщений/ответа.
 
 ## Структура per-type

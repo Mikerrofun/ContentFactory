@@ -151,7 +151,7 @@ docs/
 | Файл | Тип | Назначение и ключевые пункты |
 |---|---|---|
 | `System/frontend/frontendPipeline/frontenPipeline_Plan.md` | План/TЗ | Полный план фичи: контракт SSE-событий, поля, UI-структура, FSD-раскладка. |
-| `System/frontend/frontendPipeline/feature.md` | Фича-описание | Реализация: SSE-контракт, `emit`+`totalCost`, cost/usage, cleaner v2, angleId/pillars, judge cost/version, роуты `/api/anchors` + `/api/pipeline/run` (POST SSE + DELETE) + `/api/summarize` (stateless микро-summary, хардкод GLM), стор (localStorage), UI, дедлайны без зависаний (gen/eval 5 мин, route 7 мин), карта файлов/env. |
+| `System/frontend/frontendPipeline/feature.md` | Фича-описание | Реализация: SSE-контракт, `emit`+`totalCost`, cost/usage, cleaner v2, angleId/pillars, judge cost/version, роуты `/api/anchors` + `/api/pipeline/run` (POST SSE + DELETE) + `/api/summarize` (stateless микро-summary, хардкод GLM), стор (localStorage), UI, дедлайны без зависаний (gen 12 мин + по шагам, eval 5 мин, route 20 мин), карта файлов/env. |
 
 ---
 

@@ -104,7 +104,7 @@ const forward = (evt: PipelineEvent): void => {
   try { box.controller.enqueue(encoder.encode(`event: ${evt.type}\ndata: ${JSON.stringify(evt)}\n\n`)); }
   catch { box.closed = true; }
 };
-// стрим не висит вечно — дефолт 7 мин (PIPELINE_RUN_TIMEOUT_MS)
+// стрим не висит вечно — дефолт 20 мин (PIPELINE_RUN_TIMEOUT_MS)
 await Promise.race([
   Promise.allSettled(targets.map((a) => runPipeline(pillar, { mode, onEvent: forward }, a))),
   new Promise<void>((r) => setTimeout(r, RUN_TIMEOUT_MS)),
@@ -133,17 +133,20 @@ export async function DELETE(req: Request) {
 
 ### 3.5 Дедлайны и устойчивость (без зависаний) — в корне
 
-Бесконечного цикла в коде нет, но у LLM-вызовов не было общего дедлайна — только `AbortSignal.timeout(120000)` на каждый fetch × ретраи (до ~18 мин на шаг). Итог — «зависание». Сделал три вещи:
+Бесконечного цикла в коде нет, но у LLM-вызовов не было общего дедлайна — только `AbortSignal.timeout(120000)` на каждый fetch × ретраи (до ~18 мин на шаг). Итог — «зависание». Сделал следующее:
 
 **1) Общий дедлайн + отмена (AbortSignal) во всех LLM-прогонах:**
-- Generation (G1..G7): `GEN_RUN_TIMEOUT_MS` (дефолт 5 мин, env). `runGeneration` создаёт `AbortController`, `signal` идёт во все chat/chatTemp/chatCleaner; `finally → clearTimeout`.
+- Generation (G1..G7): `GEN_RUN_TIMEOUT_MS` (дефолт 12 мин, env). `runGeneration` создаёт `AbortController`, `signal` идёт во все chat/chatTemp/chatCleaner; `finally → clearTimeout`.
+- **Дедлайны по шагам** (`STEP_TIMEOUTS`): cleaner 4 / drafts 3 / judge 2 / title 1 мин. Каждый шаг получает дочерний `AbortSignal` (`withStepDeadline`) и падает сам с понятной ошибкой («cleaner: превышен дедлайн шага (4 мин)»), не дожидаясь корневого. Сумма (10 мин) < корневого (12 мин).
 
 ```ts
 // src/features/generation/Generation/index.ts
 const runAbort = new AbortController();
 const timer = setTimeout(() => runAbort.abort(), GEN_RUN_TIMEOUT_MS);
 const signal = runAbort.signal;
-const chat = deps.chat ?? ((m) => chatWithFallback(m, { signal }));
+// Фабрики чат-функций: каждая берёт сигнал своего шага (per-step дедлайн).
+const makeChat = (sig: AbortSignal): ChatFn => deps.chat ?? ((m) => chatWithFallback(m, { signal: sig }));
+// шаг: withStepDeadline("cleaner", STEP_TIMEOUTS.cleaner, signal, (sig) => doClean(id, makeChatCleaner(sig)))
 // finally { clearTimeout(timer); }
 ```
 
@@ -174,7 +177,9 @@ catch (e) { lastError = (e as Error).message.slice(0, 300); lastDiff = null; con
 if (!content) throw new RetryableError("OpenRouter: пустой ответ модели ...", 502);
 ```
 
-**4) Внешний кап стрима (страховка):** `PIPELINE_RUN_TIMEOUT_MS` (дефолт 7 мин) в роуте — `Promise.race` закрывает SSE, даже если что-то ещё зависнет; фронт по закрытию делает `markRunningAsError`.
+**4) Внешний кап стрима (страховка):** `PIPELINE_RUN_TIMEOUT_MS` (дефолт 20 мин) в роуте — `Promise.race` закрывает SSE, даже если что-то ещё зависнет; фронт по закрытию делает `markRunningAsError`. Внешний кап всегда больше суммы внутренних (eval 5 + gen 12 + запас).
+
+**5) Устойчивость записи в БД:** если прогон удалили (сняли карточку) во время фоновой работы, `updatePipelineRun` и `saveRetrievalBundle` терпимо относятся к исчезнувшему `PipelineRun` (Prisma `P2025`/`P2003`) — пишут warn и не роняют пайплайн (хелпер `src/features/pipeline/lib/prisma-errors.ts`).
 
 ## 4. UI (основная часть фичи)
 
@@ -295,7 +300,7 @@ reader done / onError↓onStreamClosed → markRunningAsError("поток зак
 2. **`cost`/`fileRefs`/`onEvent`/`mode` опциональны** — обратная совместимость: CLI и старые тесты не тронуты.
 3. **Type-only импорт `PipelineObserver`** — нет runtime-цикла `pipeline ↔ generation`.
 4. **Старт стора с пустого + hydrate в `useEffect`** — устраняет hydration mismatch без `dynamic`/`runtime` (Next 16 `cacheComponents`).
-5. **Дедлайны в корне (gen/eval 5 мин) + `Promise.race(7 мин)` + `markRunningAsError`** — UI не «висит»; зависший LLM обрывается по AbortError, карточку можно прервать и удалить.
+5. **Дедлайны в корне (gen 12 мин + по шагам, eval 5 мин) + `Promise.race(20 мин)` + `markRunningAsError`** — UI не «висит»; зависший LLM обрывается по AbortError, карточку можно прервать и удалить.
 6. **DELETE через `prisma.pipelineRun.delete`** — каскад уже в схеме, отдельная чистка детей не нужна.
 7. **Реестр `controllers` по runId + `abortRun`** — точечное прерывание конкретного прогона (для batch рвёт весь стрим — компромисс).
 
@@ -304,6 +309,7 @@ reader done / onError↓onStreamClosed → markRunningAsError("поток зак
 Бэкенд (изменённые/новые):
 - `src/features/pipeline/events.ts` (new) — контракт событий.
 - `src/features/pipeline/{index,types}.ts` — `emit` + `mode`/`onEvent`.
+- `src/features/pipeline/lib/{pipeline-run,persist-bundle,prisma-errors}.ts` — запись прогона/бандла; терпимость к удалённому `PipelineRun` (P2025/P2003 → warn, без падения).
 - `src/features/generation/Generation/{index,config/generation.config}.ts` — эмит G1..G7, `GEN_RUN_TIMEOUT_MS`.
 - `src/features/generation/Generation/steps/{cleaner,multi,judge}/*` — v2 cleaner, angleId/pillars, judge cost/version.
 - `src/features/generation/title/*` — model/files/cost, `loadTitleFileRefs`.
@@ -317,9 +323,10 @@ reader done / onError↓onStreamClosed → markRunningAsError("поток зак
 - `src/app/page.tsx` — дашборд.
 
 Env (все опциональны, есть дефолты):
-- `GEN_RUN_TIMEOUT_MS` (5 мин) — дедлайн generation.
+- `GEN_RUN_TIMEOUT_MS` (12 мин) — корневой дедлайн generation.
+- `CLEANER_STEP_TIMEOUT_MS` (4 мин) / `DRAFTS_STEP_TIMEOUT_MS` (3 мин) / `JUDGE_STEP_TIMEOUT_MS` (2 мин) / `TITLE_STEP_TIMEOUT_MS` (1 мин) — дедлайны по шагам (`STEP_TIMEOUTS`).
 - `EVAL_RUN_TIMEOUT_MS` (5 мин) — дедлайн eval judge.
-- `PIPELINE_RUN_TIMEOUT_MS` (7 мин) — внешний кап SSE-стрима.
+- `PIPELINE_RUN_TIMEOUT_MS` (20 мин) — внешний кап SSE-стрима (всегда больше суммы внутренних).
 
 ## Преимущества
 
@@ -327,7 +334,7 @@ Env (все опциональны, есть дефолты):
 - ✅ Стоимость шага + нарастающий итог (usage.cost, free → $0).
 - ✅ Cleaner v2 (diff + % + версия + maxTokens, без дампа промпта); Drafts (угол/пиллары/легенда); Judge (**2 раздельных сравнения**, метки `draft N`, winner/justification + версия, краткий summary микро-моделью + чистимый полный текст).
 - ✅ Delete: карточка + БД (каскад), прерывание зависшего прогона.
-- ✅ Нет hydration mismatch и «вечного спиннера» (внутренние дедлайны 5 мин + внешний cap 7 мин + finalize).
+- ✅ Нет hydration mismatch и «вечного спиннера» (внутренние дедлайны: gen 12 мин + по шагам, eval 5 мин; внешний cap 20 мин + finalize).
 - ✅ Бэкенд-изменения минимальны/аддитивны; схема БД и модели не тронуты.
 
 ---

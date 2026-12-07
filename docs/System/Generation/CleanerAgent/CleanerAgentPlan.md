@@ -3,7 +3,7 @@
 > Статус: v1 (детальный, с точками встройки в код). Ничего не убираем из Generation — только меняем G2 cleaner.
 > **Реализовано** (см. `GenerationJudge_Cleaner_ImproveFeature.md`): guard `CLEANER_MAX_DIGIT_DROP=0.12` (в плане было 0.15), `CLEANER_MAX_TOKENS=15000` **оставлен** (в плане предлагалось убрать) — под большие SEARCH/REPLACE диффы.
 > Связка: retrieve (готов) → **generation (этот план, шаг G2)** → validation (отдельный этап).
-> Модели: cleaner — **ERNIE 5.5 Flash** (primary, как во всём проекте) → **GLM 5.3 Flash** (fallback), withRetry→fallback.
+> Модели: cleaner — **Qwen4 35B A3B** (primary, кэш статик. промпта) → **GLM 5.3 Flash** (fallback), withRetry→fallback.
 > Принципы: **FSD** (под-шаги cleaner — отдельные микромодули), типизация — в `types/`, константы — в `config/`, микромодули, без дублирования. Комментарии — минимум.
 > **withRetry — ВЕЗДЕ**: каждый вызов модели через `withRetry` (primary→fallback).
 
@@ -31,7 +31,7 @@
 ## 1. Что меняется (кратко)
 
 1. **Формат выхода cleaner** → Aider SEARCH/REPLACE блоки (вместо целого промпта).
-2. **Модель cleaner** → обратно **ERNIE 5.5 Flash** (primary), GLM (fallback). Убрать отдельную `LLM_CLEANER_MODEL` (DeepSeek) и `CLEANER_MAX_TOKENS` (не ограничиваем вывод).
+2. **Модель cleaner** → **Qwen4 35B A3B** (primary), GLM (fallback). Убрать отдельную `LLM_CLEANER_MODEL` (DeepSeek) и `CLEANER_MAX_TOKENS` (не ограничиваем вывод).
 3. **Вход cleaner** → system = микропромпт чистильщика (переписываем под diff-выход + «блок 01 не менять»), user = **полный assembled-промпт 200k**.
 4. **Шаг cleaner разбивается** на под-шаги: `input → diff → applicator → guard` (внутри `steps/cleaner/`).
 5. **Guard** → проверка по % (длина ≤30% потери, цифры ≤15% потери, секция 01 не изменена). При провале — **повтор diff** с передачей ошибки guard + прошлого diff. После исчерпания ретраев — **откат на оригинальный assembled-промпт (берём promptDraft, в `prompt` ничего не пишем — это будет значить ошибку)** (прогон продолжается).
@@ -185,7 +185,7 @@ primary → withRetry(3) ──ok──▶ { model: primary, fallback: false }
 - Входной `messages` не мутируем (делаем копию).
 - Текст ошибки обрезаем до 300 символов и добавляем в fallback как user-message «Основная модель … не ответила после 3 попыток: … Выполни задачу.».
 - Fallback получает тот же `backoff`, что и primary, и тоже 3 ретрая.
-- Cleaner использует тот же `chatWithFallback` (ERNIE primary → GLM fallback) — без отдельной модели.
+- Cleaner использует тот же `chatWithFallback` (Qwen4 primary → GLM fallback) — без отдельной модели.
 
 ---
 

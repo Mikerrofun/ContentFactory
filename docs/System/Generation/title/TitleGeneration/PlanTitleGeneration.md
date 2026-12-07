@@ -106,7 +106,7 @@ TITLE 05 OUTPUT (верни только строку заголовка)
 1. В `index.ts` после `body` вызвать `generateTitle({ topic, pillar, type, format, body, files }, deps)` (DI: `deps.chat`/мок, `deps.loadTitleFiles`).
 2. `generateTitle`:
    - промпт в порядке §4;
-   - `chat` через **withRetry** (VizeryTry, как в других фичах; primary ERNIE 5.5 Flash → fallback GLM 5.3 Flash без ретраев);
+   - `chat` через **withRetry** (VizeryTry, как в других фичах; primary GLM 5.3 Flash → fallback DeepSeek V4.1 Flash без ретраев);
    - **валидация** (сейчас только длина/пустота; полная — validation-этап): не прошёл → **передать ошибку агенту на перегенерацию** (тот же промпт + текст ошибки), **3 попытки**;
    - clamp ≤60 по границе слова, без разрыва эмодзи;
    - fallback: первая строка `body` (≤60), убрать из `body`;
@@ -120,8 +120,8 @@ TITLE 05 OUTPUT (верни только строку заголовка)
 
 ## 9. Модели
 
-- Primary — **ERNIE 5.5 Flash** (`baidu/ernie-5.5-flash-preview:free`).
-- Fallback — **GLM 5.3 Flash** (`z-ai/glm-5.3-flash`).
+- Primary — **GLM 5.3 Flash** (`z-ai/glm-5.3-flash`).
+- Fallback — **DeepSeek V4.1 Flash** (`deepseek/deepseek-v4.1-flash-1017`).
 
 ---
 

@@ -2,7 +2,7 @@
 
 > Статус: v16 (детальный, с точками встройки в код). Ничего не убираем — только добавляем.
 > Связка: retrieve (готов) → **generation (этот план)** → validation (отдельный этап).
-> Модели: **ERNIE 5.5 Flash** (primary) → **GLM 5.3 Flash** (fallback), withRetry→fallback.
+> Модели: **GLM 5.3 Flash** (primary) → **DeepSeek V4.1 Flash** (fallback), withRetry→fallback.
 > Принципы: **FSD** (подпапка на каждый под-шаг), типизация — в `types/` внутри шага, конфиги — в `config/`, микромодули, без дублирования. Комментарии — минимум.
 > **withRetry (Visory Dry) — ВЕЗДЕ**: каждый вызов модели (cleaner, multi-gen, judge, title) идёт через `withRetry` из `src/shared/lib/net/with-retry.ts` (primary→fallback, ретраи). Ошибку (напр. невалидный JSON/пустой ответ) не скипаем — передаём её текст в следующий промпт, чтобы модель её не повторяла (паттерн из `title/lib/title.ts`: `validateTitle` → error → следующий user-message с ошибкой).
 
@@ -68,7 +68,7 @@ src/features/generation/
 
 **G2. cleaner** — `Generation/steps/cleaner/{index.ts,prompt.ts,types.ts}`
 - **G2.1** Записать `flow.assembledPrompt` в БД: `GeneratedPost.promptDraft` (через `lib/persist-prompts.ts`).
-- **G2.2** Cleaner-вызов: модель **ERNIE 5.5 Flash**/GLM. Вход: собранный промпт + `Generation_Cleaner_Prompt` (микропромпт чистильщика из `PromptGenerationsFiles`, версия = `fileVersion`).
+- **G2.2** Cleaner-вызов: модель **Qwen4 35B A3B**/GLM. Вход: собранный промпт + `Generation_Cleaner_Prompt` (микропромпт чистильщика из `PromptGenerationsFiles`, версия = `fileVersion`).
 - **G2.3** Действие: чистит дубли/противоречия в **инструкциях**; факты бандла не трогает; без подсчёта токенов; без отчётов/логов. Минимальная очистка микро-моментов, ничего кардинально не меняется
 - **G2.4** Записать результат в `GeneratedPost.prompt`. Выход cleaner — только очищенный промпт (без changelog/обёрток).
 - Выход: `flow.cleanPrompt` → G3.
@@ -79,7 +79,7 @@ src/features/generation/
 - **G3.1** draft1: t=**0.7**, инструкция «Строго следуй формату и структуре, без самодеятельности.»
 - **G3.2** draft2: t=**0.9**, инструкция «Живой разговорный тон, короткие фразы, воздух между абзацами.»
 - **G3.3** draft3: t=**1.1**, инструкция «Нестандартный заход: начни с конкретного факта или цифры, без шаблонных вступлений.»
-- Модель **ERNIE 5.5 Flash**/GLM, вход — `flow.cleanPrompt` (+ инструкция слота).
+- Модель **GLM 5.3 Flash**/DeepSeek, вход — `flow.cleanPrompt` (+ инструкция слота).
 - Выход: `flow.drafts` = 3 объекта (в памяти), схема:
   `{ label: "1"|"2"|"3", text: string, temperature: number, instruction: string }`.
 - DI: `deps.generateBody` ×3.
@@ -110,12 +110,12 @@ src/features/generation/
   4. Вывод: какой драфт лучше и почему (по совокупности правил и наблюдений). Победитель — всегда один из двух.
   ```
 - **rules** — файл правил `Generation_Judge_Rules` (раздел «2. Правила»). Лежит в БД в таблице `PromptGenerationsFiles` (версия = `fileVersion`) — берём запросом к БД.
-- **G5.1 (шаг 1):** labels "1","2", рандом порядка → модель **ERNIE 5.5 Flash**/GLM сравнивает **по правилам** → `winner`+`justification` (всегда, RU) → `DraftJudgeStep{step:1,...}`.
+- **G5.1 (шаг 1):** labels "1","2", рандом порядка → модель **GLM 5.3 Flash**/DeepSeek сравнивает **по правилам** → `winner`+`justification` (всегда, RU) → `DraftJudgeStep{step:1,...}`.
 - **G5.2 (шаг 2):** победитель шага 1 + label "3", рандом → `DraftJudgeStep{step:2,...}`.
 - **G5.3** `DraftJudge.winnerLabel` = победитель шага 2; вернуть только текст.
 - DI: `deps.judge`.
 
-**G6. title** — `../../title` (есть). **ERNIE 5.5 Flash**/GLM, ≤60, по телу победителя.
+**G6. title** — `../../title` (есть). **GLM 5.3 Flash**/DeepSeek, ≤60, по телу победителя.
 
 **G7. persist result** — `GeneratedPost` (body/title/model/fallback победителя). Промпты (G2) и DraftJudge (G4/G5) уже записаны.
 

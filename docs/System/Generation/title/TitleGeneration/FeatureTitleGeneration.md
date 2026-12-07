@@ -13,7 +13,7 @@
 
 Задача была не писать новое, а переиспользовать существующее:
 
-- `src/features/generation/BodyGeneration/lib/llm.ts` — `chatWithFallback` (primary ERNIE 5.5 Flash → fallback GLM 5.3 Flash, ретраи через `withRetry`). Title-шаг ходит в LLM тем же `chat`, без нового транспорта.
+- `src/features/generation/BodyGeneration/lib/llm.ts` — `chatWithFallback` (primary GLM 5.3 Flash → fallback DeepSeek V4.1 Flash, ретраи через `withRetry`). Title-шаг ходит в LLM тем же `chat`, без нового транспорта.
 - `src/shared/lib/net/with-retry.ts` — `withRetry` (3 попытки, backoff) — переиспользуется как есть.
 - `src/features/generation/BodyGeneration/prompt/assemble.ts` — паттерн «секции → XML-блоки `<section id source>`». Title-промпт собран по тому же принципу.
 - `prisma.promptGenerationsFiles` — 8 нужных файлов уже в БД (`title-skill`, `title-examples`, `VOICE`, `GUARDRAILS`, `STANDARD`, `VOICE_FINGERPRINT`, `anti_markers`, `biomarkers`). Миграции/seed не нужны.
