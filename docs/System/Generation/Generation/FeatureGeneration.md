@@ -41,7 +41,7 @@ Retrieval отдаёт готовый бандл фактуры вокруг я�
 
 - `src/db/prisma.ts` — singleton Prisma.
 
-- `src/config/env.ts` — `LLM_MODEL`, `LLM_FALLBACK_MODEL`, `LLM_TEMPERATURE`, `OPENROUTER_*`.
+- `src/config/env.ts` — `LLM_TEMPERATURE`, `OPENROUTER_*`; модели — в реестре `config/model-registry.ts`.
 
 - `prisma/schema.prisma` — `PromptGenerationsFiles` (16 строк промпт-файлов, уже засеяны).
 

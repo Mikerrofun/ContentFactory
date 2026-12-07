@@ -45,7 +45,7 @@
 ## 4. Провайдеры
 - Всё OpenRouter: генерация (сильная), критик (лёгкая), индексация/эмбеддинги.
 - Эмбеддинг: быстрая модель (не OpenAI; уточнить конкретную).
-- `config/env.ts`: `OPENROUTER_API_KEY`, `LLM_MODEL`, `EMBEDDING_MODEL`.
+- `config/env.ts`: `OPENROUTER_API_KEY`, `EMBEDDING_MODEL`; модели — в реестре `config/model-registry.ts`.
 
 ## 5. Веб-админка
 - Позже. Минимальная (просмотр/правки) — опишем, когда система готова.

@@ -21,7 +21,7 @@
 
 - `runPipeline(pillar, deps, anchorOverride?)` — оркестратор 5 шагов, DI-friendly. `src/features/pipeline/index.ts`.
 - `runGeneration(input, deps)` — G1..G7, DI через `GenerationDeps`. `src/features/generation/Generation/index.ts`.
-- `chatWithFallback` / `chatText` — primary ernie → fallback glm, `withRetry(3)`, `AbortSignal.timeout(120000)`.
+- `chatWithFallback` / `chatText` — primary/fallback из реестра по кейсу (generation: glm → deepseek), `withRetry(3)`, `AbortSignal.timeout(120000)`.
 - `evalChatJSON` — УЖЕ парсил `usage.cost` (образец для генерации). `src/features/retrieval/eval/llm.ts`.
 - `prisma` (singleton). `src/db/prisma.ts`. Каскад `onDelete: Cascade` по цепочке PipelineRun → bundle/eval/post → promptFiles/draftJudge → steps **уже был**.
 - FSD + `cn()` (`clsx`+`tailwind-merge`). `src/shared/lib/utils.ts`.
@@ -339,7 +339,6 @@ Env (все опциональны, есть дефолты):
 1. **Foreground-запуск** (обычный `bash` с большим `timeout`), не `background_process`.
 2. **БД → Supabase pooler** (`...pooler.supabase.com:5432`, `sslmode=no-verify`) вместо Neon.
 3. **`chatText` timeout = 120с** (45с мало).
-4. **Primary deepseek + fallback glm** через env-override (в `.env` остался ernie):
-   `LLM_MODEL=deepseek/deepseek-v4.1-flash-1017 LLM_FALLBACK_MODEL=z-ai/glm-5.3-flash`
+4. **Primary deepseek + fallback glm** — теперь это дефолт реестра (`chunking`/`retrieve`), env-override больше не нужен.
 5. **6 ретраев на якорь** с растущим backoff + `process.on('unhandledRejection'/'uncaughtException')`.
-6. Для frontend-прогона: `PIPELINE_RUN_TIMEOUT_MS` (дефолт 7 мин) — внешний кап стрима; внутренние дедлайны generation/eval — по 5 мин (`GEN_RUN_TIMEOUT_MS`/`EVAL_RUN_TIMEOUT_MS`). Если что-то зависло — стрим сам закроется, карточку можно удалить.
+6. Для frontend-прогона: `PIPELINE_RUN_TIMEOUT_MS` (дефолт 20 мин) — внешний кап стрима; внутренние дедлайны: generation 12 мин (`GEN_RUN_TIMEOUT_MS`) + по шагам (`STEP_TIMEOUTS`: cleaner 4 / drafts 3 / judge 2 / title 1), eval 5 мин (`EVAL_RUN_TIMEOUT_MS`). Внешний кап всегда больше суммы внутренних. Если что-то зависло — стрим сам закроется, карточку можно удалить.

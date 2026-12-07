@@ -11,7 +11,7 @@ import { assembleStep } from "./steps/assemble";
 import { cleanPrompt } from "./steps/cleaner";
 import { buildDraftLegend, generateDrafts } from "./steps/multi";
 import { judgeDrafts } from "./steps/judge";
-import { CLEANER_MAX_TOKENS, GEN_RUN_TIMEOUT_MS } from "./config/generation.config";
+import { CLEANER_MAX_TOKENS, GEN_RUN_TIMEOUT_MS, STEP_TIMEOUTS } from "./config/generation.config";
 import type { ChatFn } from "../BodyGeneration/lib/chat-types";
 import type { GenerationInput, PromptFileRef } from "../BodyGeneration/types/generation.types";
 import type { ChatTempFn } from "./steps/multi/types";
@@ -22,19 +22,46 @@ import type {
   RunGenerationOutput,
 } from "./types/generation-flow.types";
 
+// Дедлайн одного шага: дочерний AbortSignal к корневому. При срабатывании таймера шага
+// бросаем понятную ошибку («cleaner: превышен дедлайн шага»), а не безликое «Aborted»;
+// при отмене корня — пробрасываем как есть.
+async function withStepDeadline<T>(
+  name: string,
+  ms: number,
+  rootSignal: AbortSignal,
+  fn: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const ctrl = new AbortController();
+  const onRootAbort = () => ctrl.abort();
+  rootSignal.addEventListener("abort", onRootAbort, { once: true });
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fn(ctrl.signal);
+  } catch (e) {
+    if (ctrl.signal.aborted && !rootSignal.aborted) {
+      throw new Error(`${name}: превышен дедлайн шага (${Math.round(ms / 60000)} мин)`);
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    rootSignal.removeEventListener("abort", onRootAbort);
+  }
+}
+
 export async function runGeneration(input: RunGenerationInput, deps: GenerationDeps = {}): Promise<RunGenerationOutput> {
-  // Корневой дедлайн прогона: общий AbortSignal для всех LLM-вызовов G1..G7.
+  // Корневой дедлайн прогона: общий AbortSignal для всех LLM-вызовов G1..G7 (страховка).
   // При зависании (судья/модель) прогон падает по AbortError, а не висит вечно.
   const runAbort = new AbortController();
   const timer = setTimeout(() => runAbort.abort(), GEN_RUN_TIMEOUT_MS);
   const signal = runAbort.signal;
 
-  const chat: ChatFn = deps.chat ?? ((m) => chatWithFallback(m, { signal }));
-  const chatTemp: NonNullable<GenerationDeps["chatTemp"]> =
-    deps.chatTemp ?? ((m, t) => chatWithFallback(m, { temperature: t, signal }));
+  // Фабрики чат-функций: каждая берёт сигнал своего шага (per-step дедлайн).
+  const makeChat = (sig: AbortSignal): ChatFn => deps.chat ?? ((m) => chatWithFallback(m, { signal: sig }));
+  const makeChatTemp = (sig: AbortSignal): NonNullable<GenerationDeps["chatTemp"]> =>
+    deps.chatTemp ?? ((m, t) => chatWithFallback(m, { temperature: t, signal: sig }));
   // Cleaner — свой кейс (Qwen4 Flex, кэш статик. промпта), увеличенный вывод под большие диффы.
-  const chatCleaner: ChatFn =
-    deps.chatCleaner ?? ((m) => chatWithFallback(m, { case: "cleaner", maxTokens: CLEANER_MAX_TOKENS, signal }));
+  const makeChatCleaner = (sig: AbortSignal): ChatFn =>
+    deps.chatCleaner ?? ((m) => chatWithFallback(m, { case: "cleaner", maxTokens: CLEANER_MAX_TOKENS, signal: sig }));
 
   const genInput: GenerationInput = {
     pillar: input.pillar,
@@ -89,19 +116,21 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
   try {
     // Стоимость cleaner копим по всем попыткам (внутри cleanPrompt).
     let cleanerCost = 0;
-    const chatCleanerTracked: ChatFn = async (m) => {
-      const r = await chatCleaner(m);
-      cleanerCost += r.cost ?? 0;
-      return r;
-    };
-
-    const cleaned = await doClean(flow.generatedPostId, chatCleanerTracked);
+    const cleaned = await withStepDeadline("cleaner", STEP_TIMEOUTS.cleaner, signal, async (sig) => {
+      const chatCleaner = makeChatCleaner(sig);
+      const tracked: ChatFn = async (m) => {
+        const r = await chatCleaner(m);
+        cleanerCost += r.cost ?? 0;
+        return r;
+      };
+      return doClean(flow.generatedPostId!, tracked);
+    });
     flow.cleanPrompt = cleaned.text;
     if (cleaned.ok) {
-      await writePrompts(flow.generatedPostId, { prompt: cleaned.text, status: "cleaned" });
+      await writePrompts(flow.generatedPostId!, { prompt: cleaned.text, status: "cleaned" });
     } else {
       console.warn(`[generation] cleaner откатился на assembled (ok=false) для ${flow.generatedPostId}`);
-      await writePrompts(flow.generatedPostId, { status: "cleaned" });
+      await writePrompts(flow.generatedPostId!, { status: "cleaned" });
     }
 
     emit?.({
@@ -117,13 +146,16 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
 
     // G3. multi ×3 → status=drafted. Углы — по пиллару (тип поста) + seed=generatedPostId (ротация).
     let draftsCost = 0;
-    const chatTempTracked: ChatTempFn = async (m, t) => {
-      const r = await chatTemp(m, t);
-      draftsCost += r.cost ?? 0;
-      return r;
-    };
-    flow.drafts = await doDrafts(flow.cleanPrompt, chatTempTracked, input.pillar, flow.generatedPostId);
-    await writePrompts(flow.generatedPostId, { status: "drafted" });
+    flow.drafts = await withStepDeadline("drafts", STEP_TIMEOUTS.drafts, signal, async (sig) => {
+      const chatTemp = makeChatTemp(sig);
+      const tracked: ChatTempFn = async (m, t) => {
+        const r = await chatTemp(m, t);
+        draftsCost += r.cost ?? 0;
+        return r;
+      };
+      return doDrafts(flow.cleanPrompt!, tracked, input.pillar, flow.generatedPostId!);
+    });
+    await writePrompts(flow.generatedPostId!, { status: "drafted" });
 
     emit?.({
       type: "drafts",
@@ -134,9 +166,11 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
     });
 
     // G4/G5. judge (свои колонки) → status=judged.
-    const judged = await doJudge(flow.drafts, chat);
+    const judged = await withStepDeadline("judge", STEP_TIMEOUTS.judge, signal, (sig) =>
+      doJudge(flow.drafts!, makeChat(sig)),
+    );
     flow.winner = judged.winner;
-    await writePrompts(flow.generatedPostId, { status: "judged" });
+    await writePrompts(flow.generatedPostId!, { status: "judged" });
 
     emit?.({
       type: "judge",
@@ -148,18 +182,20 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
     });
 
     // G6. title — по телу победителя → status=titled.
-    const titleOut = await makeTitle(
-      {
-        topic: input.topic,
-        pillar: input.pillar,
-        format: input.format,
-        body: flow.winner.text,
-        files: await loadTitle(),
-        fileRefs: await loadTitleRefs(),
-      },
-      chat,
+    const titleOut = await withStepDeadline("title", STEP_TIMEOUTS.title, signal, async (sig) =>
+      makeTitle(
+        {
+          topic: input.topic,
+          pillar: input.pillar,
+          format: input.format,
+          body: flow.winner!.text,
+          files: await loadTitle(),
+          fileRefs: await loadTitleRefs(),
+        },
+        makeChat(sig),
+      ),
     );
-    await writePrompts(flow.generatedPostId, { status: "titled" });
+    await writePrompts(flow.generatedPostId!, { status: "titled" });
 
     emit?.({
       type: "title",
@@ -171,20 +207,20 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
     });
 
     // G7. persist result (body/model/fallback победителя) + status=done.
-    await saveResult(flow.generatedPostId, {
+    await saveResult(flow.generatedPostId!, {
       title: titleOut.title,
-      body: flow.winner.text,
-      model: flow.winner.model,
-      fallback: flow.winner.fallback,
+      body: flow.winner!.text,
+      model: flow.winner!.model,
+      fallback: flow.winner!.fallback,
       status: "done",
     });
 
     return {
-      generatedPostId: flow.generatedPostId,
+      generatedPostId: flow.generatedPostId!,
       title: titleOut.title,
-      body: flow.winner.text,
-      model: flow.winner.model,
-      fallback: flow.winner.fallback,
+      body: flow.winner!.text,
+      model: flow.winner!.model,
+      fallback: flow.winner!.fallback,
     };
   } catch (e) {
     await writePrompts(flow.generatedPostId, { status: "failed" }).catch((we) => {

@@ -1,10 +1,11 @@
 // Конфиг LLM-прохода. Модели/лимиты — из config/env + реестр моделей.
 import { config } from "../../../../config/env";
-import { getFallback } from "../../../../config/model-registry";
+import { getCase } from "../../../../config/model-registry";
 
-export const LLM_MODEL = config.LLM_MODEL;
-// Fallback — из реестра (кейс chunking: DeepSeek 1017 / sail-research).
-export const LLM_FALLBACK_MODEL = getFallback("chunking").model;
+// Primary — DeepSeek 1017 (sail-research); fallback — GLM 5.3 Flash (wafer/us).
+const chunkCase = getCase("chunking");
+export const LLM_MODEL = chunkCase.primary.model;
+export const LLM_FALLBACK_MODEL = chunkCase.fallback.model;
 export const LLM_TEMPERATURE = config.LLM_TEMPERATURE;
 
 // Сколько чанков обрабатываем параллельно. У :free-моделей жёсткий rate-limit,

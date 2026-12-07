@@ -3,7 +3,7 @@
 // signal (опц.) — общий дедлайн/отмена прогона: при abort все вызовы падают быстро (AbortError,
 // не ретраится) → шаг/generation завершается ошибкой, а не висит.
 import { withRetry } from "@/shared/lib/net/with-retry";
-import { getFallback, type ProviderRoute } from "@/config/model-registry";
+import { getCase, type ProviderRoute } from "@/config/model-registry";
 import { GEN } from "../config/models.config";
 import type { ChatDeps, ChatFn, ChatMessage, ChatResult } from "./chat-types";
 import { chatText } from "./openrouter";
@@ -21,13 +21,13 @@ function buildChat(
 export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps = {}): Promise<ChatResult> {
   const temperature = deps.temperature ?? GEN.temperature;
   const maxTokens = deps.maxTokens;
-  const model = deps.model ?? GEN.model;
   const signal = deps.signal;
-  // Fallback-модель + прибитый провайдер — из реестра по кейсу (по умолчанию generation).
-  const spec = getFallback(deps.case ?? "generation");
-  const fallbackModel = deps.fallbackModel ?? spec.model;
-  const p = deps.primary ?? buildChat(model, temperature, maxTokens, undefined, signal);
-  const f = deps.fallback ?? buildChat(fallbackModel, temperature, maxTokens, spec.provider, signal);
+  // Модель + прибитый провайдер — из реестра по кейсу (по умолчанию generation).
+  const spec = getCase(deps.case ?? "generation");
+  const model = deps.model ?? spec.primary.model;
+  const fallbackModel = deps.fallbackModel ?? spec.fallback.model;
+  const p = deps.primary ?? buildChat(model, temperature, maxTokens, spec.primary.provider, signal);
+  const f = deps.fallback ?? buildChat(fallbackModel, temperature, maxTokens, spec.fallback.provider, signal);
 
   try {
     const r = await withRetry(() => p(messages), { attempts: 3, backoffMs: 1500, signal });

@@ -20,7 +20,7 @@ Retrieval отдаёт готовый бандл фактуры вокруг я�
 - `src/features/retrieval` — `retrieveBundle(input) → BundleResult` (вход генерации), `evalRetrieve` (пишет `EvalRun`), `pickAnchor` (образец взвешенного выбора по depletion).
 - `src/shared/lib/net/with-retry.ts` — `withRetry`, `RetryableError`, `isRetryableStatus`. Новый транспорт ретраев не писался.
 - `src/db/prisma.ts` — singleton Prisma.
-- `src/config/env.ts` — `LLM_MODEL`, `LLM_FALLBACK_MODEL`, `LLM_TEMPERATURE`, `OPENROUTER_*`.
+- `src/config/env.ts` — `LLM_TEMPERATURE`, `OPENROUTER_*`; модели — в реестре `config/model-registry.ts`.
 - `prisma/schema.prisma` — `PromptGenerationsFiles` (16 строк промпт-файлов, уже засеяны).
 
 Ключевой переиспользованный кусок — ретрай:

@@ -61,9 +61,19 @@ export const JUDGE_MAX_ATTEMPTS = 3;
 // Попытки cleaner (G2) при невалидном diff/guard.
 export const CLEANER_MAX_ATTEMPTS = 3;
 
-// Корневой дедлайн всего шага Generation (G1..G7): если LLM (напр. судья G4/G5) зависает,
-// прогон падает по AbortError за GEN_RUN_TIMEOUT_MS, а не висит. Переопределяется env.
-export const GEN_RUN_TIMEOUT_MS = Number(process.env.GEN_RUN_TIMEOUT_MS) || 5 * 60 * 1000;
+// Корневой дедлайн всего шага Generation (G1..G7) — страховка на весь прогон: если что-то
+// зависнет, прогон падает по AbortError за GEN_RUN_TIMEOUT_MS, а не висит. Переопределяется env.
+// Дефолт 12 мин; внешний кап стрима (PIPELINE_RUN_TIMEOUT_MS) должен быть больше.
+export const GEN_RUN_TIMEOUT_MS = Number(process.env.GEN_RUN_TIMEOUT_MS) || 12 * 60 * 1000;
+
+// Дедлайны по шагам (мс): каждый шаг падает сам, не дожидаясь корневого, и с понятной
+// ошибкой («cleaner: превышен дедлайн шага»). Сумма (4+3+2+1=10 мин) < корневого (12 мин).
+export const STEP_TIMEOUTS = {
+  cleaner: Number(process.env.CLEANER_STEP_TIMEOUT_MS) || 4 * 60 * 1000,
+  drafts: Number(process.env.DRAFTS_STEP_TIMEOUT_MS) || 3 * 60 * 1000,
+  judge: Number(process.env.JUDGE_STEP_TIMEOUT_MS) || 2 * 60 * 1000,
+  title: Number(process.env.TITLE_STEP_TIMEOUT_MS) || 1 * 60 * 1000,
+} as const;
 
 // Guard cleaner (G2): допустимые потери при чистке (доли от оригинала).
 export const CLEANER_MAX_LEN_DROP = 0.3; // потеря длины > 30% → fail

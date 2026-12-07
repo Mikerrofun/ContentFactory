@@ -49,7 +49,7 @@ docs/
 
 | Файл | Тип | Назначение и ключевые пункты |
 |---|---|---|
-| `models.md` | Служебное | Справочник моделей/провайдеров OpenRouter: primary — `ernie-5.5-flash-preview:free` (всегда), fallback — по «случаям» (per-task) с жёстко прибитым провайдером (`provider.order` + `allow_fallbacks:false`). Кейсы: `chunking`/`retrieve` → DeepSeek V4.1 Flash 1017 (sail-research), `generation`/`title` → GLM 5.3 Flash (wafer/us), `cleaner` → Qwen4 35B A3B (primeintellect/flex). Вне реестра — `/api/summarize` (хардкод GLM-5.3-flash/wafer). Источник правды в коде — `src/config/model-registry.ts`. |
+| `models.md` | Служебное | Справочник моделей/провайдеров OpenRouter: primary + fallback по «случаям» (per-task), у обеих моделей жёстко прибит провайдер (`provider.order` + `allow_fallbacks:false`). Кейсы: `chunking`/`retrieve` → primary DeepSeek V4.1 Flash 1017 (sail-research), fallback GLM 5.3 Flash (wafer/us); `generation`/`title` → primary GLM 5.3 Flash (wafer/us), fallback DeepSeek; `cleaner` → primary Qwen4 35B A3B (primeintellect/flex), fallback GLM. Вне реестра — `/api/summarize` (хардкод GLM-5.3-flash/wafer). Источник правды в коде — `src/config/model-registry.ts`. |
 
 ---
 
@@ -142,7 +142,7 @@ docs/
 |---|---|---|
 | `System/Eval/EvalPlan.md` | План/TЗ | Retrieval Eval Kit: модуль `eval/`, 4 шкалы 0–3 (coherence/coverage/legibility/noise), composite=среднее, trace 8 стадий, ключ `OPENROUTER_API_KEY_EVALKIT`. |
 | `System/Eval/EvalDBPlan.md` | План/TЗ | Ранний план записи eval в БД (таблица `RetrieveTracking`, tracker/final) — **заменён** единой таблицей `EvalRun` (см. `Feature_EvalKit.md`). |
-| `System/Eval/Feature_EvalKit.md` | Фича-описание | Реализация EvalKit: 1 прогон = 1 строка `EvalRun` + файл-отчёт; judge+zod (v2), `evalChatJSONWithFallback` (ernie→glm, fallback с ретраями), `force`/`pipelineRunId`, trace 8 стадий, `proxy`. |
+| `System/Eval/Feature_EvalKit.md` | Фича-описание | Реализация EvalKit: 1 прогон = 1 строка `EvalRun` + файл-отчёт; judge+zod (v2), `evalChatJSONWithFallback` (deepseek→glm, fallback с ретраями), `force`/`pipelineRunId`, trace 8 стадий, `proxy`. |
 | `System/Pipeline/featurePipeline.md` | Фича-описание | Оркестратор 5 шагов: pick→retrieve→eval→generate→save. `src/features/pipeline/`, `pickAnchorByPillar`, EvalRun всегда (force). |
 | `System/Pipeline/PipelineRun.md` | Служебное | Запуск pipeline: `npm run pipeline -- PROOF [topic] [format]`; DI, поток 5 шагов, `pipelineRunId`. |
 
@@ -205,7 +205,7 @@ docs/
 | `Features(steps)/Chunking/embeddings/EmbeddingsFeature.md` | Фича-описание | Универсальные эмбеддинги (pgvector) для 624 чанков: `chunkEmbedding vector(4096)`, модель `qwen/qwen3-embedding-8b`, батч 32, гейт `validate-embed.ts`. |
 | `Features(steps)/Chunking/llm-content/llmContent.md` | Промпт/правила | Карта LLM-заполняемых полей: case.fearClosed, best.sScheme/closingType/markers, audience.fearType, knowledge.facts/topic + как встроены в бандл/метрики/износ. |
 | `Features(steps)/Chunking/llm-content/llmContentPlan.md` | План/TЗ | План LLM-заполнения: общий клиент OpenRouter с фоллбэком, per-type валидация полей, запись одного поля по id, 3 повтора → null+failed. |
-| `Features(steps)/Chunking/llm-content/llmContentFeature.md` | Фича-описание | Реализация LLM-заполнения (167 чанков): `lib/llm/` (openrouter/with-fallback/concurrency), модели ernie-5.5-flash→glm-5.3-flash, regex-маркеры 355 правил. |
+| `Features(steps)/Chunking/llm-content/llmContentFeature.md` | Фича-описание | Реализация LLM-заполнения (167 чанков): `lib/llm/` (openrouter/with-fallback/concurrency), модели deepseek-v4.1-flash-1017→glm-5.3-flash, regex-маркеры 355 правил. |
 
 ### 5.3. Retrieval / Generation (фичи)
 

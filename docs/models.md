@@ -2,40 +2,39 @@
 
 Единый справочник: какие модели использует проект, для каких задач и через каких
 провайдеров OpenRouter. Источник правды в коде — `src/config/model-registry.ts`
-(реестр «случаев» → fallback-модель + прибитый провайдер). Менять модели/провайдеров
-нужно там, а затем обновлять эту страницу.
+(реестр «случаев» → primary + fallback, у обеих моделей прибит провайдер). Менять
+модели/провайдеров нужно там, а затем обновлять эту страницу.
 
 ## Как это работает
 
-- **Primary — всегда `baidu/ernie-5.5-flash-preview:free`** (бесплатная, качество ок),
-  одинаковая для всех задач. Задаётся в `.env` → `LLM_MODEL`.
-- **Fallback — по «случаям» (per-task)**, с **жёстко прибитым провайдером**:
+- **Primary — рабочая модель кейса** (per-task), с **жёстко прибитым провайдером**:
   в запрос OpenRouter уходит объект
   `"provider": { "order": [<слаги>], "allow_fallbacks": false }`.
   `allow_fallbacks: false` + `order` → OpenRouter пробует **только** перечисленные
   дешёвые провайдеры и падает, если все недоступны; **на дорогих провайдеров не уводит**.
+- **Fallback — другая модель из трёх** (DeepSeek / GLM / Qwen), тоже с прибитым провайдером.
 - Обёртки-клиенты (3 шт.) прокидывают `provider` в тело запроса:
   - `src/features/generation/BodyGeneration/lib/openrouter.ts` (генерация, cleaner, title)
   - `src/scripts/chunking/lib/llm/openrouter.ts` (LLM-заполнение чанков)
   - `src/features/retrieval/eval/llm.ts` (retrieval-eval judge)
 
-## Кейсы (реестр `FALLBACK_REGISTRY`)
+## Кейсы (реестр `MODEL_REGISTRY`)
 
-| Кейс | Где | Fallback-модель | Провайдеры (order) | allow_fallbacks |
-|---|---|---|---|---|
-| `chunking` | LLM-заполнение полей чанков | `deepseek/deepseek-v4.1-flash-1017` | `sail-research`, `cohere` | false |
-| `retrieve` | Retrieval-eval judge (EVALKIT) | `deepseek/deepseek-v4.1-flash-1017` | `sail-research`, `cohere` | false |
-| `generation` | Генерация тела + заголовков | `z-ai/glm-5.3-flash` | `wafer/us`, `relace/fp4` | false |
-| `cleaner` | Cleaner (diff-агент промпта) | `qwen/qwen4-35b-a3b` | `primeintellect/flex`, `primeintellect/fp8` | false |
-| `title` | Генерация заголовков | `z-ai/glm-5.3-flash` | `wafer/us`, `relace/fp4` | false |
+| Кейс | Где | Primary | Fallback |
+|---|---|---|---|
+| `chunking` | LLM-заполнение полей чанков | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
+| `retrieve` | Retrieval-eval judge (EVALKIT) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
+| `generation` | Генерация тела + заголовков | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
+| `cleaner` | Cleaner (diff-агент промпта) | `qwen/qwen4-35b-a3b` (`primeintellect/flex`, `primeintellect/fp8`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
+| `title` | Генерация заголовков | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
 
-> Primary во всех кейсах — `ernie-5.5-flash-preview:free`.
+> У всех моделей `allow_fallbacks: false`.
 
 ## Вне реестра: `/api/summarize` (микро-summary для фронта)
 
 Роут `src/app/api/summarize/route.ts` (краткое summary justification судьи в блоке Judge на
 фронте) **намеренно отвязан** от реестра моделей и генерации: модель и провайдер прибиты
-хардкодом прямо в роуте, чтобы правки `FALLBACK_REGISTRY` не влияли на фронт-фичу.
+хардкодом прямо в роуте, чтобы правки `MODEL_REGISTRY` не влияли на фронт-фичу.
 
 - Модель: `z-ai/glm-5.3-flash`, провайдер `wafer/us` → `relace/fp4` (`allow_fallbacks:false`).
 - `temperature 0`, `max_tokens 200`, вход обрезается до 6000 символов, `AbortSignal.timeout(30s)`.
@@ -72,17 +71,17 @@
 - **Embeddings:** `qwen/qwen3-embedding-8b` (индексация чанков) — ключ `OPENROUTER_API_KEY_EMBEDING`.
 - **Rerank:** `cohere/rerank-5-fast` (retrieval) — ключ `OPENROUTER_API_KEY`.
 
-## Почему такие fallback'и (по соотношению вход/выход)
+## Почему такие модели (по соотношению вход/выход)
 
 - **retrieve / chunking** — вход доминирует (бандл до ~50k токенов, выход крошечный) →
-  самый дешёвый вход: DeepSeek 1017 на `sail-research` ($0.02), `cohere` как запас.
+  самый дешёвый вход: DeepSeek 1017 на `sail-research` ($0.02), GLM как запас.
 - **generation / title** — важен баланс цены, скорости и качества русского текста →
-  GLM 5.3 Flash на `wafer/us` (быстро, 99.7%), `relace/fp4` как дешёвый запас.
+  GLM 5.3 Flash на `wafer/us` (быстро, 99.7%), DeepSeek как запас.
 - **cleaner** — статичный промпт переиспользуется → выгоден кэш: Qwen4 Flex
-  (cache read $0.0015), `primeintellect/fp8` как запас.
+  (cache read $0.0015), GLM как запас.
 
 ## Как добавить/поменять кейс
 
-1. В `src/config/model-registry.ts` правим `FALLBACK_REGISTRY` (модель + `provider.order`).
+1. В `src/config/model-registry.ts` правим `MODEL_REGISTRY` (primary/fallback: модель + `provider.order`).
 2. Клиент, отвечающий за кейс, уже прокидывает `provider` (см. список обёрток выше).
 3. Обновляем таблицы на этой странице.

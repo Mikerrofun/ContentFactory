@@ -458,9 +458,8 @@ updatePipelineRun(generated)
 
 Модели generation (body/title/cleaner) переведены на **дешёвый fallback с жёстко прибитым провайдером** — чтобы OpenRouter не уводил запросы на дорогих провайдеров. Источник правды — реестр `src/config/model-registry.ts`, подробности — `docs/models.md`.
 
-- **Primary везде — `baidu/ernie-5.5-flash-preview:free`** (бесплатная, качество ок), задаётся в `.env` → `LLM_MODEL`.
-- **Fallback — по «случаям» (per-task)** из `FALLBACK_REGISTRY`:
-  - `generation` / `title` → `z-ai/glm-5.3-flash`, провайдеры `wafer/us`, `relace/fp4` (`allow_fallbacks:false`).
-  - `cleaner` → `qwen/qwen4-35b-a3b`, провайдеры `primeintellect/flex`, `primeintellect/fp8` (`allow_fallbacks:false`).
-- В запрос OpenRouter уходит объект `"provider": { "order": [...], "allow_fallbacks": false }` — клиент `BodyGeneration/lib/openrouter.ts` прокидывает его; `chatWithFallback` берёт fallback-модель и провайдер из реестра по `deps.case` (по умолчанию `generation`).
+- **Primary + fallback — по «случаям» (per-task)** из `MODEL_REGISTRY` (у обеих моделей прибит провайдер):
+  - `generation` / `title` → primary `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`), fallback `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`).
+  - `cleaner` → primary `qwen/qwen4-35b-a3b` (`primeintellect/flex`, `primeintellect/fp8`), fallback `z-ai/glm-5.3-flash`.
+- В запрос OpenRouter уходит объект `"provider": { "order": [...], "allow_fallbacks": false }` — клиент `BodyGeneration/lib/openrouter.ts` прокидывает его; `chatWithFallback` берёт primary/fallback-модель и провайдеры из реестра по `deps.case` (по умолчанию `generation`).
 - Cleaner в оркестраторе (`Generation/index.ts`) получил свой `chatCleaner` с `case: "cleaner"` (кэш статичного промпта, cache read $0.0015).

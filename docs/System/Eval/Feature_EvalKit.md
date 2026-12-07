@@ -43,8 +43,8 @@ EVAL_KIT_ENABLED: bool(false),
 
 ```ts
 // src/features/retrieval/eval/config.ts
-export const JUDGE_MODEL = config.LLM_MODEL;                       // ernie 5.5
-export const JUDGE_FALLBACK_MODEL = getFallback("retrieve").model; // DeepSeek 1017 (реестр)
+export const JUDGE_MODEL = getCase("retrieve").primary.model;          // DeepSeek 1017 (реестр)
+export const JUDGE_FALLBACK_MODEL = getCase("retrieve").fallback.model; // GLM 5.3 Flash (реестр)
 export const JUDGE_PROMPT_VERSION = "retrieval-eval-judge-v2";
 export const JUDGE_MAX_TOKENS = 6500;
 export const JUDGE_ATTEMPTS = 3;        // сеть: primary retry
@@ -232,7 +232,7 @@ evalRetrieve(result, trace)↓
      buildTrackerSnapshot(result, trace, date) → TrackerSnapshot↓
      judgeBundle(result, trace)↓
        buildJudgeMessages(context + composition + counters + truncated + trace)↓
-       evalChatJSONWithFallback (primary ernie → fallback glm, ключ EVALKIT)↓
+       evalChatJSONWithFallback (primary deepseek → fallback glm, ключ EVALKIT)↓
        judgeAnswerSchema.safeParse → {4 шкалы, reasoning} | повтор с текстом ошибки↓
      toMetrics → {4 шкалы, composite}↓
      writeReport(snapshot, report|err) → docs/.../eval/report/<id>.<dt>.md↓

@@ -11,7 +11,7 @@
 - `src/db/prisma.ts` — singleton Prisma (driver adapter).
 - `prisma/schema.prisma` — модели/enum, стиль; сюда добавим таблицу.
 - `prisma/migrations/*/migration.sql` — стиль SQL-миграций (пример: `20261130173800_drop_case_hero_sourceproof`).
-- `src/config/env.ts` — `EVAL_KIT_ENABLED`, `RETRIEVE_TRACE`, `EMBEDDING_MODEL`, `LLM_MODEL`.
+- `src/config/env.ts` — `EVAL_KIT_ENABLED`, `RETRIEVE_TRACE`, `EMBEDDING_MODEL`; модели judge — в реестре `config/model-registry.ts`.
 - `docs/System/Eval/EvalPlan.md` — план 1 (eval Kit); план 2 зависит от `eval/index.ts` и `eval/final.ts` из плана 1.
 
 ## 2. Цель
