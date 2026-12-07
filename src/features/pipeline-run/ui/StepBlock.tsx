@@ -48,6 +48,7 @@ export function StepBlock({
     <div
       className={cn("rounded-xl border bg-slate-900/50 transition-colors", STATUS_RING[status])}
       data-step={stepId}
+      data-clickable={clickable ? "true" : "false"}
     >
       <button
         type="button"

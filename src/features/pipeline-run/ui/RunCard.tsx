@@ -104,6 +104,7 @@ export function RunCard({
             onClick={onRemove}
             className="text-[11px] text-slate-600 hover:text-red-400"
             title="Убрать карточку"
+            data-snapshot-hide
           >
             ✕
           </button>

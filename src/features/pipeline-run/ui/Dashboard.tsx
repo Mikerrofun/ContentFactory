@@ -80,6 +80,7 @@ export function Dashboard() {
               type="button"
               onClick={clearAll}
               className="rounded-md border border-slate-800 px-2.5 py-1 text-xs text-slate-500 hover:border-red-800 hover:text-red-400"
+              data-snapshot-hide
             >
               Очистить всё
             </button>

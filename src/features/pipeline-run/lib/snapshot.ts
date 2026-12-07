@@ -43,6 +43,9 @@ function toBase64(buffer: ArrayBuffer): string {
 // каждый шаг в <details>, чтобы контент оставался доступен без JS.
 function stepsToDetails(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>(`[${STEP_ATTR}]`).forEach((step) => {
+    // В живом дашборде раскрываются только завершённые шаги (done/error) — в
+    // статике оставляем так же, чтобы «ожидание» не открывалось в пустоту.
+    if (step.getAttribute("data-clickable") !== "true") return;
     const button = step.querySelector(":scope > button");
     if (!button) return;
     const stepId = step.getAttribute(STEP_ATTR) ?? "";
