@@ -104,7 +104,7 @@ const forward = (evt: PipelineEvent): void => {
   try { box.controller.enqueue(encoder.encode(`event: ${evt.type}\ndata: ${JSON.stringify(evt)}\n\n`)); }
   catch { box.closed = true; }
 };
-// стрим не висит вечно — дефолт 20 мин (PIPELINE_RUN_TIMEOUT_MS)
+// стрим не висит вечно — дефолт 25 мин (PIPELINE_RUN_TIMEOUT_MS)
 await Promise.race([
   Promise.allSettled(targets.map((a) => runPipeline(pillar, { mode, onEvent: forward }, a))),
   new Promise<void>((r) => setTimeout(r, RUN_TIMEOUT_MS)),
@@ -136,8 +136,8 @@ export async function DELETE(req: Request) {
 Бесконечного цикла в коде нет, но у LLM-вызовов не было общего дедлайна — только `AbortSignal.timeout(120000)` на каждый fetch × ретраи (до ~18 мин на шаг). Итог — «зависание». Сделал следующее:
 
 **1) Общий дедлайн + отмена (AbortSignal) во всех LLM-прогонах:**
-- Generation (G1..G7): `GEN_RUN_TIMEOUT_MS` (дефолт 12 мин, env). `runGeneration` создаёт `AbortController`, `signal` идёт во все chat/chatTemp/chatCleaner; `finally → clearTimeout`.
-- **Дедлайны по шагам** (`STEP_TIMEOUTS`): cleaner 4 / drafts 3 / judge 2 / title 1 мин. Каждый шаг получает дочерний `AbortSignal` (`withStepDeadline`) и падает сам с понятной ошибкой («cleaner: превышен дедлайн шага (4 мин)»), не дожидаясь корневого. Сумма (10 мин) < корневого (12 мин).
+- Generation (G1..G7): `GEN_RUN_TIMEOUT_MS` (дефолт 15 мин, env). `runGeneration` создаёт `AbortController`, `signal` идёт во все chat/chatTemp/chatCleaner; `finally → clearTimeout`.
+- **Дедлайны по шагам** (`STEP_TIMEOUTS`): cleaner 5 / drafts 5 / judge 5 / title 5 мин. Каждый шаг получает дочерний `AbortSignal` (`withStepDeadline`) и падает сам с понятной ошибкой («cleaner: превышен дедлайн шага (5 мин)»), не дожидаясь корневого. Корневой кап (15 мин) — общий предохранитель.
 
 ```ts
 // src/features/generation/Generation/index.ts
@@ -177,7 +177,7 @@ catch (e) { lastError = (e as Error).message.slice(0, 300); lastDiff = null; con
 if (!content) throw new RetryableError("OpenRouter: пустой ответ модели ...", 502);
 ```
 
-**4) Внешний кап стрима (страховка):** `PIPELINE_RUN_TIMEOUT_MS` (дефолт 20 мин) в роуте — `Promise.race` закрывает SSE, даже если что-то ещё зависнет; фронт по закрытию делает `markRunningAsError`. Внешний кап всегда больше суммы внутренних (eval 5 + gen 12 + запас).
+**4) Внешний кап стрима (страховка):** `PIPELINE_RUN_TIMEOUT_MS` (дефолт 25 мин) в роуте — `Promise.race` закрывает SSE, даже если что-то ещё зависнет; фронт по закрытию делает `markRunningAsError`. Внешний кап всегда больше суммы внутренних (eval 5 + gen 15 + запас).
 
 **5) Устойчивость записи в БД:** если прогон удалили (сняли карточку) во время фоновой работы, `updatePipelineRun` и `saveRetrievalBundle` терпимо относятся к исчезнувшему `PipelineRun` (Prisma `P2025`/`P2003`) — пишут warn и не роняют пайплайн (хелпер `src/features/pipeline/lib/prisma-errors.ts`).
 
@@ -300,7 +300,7 @@ reader done / onError↓onStreamClosed → markRunningAsError("поток зак
 2. **`cost`/`fileRefs`/`onEvent`/`mode` опциональны** — обратная совместимость: CLI и старые тесты не тронуты.
 3. **Type-only импорт `PipelineObserver`** — нет runtime-цикла `pipeline ↔ generation`.
 4. **Старт стора с пустого + hydrate в `useEffect`** — устраняет hydration mismatch без `dynamic`/`runtime` (Next 16 `cacheComponents`).
-5. **Дедлайны в корне (gen 12 мин + по шагам, eval 5 мин) + `Promise.race(20 мин)` + `markRunningAsError`** — UI не «висит»; зависший LLM обрывается по AbortError, карточку можно прервать и удалить.
+5. **Дедлайны в корне (gen 15 мин + по шагам, eval 5 мин) + `Promise.race(25 мин)` + `markRunningAsError`** — UI не «висит»; зависший LLM обрывается по AbortError, карточку можно прервать и удалить.
 6. **DELETE через `prisma.pipelineRun.delete`** — каскад уже в схеме, отдельная чистка детей не нужна.
 7. **Реестр `controllers` по runId + `abortRun`** — точечное прерывание конкретного прогона (для batch рвёт весь стрим — компромисс).
 
@@ -323,10 +323,10 @@ reader done / onError↓onStreamClosed → markRunningAsError("поток зак
 - `src/app/page.tsx` — дашборд.
 
 Env (все опциональны, есть дефолты):
-- `GEN_RUN_TIMEOUT_MS` (12 мин) — корневой дедлайн generation.
-- `CLEANER_STEP_TIMEOUT_MS` (4 мин) / `DRAFTS_STEP_TIMEOUT_MS` (3 мин) / `JUDGE_STEP_TIMEOUT_MS` (2 мин) / `TITLE_STEP_TIMEOUT_MS` (1 мин) — дедлайны по шагам (`STEP_TIMEOUTS`).
+- `GEN_RUN_TIMEOUT_MS` (15 мин) — корневой дедлайн generation.
+- `CLEANER_STEP_TIMEOUT_MS` (5 мин) / `DRAFTS_STEP_TIMEOUT_MS` (5 мин) / `JUDGE_STEP_TIMEOUT_MS` (5 мин) / `TITLE_STEP_TIMEOUT_MS` (5 мин) — дедлайны по шагам (`STEP_TIMEOUTS`).
 - `EVAL_RUN_TIMEOUT_MS` (5 мин) — дедлайн eval judge.
-- `PIPELINE_RUN_TIMEOUT_MS` (20 мин) — внешний кап SSE-стрима (всегда больше суммы внутренних).
+- `PIPELINE_RUN_TIMEOUT_MS` (25 мин) — внешний кап SSE-стрима (всегда больше суммы внутренних).
 
 ## Преимущества
 
@@ -334,7 +334,7 @@ Env (все опциональны, есть дефолты):
 - ✅ Стоимость шага + нарастающий итог (usage.cost, free → $0).
 - ✅ Cleaner v2 (diff + % + версия + maxTokens, без дампа промпта); Drafts (угол/пиллары/легенда); Judge (**2 раздельных сравнения**, метки `draft N`, winner/justification + версия, краткий summary микро-моделью + чистимый полный текст).
 - ✅ Delete: карточка + БД (каскад), прерывание зависшего прогона.
-- ✅ Нет hydration mismatch и «вечного спиннера» (внутренние дедлайны: gen 12 мин + по шагам, eval 5 мин; внешний cap 20 мин + finalize).
+- ✅ Нет hydration mismatch и «вечного спиннера» (внутренние дедлайны: gen 15 мин + по шагам, eval 5 мин; внешний cap 25 мин + finalize).
 - ✅ Бэкенд-изменения минимальны/аддитивны; схема БД и модели не тронуты.
 
 ---
@@ -348,4 +348,4 @@ Env (все опциональны, есть дефолты):
 3. **`chatText` timeout = 120с** (45с мало).
 4. **Primary deepseek + fallback glm** — теперь это дефолт реестра (`chunking`/`retrieve`), env-override больше не нужен.
 5. **6 ретраев на якорь** с растущим backoff + `process.on('unhandledRejection'/'uncaughtException')`.
-6. Для frontend-прогона: `PIPELINE_RUN_TIMEOUT_MS` (дефолт 20 мин) — внешний кап стрима; внутренние дедлайны: generation 12 мин (`GEN_RUN_TIMEOUT_MS`) + по шагам (`STEP_TIMEOUTS`: cleaner 4 / drafts 3 / judge 2 / title 1), eval 5 мин (`EVAL_RUN_TIMEOUT_MS`). Внешний кап всегда больше суммы внутренних. Если что-то зависло — стрим сам закроется, карточку можно удалить.
+6. Для frontend-прогона: `PIPELINE_RUN_TIMEOUT_MS` (дефолт 25 мин) — внешний кап стрима; внутренние дедлайны: generation 15 мин (`GEN_RUN_TIMEOUT_MS`) + по шагам (`STEP_TIMEOUTS`: cleaner 5 / drafts 5 / judge 5 / title 5), eval 5 мин (`EVAL_RUN_TIMEOUT_MS`). Внешний кап (25 мин) больше суммы внутренних (eval 5 + generation 15 = 20 мин). Если что-то зависло — стрим сам закроется, карточку можно удалить.
