@@ -13,7 +13,7 @@ export const LLM_CONCURRENCY = config.LLM_CONCURRENCY;
 
 // Основная модель: 3 попытки с бэкоффом; фоллбэк — без ретраев.
 export const LLM_ATTEMPTS = 3;
-export const LLM_BACKOFF_MS = 1500;
+export const LLM_BACKOFF_MS = 1000;
 
 // Повтор запроса при невалидном JSON/ответе (тем же промптом).
 export const VALIDATE_ATTEMPTS = 3;

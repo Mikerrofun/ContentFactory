@@ -28,7 +28,7 @@ docs/
 ├── PROJECT_MAP.md              ← этот файл (карта всей документации)
 ├── models.md                   ← какие модели/провайдеры OpenRouter для каких задач (реестр кейсов)
 ├── TZ/                         ← исходный бриф и оглавление ТЗ
-├── System/                     ← системные доки: план, архитектура, этапы 1–6
+├── System/                     ← системные доки: план, архитектура, этапы 1–6, frontend (Pipeline-Run, SSE)
 ├── Facts:Case:Best/            ← базовый контент-сырьё (6 типов чанков)
 ├── Features(steps)/            ← планы и фичи чанкинга по типам + retrieval/generation
 ├── Info_ForGeneration/         ← промпты, правила, маркеры, скиллы для генерации
@@ -41,6 +41,7 @@ docs/
 - «Как собирается контекст (retrieval)» → `System/Retrieval/*`, `Features(steps)/Retrieval/*`.
 - «Как генерируется пост» → `System/Generation/*`, `Features(steps)/Generation/*`, `System/Prompt/prompt.md`.
 - «Правила качества/стиля/метрики» → `System/Metrics/metrics.md`, `Info_ForGeneration/*`.
+- «Фронт/дашборд прогонов (SSE)» → `System/frontend/frontendPipeline/feature.md` (+ `frontenPipeline_Plan.md`).
 
 ---
 
@@ -144,6 +145,13 @@ docs/
 | `System/Eval/Feature_EvalKit.md` | Фича-описание | Реализация EvalKit: 1 прогон = 1 строка `EvalRun` + файл-отчёт; judge+zod, `evalChatJSONWithFallback` (ernie→glm). |
 | `System/Pipeline/featurePipeline.md` | Фича-описание | Оркестратор 5 шагов: pick→retrieve→eval→generate→save. `src/features/pipeline/`, `pickAnchorByPillar`, EvalRun всегда (force). |
 | `System/Pipeline/PipelineRun.md` | Служебное | Запуск pipeline: `npm run pipeline -- PROOF [topic] [format]`; DI, поток 5 шагов, `pipelineRunId`. |
+
+### 3.10 Frontend / Pipeline-Run (дашборд, SSE)
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `System/frontend/frontendPipeline/frontenPipeline_Plan.md` | План/TЗ | Полный план фичи: контракт SSE-событий, поля, UI-структура, FSD-раскладка. |
+| `System/frontend/frontendPipeline/feature.md` | Фича-описание | Реализация: SSE-контракт, `emit`+`totalCost`, cost/usage, cleaner v2, angleId/pillars, judge cost/version, роуты `/api/anchors` + `/api/pipeline/run` (POST SSE + DELETE), стор (localStorage), UI, дедлайны без зависаний (gen/eval 5 мин, route 7 мин), карта файлов/env. |
 
 ---
 

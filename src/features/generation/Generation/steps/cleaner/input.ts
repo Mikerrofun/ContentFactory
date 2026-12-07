@@ -11,11 +11,11 @@ export async function loadPromptDraft(generatedPostId: string): Promise<string> 
   return row.promptDraft;
 }
 
-export async function loadCleanerPrompt(): Promise<string> {
+export async function loadCleanerPrompt(): Promise<{ text: string; version: string }> {
   const row = await prisma.promptGenerationsFiles.findUnique({
     where: { name: CLEANER_PROMPT_FILE },
-    select: { text: true },
+    select: { text: true, fileVersion: true },
   });
   if (!row) throw new Error(`Промпт-файл ${CLEANER_PROMPT_FILE} не найден в БД`);
-  return row.text;
+  return { text: row.text, version: row.fileVersion };
 }

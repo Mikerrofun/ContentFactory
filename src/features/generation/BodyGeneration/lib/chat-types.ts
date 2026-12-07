@@ -22,6 +22,8 @@ export interface ChatResult {
   text: string;
   model: string;
   fallback: boolean;
+  // Стоимость вызова (USD; free-модель → 0/undefined).
+  cost?: number;
 }
 
 // DI-функция chat (мок для тестов).
@@ -34,6 +36,8 @@ export interface ChatDeps {
   maxTokens?: number;
   model?: string;
   fallbackModel?: string;
+  // Общий дедлайн/отмена прогона: пробрасывается в fetch (AbortSignal).
+  signal?: AbortSignal;
   // Кейс из реестра (fallback-модель + провайдер). По умолчанию "generation".
   case?: ModelCase;
 }

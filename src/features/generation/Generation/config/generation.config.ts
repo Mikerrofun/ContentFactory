@@ -45,11 +45,25 @@ export const JUDGE_RULES_FILE = "Generation_Judge_Rules";
 // Имя микропромпта чистильщика в PromptGenerationsFiles (G2).
 export const CLEANER_PROMPT_FILE = "Generation_Cleaner_Prompt";
 
+// Вывод cleaner увеличен под большие SEARCH/REPLACE диффы (G2 v2).
+export const CLEANER_MAX_TOKENS = 15000;
+
+// Доля потери длины при чистке (0..1). Формула — здесь (G2 v2, для UI «что поменял + %»).
+export function cleanerLossRatio(original: string, cleaned: string): number {
+  if (original.length === 0) return 0;
+  const drop = (original.length - cleaned.length) / original.length;
+  return Math.max(0, Math.min(1, drop));
+}
+
 // Попытки судьи (G5) при невалидном JSON-вердикте.
 export const JUDGE_MAX_ATTEMPTS = 3;
 
 // Попытки cleaner (G2) при невалидном diff/guard.
 export const CLEANER_MAX_ATTEMPTS = 3;
+
+// Корневой дедлайн всего шага Generation (G1..G7): если LLM (напр. судья G4/G5) зависает,
+// прогон падает по AbortError за GEN_RUN_TIMEOUT_MS, а не висит. Переопределяется env.
+export const GEN_RUN_TIMEOUT_MS = Number(process.env.GEN_RUN_TIMEOUT_MS) || 5 * 60 * 1000;
 
 // Guard cleaner (G2): допустимые потери при чистке (доли от оригинала).
 export const CLEANER_MAX_LEN_DROP = 0.3; // потеря длины > 30% → fail

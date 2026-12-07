@@ -6,12 +6,14 @@ import type {
   GenerationInput,
   Pillar,
   PostType,
+  PromptFileRef,
   PromptSection,
 } from "../../BodyGeneration/types/generation.types";
 import type { GenerateTitleFn } from "../../title/types/title.types";
 import type { CleanerResult } from "../steps/cleaner/types";
 import type { JudgeStepRecord } from "../steps/judge/types";
 import type { ChatTempFn } from "../steps/multi/types";
+import type { PipelineObserver } from "@/features/pipeline/events";
 
 // Статус шага Generation (совпадает с enum GeneratedPostStatus в schema.prisma).
 export type GeneratedPostStatus =
@@ -30,6 +32,9 @@ export interface Draft {
   text: string;
   temperature: number;
   instruction: string;
+  // Угол (id) и его 2 пиллара — из пула DRAFT_ANGLES (для аудита/легенды).
+  angleId: string;
+  pillars: string[];
   // Модель, которая реально сгенерировала драфт (основная или fallback).
   model: string;
   fallback: boolean;
@@ -74,14 +79,17 @@ export interface GenerationDeps {
   chatTemp?: ChatTempFn;
   // Cleaner-вызов (свой кейс cleaner из реестра).
   chatCleaner?: ChatFn;
+  // Наблюдатель событий прогона (SSE). Опциональный.
+  onEvent?: PipelineObserver;
   // G1: сборка промпта (по умолчанию assembleStep).
   assemble?: (input: GenerationInput) => Promise<string>;
   // G2: cleaner читает promptDraft из БД по id; ok=false → откат (prompt не пишем).
   cleanPrompt?: (generatedPostId: string, chat: ChatFn) => Promise<CleanerResult>;
   generateDrafts?: (cleanPrompt: string, chatTemp: ChatTempFn, pillar: Pillar, seed?: string) => Promise<Draft[]>;
-  judge?: (drafts: Draft[], chat: ChatFn) => Promise<{ winner: Draft; steps: JudgeStepRecord[] }>;
+  judge?: (drafts: Draft[], chat: ChatFn) => Promise<{ winner: Draft; steps: JudgeStepRecord[]; promptFileVersion: string; cost: number }>;
   generateTitle?: GenerateTitleFn;
   loadTitleFiles?: () => Promise<Map<string, string>>;
+  loadTitleRefs?: () => Promise<PromptFileRef[]>;
   // G1: createGeneratedPost пишет promptDraft + status=assembled.
   createGeneratedPost?: (meta: {
     pipelineRunId: string | null;

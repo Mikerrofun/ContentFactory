@@ -20,6 +20,9 @@ export const JUDGE_BACKOFF_MS = 1000;
 // Повтор запроса при невалидном ответе (тем же промптом).
 export const JUDGE_VALIDATE_ATTEMPTS = 3;
 
+// Корневой дедлайн judge (G-eval): при зависании LLM judge падает по AbortError, а не висит.
+export const EVAL_RUN_TIMEOUT_MS = Number(process.env.EVAL_RUN_TIMEOUT_MS) || 5 * 60 * 1000;
+
 // Корень записи отчёта (относительно cwd — `npm run retrieve` из корня репо).
 export const EVAL_REPORT_DIR = "docs/System/Retrieval/eval/report";
 

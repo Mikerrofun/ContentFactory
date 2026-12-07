@@ -1,0 +1,340 @@
+---
+
+**Дата:** 07.12.2026
+**Теги:** #features #pipeline-run #sse #observability #frontend
+
+---
+
+## 1. Зачем
+
+Пайплайн (`retrieve → eval → G1..G7`) умел бежать только из CLI (`npm run pipeline`) и молча писать в БД. Нельзя было:
+- запустить прогон из браузера и **видеть шаги в реальном времени** (а не ждать финал);
+- понять, **сколько стоит** каждый шаг и прогон целиком (usage.cost парсился только у eval);
+- увидеть **что именно** сделал cleaner (SEARCH/REPLACE + % потери), какой **угол/пиллар** у каждого драфта, **слепой** ли судья и **кто победил**;
+- **удалить** зависший/ненужный прогон (он висел в БД и в UI).
+
+Плюс UX-баги: hydration mismatch (SSR vs localStorage) и «вечный спиннер», если прогон завис на judge (G4/G5) — поток не закрывался.
+
+## 2. Где/что уже было
+
+Задача была **не писать новую генерацию**, а достроить наблюдаемость и фронт поверх готового:
+
+- `runPipeline(pillar, deps, anchorOverride?)` — оркестратор 5 шагов, DI-friendly. `src/features/pipeline/index.ts`.
+- `runGeneration(input, deps)` — G1..G7, DI через `GenerationDeps`. `src/features/generation/Generation/index.ts`.
+- `chatWithFallback` / `chatText` — primary ernie → fallback glm, `withRetry(3)`, `AbortSignal.timeout(120000)`.
+- `evalChatJSON` — УЖЕ парсил `usage.cost` (образец для генерации). `src/features/retrieval/eval/llm.ts`.
+- `prisma` (singleton). `src/db/prisma.ts`. Каскад `onDelete: Cascade` по цепочке PipelineRun → bundle/eval/post → promptFiles/draftJudge → steps **уже был**.
+- FSD + `cn()` (`clsx`+`tailwind-merge`). `src/shared/lib/utils.ts`.
+- Next 16 / React 19 / Tailwind v4, `nextConfig.cacheComponents` (нельзя `dynamic`/`runtime` в роутах).
+
+DI-поверхность `PipelineDeps`/`GenerationDeps` **не ломал**, а расширил опционально (`mode?`, `onEvent?`, `loadTitleRefs?`, `cost?`, `fileRefs?`).
+
+## 3. Реализация (стыковка бэкенда с фронтом)
+
+### 3.1 Контракт событий — что фронт получает по SSE
+
+```ts
+// src/features/pipeline/events.ts
+export type RunMode = "exact" | "random" | "batch";
+export type RunStep = "bundle" | "eval" | "assembled" | "cleaned" | "drafts" | "judge" | "title" | "final";
+
+export type PipelineEvent =
+  | { type: "run_start"; runId: string; mode: RunMode; pillar: Pillar; anchorId: string }
+  | { type: "bundle"; runId: string; context: string; chunks: ContextChunk[]; composition: Composition;
+      counters: Counters; proxy: ProxyMetrics; truncated: boolean; trace: Trace | null; cost: number }
+  | { type: "eval"; runId: string; coherence: number | null; coverage: number | null; legibility: number | null;
+      noise: number | null; composite: number | null; reasoning: Record<string, string> | null;
+      judgeModel: string | null; cost: number; error: string | null }
+  | { type: "assembled"; runId: string; promptFiles: PromptFileRef[]; cost: number }
+  | { type: "cleaned"; runId: string; ok: boolean; percent: number | null; version: string | null;
+      maxTokens: number; blocks: DiffBlock[]; cost: number }
+  | { type: "drafts"; runId: string; legend: Record<string, string[]>; drafts: Draft[]; cost: number }
+  | { type: "judge"; runId: string; winnerLabel: string; promptFileVersion: string; steps: JudgeStepRecord[]; cost: number }
+  | { type: "title"; runId: string; title: string; model: string; files: PromptFileRef[]; cost: number }
+  | { type: "done"; runId: string; title: string; body: string; model: string; fallback: boolean;
+      status: "done"; cost: number; totalCost: number }
+  | { type: "error"; runId: string; step: RunStep | "run"; message: string };
+
+export type PipelineObserver = (evt: PipelineEvent) => void;
+```
+
+Фронт зеркалит этот union в `model/types.ts` как `SSEEvent` — парсер и стор работают по одному контракту.
+
+### 3.2 Бэкенд: один `emit` копит totalCost и пробрасывается в generation
+
+```ts
+// src/features/pipeline/index.ts
+let totalCost = 0;
+const emit = (evt: PipelineEvent): void => {
+  if ("cost" in evt && typeof evt.cost === "number") totalCost += evt.cost;
+  deps.onEvent?.(evt);
+};
+const runId = await createRun({ pillar, anchorId });
+emit({ type: "run_start", runId, mode: deps.mode ?? "exact", pillar, anchorId });
+// retrieve → emit bundle(cost 0) → eval → emit eval(cost) →
+const gen = await makeGeneration({ /* ... */ }, { chat: deps.chat, onEvent: emit }); // G1..G7 через тот же emit
+emit({ type: "done", runId, /* ... */ cost: 0, totalCost });
+```
+
+### 3.3 Бэкенд: эмит шагов G1..G7
+
+```ts
+// src/features/generation/Generation/index.ts
+const emit = deps.onEvent ? (evt) => { if (flow.pipelineRunId) deps.onEvent?.(evt); } : undefined;
+emit?.({ type: "assembled", runId: flow.pipelineRunId!, promptFiles: await collectUsedPromptFiles(), cost: 0 });
+
+let cleanerCost = 0;
+const chatCleanerTracked: ChatFn = async (m) => { const r = await chatCleaner(m); cleanerCost += r.cost ?? 0; return r; };
+const cleaned = await doClean(flow.generatedPostId, chatCleanerTracked);
+emit?.({ type: "cleaned", runId: flow.pipelineRunId!, ok: cleaned.ok, percent: cleaned.percent ?? null,
+         version: cleaned.version ?? null, maxTokens: cleaned.maxTokens ?? CLEANER_MAX_TOKENS,
+         blocks: cleaned.blocks ?? [], cost: cleanerCost });
+// drafts (chatTempTracked → draftsCost), judge (judged.cost), title (titleOut.cost)
+```
+
+### 3.4 Роуты (Next 16, без `dynamic`/`runtime`)
+
+```ts
+// src/app/api/pipeline/run/route.ts  (POST — SSE)
+const stream = new ReadableStream<Uint8Array>({
+  start(c) { box.controller = c; }, cancel() { box.closed = true; },
+});
+const forward = (evt: PipelineEvent): void => {
+  if (box.closed || !box.controller) return;
+  try { box.controller.enqueue(encoder.encode(`event: ${evt.type}\ndata: ${JSON.stringify(evt)}\n\n`)); }
+  catch { box.closed = true; }
+};
+// стрим не висит вечно — дефолт 7 мин (PIPELINE_RUN_TIMEOUT_MS)
+await Promise.race([
+  Promise.allSettled(targets.map((a) => runPipeline(pillar, { mode, onEvent: forward }, a))),
+  new Promise<void>((r) => setTimeout(r, RUN_TIMEOUT_MS)),
+]);
+// finally → close()
+```
+
+```ts
+// src/app/api/pipeline/run/route.ts  (DELETE — удаление прогона, каскад по FK)
+export async function DELETE(req: Request) {
+  const id = new URL(req.url).searchParams.get("id");
+  if (!id) return Response.json({ error: "id обязателен" }, { status: 400 });
+  try { await prisma.pipelineRun.delete({ where: { id } }); } catch { /* уже удалён */ }
+  return Response.json({ ok: true });
+}
+```
+
+```ts
+// src/app/api/anchors/route.ts  (GET) — case/knowledge, группы по pillar, без text
+```
+
+### 3.5 Дедлайны и устойчивость (без зависаний) — в корне
+
+Бесконечного цикла в коде нет, но у LLM-вызовов не было общего дедлайна — только `AbortSignal.timeout(120000)` на каждый fetch × ретраи (до ~18 мин на шаг). Итог — «зависание». Сделал три вещи:
+
+**1) Общий дедлайн + отмена (AbortSignal) во всех LLM-прогонах:**
+- Generation (G1..G7): `GEN_RUN_TIMEOUT_MS` (дефолт 5 мин, env). `runGeneration` создаёт `AbortController`, `signal` идёт во все chat/chatTemp/chatCleaner; `finally → clearTimeout`.
+
+```ts
+// src/features/generation/Generation/index.ts
+const runAbort = new AbortController();
+const timer = setTimeout(() => runAbort.abort(), GEN_RUN_TIMEOUT_MS);
+const signal = runAbort.signal;
+const chat = deps.chat ?? ((m) => chatWithFallback(m, { signal }));
+// finally { clearTimeout(timer); }
+```
+
+- Eval judge: `EVAL_RUN_TIMEOUT_MS` (дефолт 5 мин, env). `judgeBundle` создаёт `AbortController`, `signal` идёт в `evalChatJSONWithFallback(messages, { signal }, deps)`.
+
+```ts
+// src/features/generation/BodyGeneration/lib/llm.ts — signal в fetch + withRetry
+const p = deps.primary ?? buildChat(model, temperature, maxTokens, undefined, signal);
+const r = await withRetry(() => p(messages), { attempts: 3, backoffMs: 1500, signal });
+// chatText: signal ?? AbortSignal.timeout(120000)
+```
+
+`AbortError` не ретраится (`isRetryableError` → false) и `withRetry` проверяет `signal.aborted` → зависший вызов обрывается за секунды после дедлайна, прогон падает/откатывается.
+
+**2) Cleaner не роняет прогон:** сбой LLM (пустой ответ/лимит/транспорт) внутри `cleanPrompt` ловится и считается неудачной попыткой; после исчерпания — откат к assembled (`ok=false`), а не падение всего прогона.
+
+```ts
+// src/features/generation/Generation/steps/cleaner/index.ts
+try { const llm = await chat(messages); raw = llm.text; }
+catch (e) { lastError = (e as Error).message.slice(0, 300); lastDiff = null; continue; }
+// ... после цикла: return { text: assembled, ok: false, blocks: [], version, maxTokens }
+```
+
+**3) Пустой ответ модели — ретраебельный:** `chatText` на пустой `content` бросает `RetryableError(502)` → `withRetry` повторяет primary, затем срабатывает fallback (а не падает сразу).
+
+```ts
+// src/features/generation/BodyGeneration/lib/openrouter.ts
+if (!content) throw new RetryableError("OpenRouter: пустой ответ модели ...", 502);
+```
+
+**4) Внешний кап стрима (страховка):** `PIPELINE_RUN_TIMEOUT_MS` (дефолт 7 мин) в роуте — `Promise.race` закрывает SSE, даже если что-то ещё зависнет; фронт по закрытию делает `markRunningAsError`.
+
+## 4. UI (основная часть фичи)
+
+`src/features/pipeline-run/` (FSD). Чёрно-синяя тема (slate-950/blue), winner зелёный / loser красный в judge.
+
+### 4.1 Дерево компонентов
+
+```
+page.tsx (app)
+└─ Dashboard (ui/Dashboard.tsx)            ← useSyncExternalStore + hydrate + delete
+   ├─ header: totalCost + «N прогонов» + «Очистить всё»
+   ├─ RunLauncher (ui/RunLauncher.tsx)      ← режимы/пиллар/якоря/запуск
+   └─ RunGrid (ui/RunGrid.tsx)              ← до 3 карточек
+      └─ RunCard (ui/RunCard.tsx)           ← шапка (runId/режим/пиллар/якорь/totalCost/✕) + лента
+         └─ StepBlock ×8 (ui/StepBlock.tsx) ← статус + пошаговый collapse + стоимость
+            └─ blocks/*                     ← Bundle/Eval/Assembled/Cleaned/Drafts/Judge/Title/Final
+               └─ common/*                  ← Badge/Card/DiffView/KVTable/Legend
+```
+
+### 4.2 Стор (`model/store.ts`) — что умеет
+
+```ts
+// Внешний стор + useSyncExternalStore. Старт с ПУСТОГО стора (SSR = первый клиентский рендер).
+let state: StoreSnapshot = { runs: {}, expanded: {} };
+
+export function subscribe(l): () => void
+export function getSnapshot(): StoreSnapshot
+export function hydrateFromStorage(): void        // один раз в useEffect → читает localStorage
+export function upsert(evt: SSEEvent): void        // иммутабельно: totalCost += evt.cost; advance(); persist
+export function toggleExpanded(runId, stepId): void
+export function removeRun(runId): void             // только из стора
+export function clearAll(): void
+export function markRunningAsError(message): void  // running → error (активный шаг → error)
+```
+
+Ключевая логика `upsert`:
+- `run_start` → создаёт `RunState` (все шаги `pending`, `bundle` → `active`);
+- шаг-событие → `steps[step] = evt`, `advance(stepStatus, step)` (шаг → `done`, следующий `pending` → `active`);
+- `done` → `final` + `status=done`, `totalCost = max(accum, evt.totalCost)`;
+- `error` → активный шаг → `error`, `status=error`;
+- персист `localStorage cf.pipeline-run.v1` на каждый commit.
+
+### 4.3 SSE-клиент (`api/sse.ts`)
+
+```ts
+export function startRuns(input, { onEvent, onDone, onError }): RunHandle
+export function abortRun(runId): void   // точечное прерывание по runId (реестр controllers)
+```
+
+- `fetch('/api/pipeline/run', {method:'POST', body})` + `body.getReader()`;
+- буфер, `drain()` по `\n\n`, `parseFrame()` парсит `data:` JSON → `SSEEvent`;
+- при `run_start` кладёт `runId → AbortController` в реестр; при `done/error` удаляет;
+- `onDone` (поток закрылся) и `onError` → `Dashboard` вызывает `markRunningAsError`.
+
+### 4.4 Удаление прогона (RunCard ✕ → Dashboard.handleRemove)
+
+```tsx
+const handleRemove = (runId: string) => {
+  const run = snapshot.runs[runId];
+  if (run?.status === "running") abortRun(runId); // прервать зависший (AbortController.abort)
+  void deleteRunRequest(runId);                    // DELETE → prisma.pipelineRun.delete (CASCADE)
+  removeRun(runId);                                // убрать карточку + persist
+};
+```
+
+`api/delete.ts` — `deleteRunRequest(runId)` (DELETE, ошибку глотаем — карточку уберём всё равно).
+
+### 4.5 Блоки (`ui/blocks/*`) — что показывают
+
+- **Bundle** — context (details, свёрнут), chunks-бейджи (id/type/role/score), composition/counters (KVTable), proxy, trace 8 стадий (полоски).
+- **Eval** — 4 оценки 0–3 (бейджи, 2+ зелёный / 1 amber / 0 красный), composite, reasoning по каждой, judgeModel, error.
+- **Assembled** — список промпт-файлов (имя + версия), без полного промпта.
+- **Cleaned** — «чисти смело», версия, maxTokens, % потери, DiffView (− красный / + зелёный); `ok=false` → «откат к assembled».
+- **Drafts** — Legend (пиллар→углы) + 3 карточки (draft N, t, угол angleId, 2 пиллара, instruction в details, модель/fallback, текст).
+- **Judge** — «судья слепой», версия правил; **разделён на 2 сравнения** (карточки «сравнение 1/2»); метки только `draft N` (t/инструкция — в Drafts); победитель зелёный, проигравший красный; justification: краткий **summary** (микро-модель через `/api/summarize`) + очищенный полный текст в `details`.
+- **Title** — 1 заголовок + модель + файлы (имя + версия).
+- **Final** — статус, модель/fallback, заголовок, тело.
+
+### 4.6 StepBlock — статусы и раскрытие
+
+- `active` — пульсирующий синий border; `done` — зелёный, кликабелен; `pending` — серый; `error` — красный.
+- Раскрытие **по каждому шагу отдельно** (`expanded[runId][stepId]`), клик только у `done/error`.
+- Справа — стоимость шага (`formatCost`).
+
+### 4.7 Summary judge (микро-модель)
+
+- `api/summarize.ts` — `summarize(text)` → `POST /api/summarize`, кэш по тексту (без повторных вызовов).
+- `JudgeBlock` при монтировании карточки сравнения дёргает summary, показывает 1–2 предложения; полный justification — в `details` (очищенный, скролл).
+- Бэкенд `/api/summarize` — `chatWithFallback` (дешёвый primary, `maxTokens 200`), ключ только на сервере.
+
+## 5. Поток данных
+
+```
+RunLauncher.start()↓startRuns(input) → POST /api/pipeline/run (SSE)↓route: ReadableStream + forward(evt)↓runPipeline(pillar,{mode,onEvent:forward},anchorId)↓createRun → emit run_start↓retrieve → emit bundle↓eval → emit eval↓runGeneration(...,{onEvent:emit})↓G1 assembled↓G2 cleaned↓G3 drafts↓G4/G5 judge↓G6 title↓G7 → emit done(totalCost)↓forward → SSE `data:`↓store.upsert (totalCost+=cost, advance, persist)↓useSyncExternalStore → RunGrid/RunCard/StepBlock ре-рендер
+```
+
+Удаление:
+
+```
+Клик ✕↓handleRemove(runId)↓running? abortRun(runId)↓deleteRunRequest → DELETE ?id=↓prisma.pipelineRun.delete (CASCADE)↓store.removeRun → persist↓карточка исчезает
+```
+
+Обрыв/закрытие потока:
+
+```
+reader done / onError↓onStreamClosed → markRunningAsError("поток закрыт")↓running → error (активный шаг → error)↓спиннер гаснет, доступно удаление
+```
+
+Гидратация:
+
+```
+сервер: state пуст → 0 прогонов; клиент первый рендер: state пуст → 0 (совпадает)↓useEffect → hydrateFromStorage() → снапшот из localStorage↓ре-рендер с реальными прогонами (без mismatch)
+```
+
+## 6. Почему так, а не иначе
+
+1. **Один `emit` в pipeline → в generation** — totalCost в одном месте (bundle+eval+G-шаги), без дублей.
+2. **`cost`/`fileRefs`/`onEvent`/`mode` опциональны** — обратная совместимость: CLI и старые тесты не тронуты.
+3. **Type-only импорт `PipelineObserver`** — нет runtime-цикла `pipeline ↔ generation`.
+4. **Старт стора с пустого + hydrate в `useEffect`** — устраняет hydration mismatch без `dynamic`/`runtime` (Next 16 `cacheComponents`).
+5. **Дедлайны в корне (gen/eval 5 мин) + `Promise.race(7 мин)` + `markRunningAsError`** — UI не «висит»; зависший LLM обрывается по AbortError, карточку можно прервать и удалить.
+6. **DELETE через `prisma.pipelineRun.delete`** — каскад уже в схеме, отдельная чистка детей не нужна.
+7. **Реестр `controllers` по runId + `abortRun`** — точечное прерывание конкретного прогона (для batch рвёт весь стрим — компромисс).
+
+## Карта файлов и env
+
+Бэкенд (изменённые/новые):
+- `src/features/pipeline/events.ts` (new) — контракт событий.
+- `src/features/pipeline/{index,types}.ts` — `emit` + `mode`/`onEvent`.
+- `src/features/generation/Generation/{index,config/generation.config}.ts` — эмит G1..G7, `GEN_RUN_TIMEOUT_MS`.
+- `src/features/generation/Generation/steps/{cleaner,multi,judge}/*` — v2 cleaner, angleId/pillars, judge cost/version.
+- `src/features/generation/title/*` — model/files/cost, `loadTitleFileRefs`.
+- `src/features/generation/BodyGeneration/lib/{openrouter,llm,chat-types}.ts` — `usage.cost`, `signal`, empty→Retryable.
+- `src/features/retrieval/eval/{index,types,judge,config}.ts` — `EvalResult.cost`, `EVAL_RUN_TIMEOUT_MS`.
+- `src/app/api/anchors/route.ts` (new), `src/app/api/pipeline/run/route.ts` (new, POST SSE + DELETE), `src/app/api/summarize/route.ts` (new, микро-модель для summary judge).
+
+Фронт (new) `src/features/pipeline-run/`:
+- `model/{types,store}.ts`, `config/index.ts`, `api/{sse,anchors,delete,summarize}.ts`.
+- `ui/{Dashboard,RunLauncher,RunGrid,RunCard,StepBlock}.tsx`, `ui/blocks/*`, `ui/common/*`.
+- `src/app/page.tsx` — дашборд.
+
+Env (все опциональны, есть дефолты):
+- `GEN_RUN_TIMEOUT_MS` (5 мин) — дедлайн generation.
+- `EVAL_RUN_TIMEOUT_MS` (5 мин) — дедлайн eval judge.
+- `PIPELINE_RUN_TIMEOUT_MS` (7 мин) — внешний кап SSE-стрима.
+
+## Преимущества
+
+- ✅ Прогон в реальном времени, пошагово, с раскрытием каждого шага.
+- ✅ Стоимость шага + нарастающий итог (usage.cost, free → $0).
+- ✅ Cleaner v2 (diff + % + версия + maxTokens, без дампа промпта); Drafts (угол/пиллары/легенда); Judge (**2 раздельных сравнения**, метки `draft N`, winner/justification + версия, краткий summary микро-моделью + чистимый полный текст).
+- ✅ Delete: карточка + БД (каскад), прерывание зависшего прогона.
+- ✅ Нет hydration mismatch и «вечного спиннера» (внутренние дедлайны 5 мин + внешний cap 7 мин + finalize).
+- ✅ Бэкенд-изменения минимальны/аддитивны; схема БД и модели не тронуты.
+
+---
+
+## Приложение: как запускать без долгих задержек (мини-план)
+
+Затык был не в коде judge, а в окружении (фоновые процессы убивались, Neon pooler рвал длинный COPY, 45с мало для промптов ~190k). Что помогло:
+
+1. **Foreground-запуск** (обычный `bash` с большим `timeout`), не `background_process`.
+2. **БД → Supabase pooler** (`...pooler.supabase.com:5432`, `sslmode=no-verify`) вместо Neon.
+3. **`chatText` timeout = 120с** (45с мало).
+4. **Primary deepseek + fallback glm** через env-override (в `.env` остался ernie):
+   `LLM_MODEL=deepseek/deepseek-v4.1-flash-1017 LLM_FALLBACK_MODEL=z-ai/glm-5.3-flash`
+5. **6 ретраев на якорь** с растущим backoff + `process.on('unhandledRejection'/'uncaughtException')`.
+6. Для frontend-прогона: `PIPELINE_RUN_TIMEOUT_MS` (дефолт 7 мин) — внешний кап стрима; внутренние дедлайны generation/eval — по 5 мин (`GEN_RUN_TIMEOUT_MS`/`EVAL_RUN_TIMEOUT_MS`). Если что-то зависло — стрим сам закроется, карточку можно удалить.

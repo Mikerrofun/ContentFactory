@@ -51,7 +51,11 @@ test("validateTitle: пусто / длинно / ок", () => {
 
 test("generateTitle: happy path — только заголовок", async () => {
   const out = await generateTitle(input(), async () => ok("Сильный заголовок"));
-  assert.deepEqual(out, { title: "Сильный заголовок" });
+  assert.equal(out.title, "Сильный заголовок");
+  assert.equal(out.model, "m");
+  assert.equal(out.fallback, false);
+  assert.deepEqual(out.files, []);
+  assert.equal(out.cost, 0);
 });
 
 test("generateTitle: пустой ответ → 3 попытки → throw", async () => {

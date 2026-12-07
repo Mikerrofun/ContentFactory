@@ -111,7 +111,7 @@ test("cleanPrompt: ретрай с ошибкой guard, затем успех",
 
   const res = await cleanPrompt("id", chat, {
     loadPromptDraft: async () => assembled,
-    loadCleanerPrompt: async () => "micro",
+    loadCleanerPrompt: async () => ({ text: "micro", version: "v2" }),
   });
   assert.equal(res.ok, true);
   assert.ok(res.text.includes("Кратко."));
@@ -123,7 +123,7 @@ test("cleanPrompt: исчерпание ретраев → откат (ok=false,
   const badChat: ChatFn = async () => ({ text: dropAll, model: "m", fallback: false });
   const res = await cleanPrompt("id", badChat, {
     loadPromptDraft: async () => assembled,
-    loadCleanerPrompt: async () => "micro",
+    loadCleanerPrompt: async () => ({ text: "micro", version: "v2" }),
   });
   assert.equal(res.ok, false);
   assert.equal(res.text, assembled);

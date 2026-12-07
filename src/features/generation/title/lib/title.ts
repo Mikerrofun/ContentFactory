@@ -35,7 +35,15 @@ export const generateTitle: GenerateTitleFn = async (input, chat) => {
   for (let attempt = 1; attempt <= TITLE_MAX_ATTEMPTS; attempt += 1) {
     const llm = await chat(buildMessages(input, lastError));
     lastError = validateTitle(llm.text);
-    if (!lastError) return { title: llm.text.trim() };
+    if (!lastError) {
+      return {
+        title: llm.text.trim(),
+        model: llm.model,
+        fallback: llm.fallback,
+        files: input.fileRefs ?? [],
+        cost: llm.cost ?? 0,
+      };
+    }
   }
 
   throw new Error(`title: не удалось получить валидный заголовок за ${TITLE_MAX_ATTEMPTS} попыток`);

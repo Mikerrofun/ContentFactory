@@ -38,7 +38,7 @@ function seededRandom(seed: string): () => number {
 
 // Выбирает 3 угла, содержащих пиллар run (по seed, без повторов), детерминированно.
 // Если по пиллару нашлось <3 углов (не должно при сбалансированном пуле) — добираем из остальных.
-function pickAngles(pillar: Pillar, seed: string, count: number): readonly { id: string; instruction: string }[] {
+function pickAngles(pillar: Pillar, seed: string, count: number): readonly { id: string; pillars: readonly string[]; instruction: string }[] {
   const rand = seededRandom(seed);
   const shuffle = <T>(arr: readonly T[]): T[] => {
     const a = [...arr];
@@ -54,6 +54,16 @@ function pickAngles(pillar: Pillar, seed: string, count: number): readonly { id:
   return [...forPillar, ...rest].slice(0, count);
 }
 
+// Легенда «пиллар → углы» для шапки Drafts/Judge (G3/G4).
+export function buildDraftLegend(): Record<string, string[]> {
+  const pillars = ["PROOF", "METHOD", "TRUST", "HUMAN"] as const;
+  const legend: Record<string, string[]> = {};
+  for (const p of pillars) {
+    legend[p] = DRAFT_ANGLES.filter((a) => (a.pillars as readonly string[]).includes(p)).map((a) => a.id);
+  }
+  return legend;
+}
+
 export async function generateDrafts(
   cleanPrompt: string,
   chatTemp: ChatTempFn,
@@ -65,15 +75,14 @@ export async function generateDrafts(
   return Promise.all(
     DRAFT_SLOTS.map(async (slot, i) => {
       const angle = angles[i];
-      const llm = await withRetry(() => chatTemp(messages(cleanPrompt, angle.instruction), slot.temperature), {
-        attempts: 3,
-        backoffMs: 1500,
-      });
+      const llm = await withRetry(() => chatTemp(messages(cleanPrompt, angle.instruction), slot.temperature));
       return {
         label: slot.label,
         text: llm.text.trim(),
         temperature: slot.temperature,
         instruction: angle.instruction,
+        angleId: angle.id,
+        pillars: [...angle.pillars],
         model: llm.model,
         fallback: llm.fallback,
       } satisfies Draft;

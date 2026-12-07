@@ -56,7 +56,7 @@ async function runType(t: string) {
     try {
       const vectors = await withRetry(() => embedBatch(batch.map((r) => r.text), req), {
         attempts: 5,
-        backoffMs: 1500,
+        backoffMs: 1000,
       });
       for (let j = 0; j < batch.length; j += 1) {
         const row = batch[j];

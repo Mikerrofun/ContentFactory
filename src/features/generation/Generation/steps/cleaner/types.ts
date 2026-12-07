@@ -20,15 +20,20 @@ export interface GuardResult {
 }
 
 // Результат cleaner: ok=false → откат (prompt не пишем, cleanPrompt = assembled).
+// v2: блоки правок + доля потери + версия промпт-файла + maxTokens (для UI, не в БД).
 export interface CleanerResult {
   text: string;
   ok: boolean;
+  blocks?: DiffBlock[]; // применённые SEARCH/REPLACE блоки (что поменял)
+  percent?: number; // доля потери длины (0..1); только при ok
+  version?: string; // fileVersion микропромпта cleaner
+  maxTokens?: number; // лимит вывода cleaner
 }
 
 export interface CleanerDeps {
   // Читает уже записанный promptDraft из GeneratedPost (не собирает промпт заново).
   loadPromptDraft?: (generatedPostId: string) => Promise<string>;
-  loadCleanerPrompt?: () => Promise<string>;
+  loadCleanerPrompt?: () => Promise<{ text: string; version: string }>;
   chat: ChatFn;
 }
 

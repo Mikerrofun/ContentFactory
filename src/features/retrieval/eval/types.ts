@@ -93,6 +93,8 @@ export interface EvalResult {
   judgeModel: string | null;
   error: string | null;
   reportPath: string | null;
+  // Стоимость judge (USD; free → 0). Для блока стоимости на фронте.
+  cost: number;
 }
 
 // ─────────────────────────── Запись в БД (EvalRun) ───────────────────────────

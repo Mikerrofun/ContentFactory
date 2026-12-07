@@ -52,6 +52,7 @@ export async function evalRetrieve(
       judgeModel: null,
       error: judgeError,
       reportPath,
+      cost: 0,
     };
   }
   return {
@@ -61,6 +62,7 @@ export async function evalRetrieve(
     judgeModel: report.judgeModel,
     error: null,
     reportPath,
+    cost: report.cost,
   };
 }
 

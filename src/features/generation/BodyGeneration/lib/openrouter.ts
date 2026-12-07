@@ -6,6 +6,7 @@ import type { ChatMessage, ChatResult, ChatTextOptions } from "./chat-types";
 interface OpenRouterChatResponse {
   choices?: Array<{ message?: { content?: string | null } }>;
   error?: { message?: string };
+  usage?: { cost?: number };
 }
 
 export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = {}): Promise<ChatResult> {
@@ -41,7 +42,12 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
   if (json.error) throw new Error(`OpenRouter error: ${json.error.message ?? "unknown"}`);
 
   const content = json.choices?.[0]?.message?.content;
-  if (!content) throw new Error("OpenRouter: пустой ответ модели (проверь max_tokens/лимиты модели)");
+  // Пустой ответ — часто временный (лимит/перегрузка free-модели). Делаем ретраебельным,
+  // чтобы withRetry повторил primary, а затем сработал fallback (а не падать сразу).
+  if (!content) throw new RetryableError("OpenRouter: пустой ответ модели (проверь max_tokens/лимиты модели)", 502);
 
-  return { text: content, model, fallback: false };
+  // Стоимость: usage.cost если есть (платные), иначе 0 (free-модели).
+  const cost = typeof json.usage?.cost === "number" ? json.usage.cost : 0;
+
+  return { text: content, model, fallback: false, cost };
 }

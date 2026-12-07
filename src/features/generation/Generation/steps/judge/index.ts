@@ -57,5 +57,6 @@ export async function judgeDrafts(
 
   await setWinner(draftJudgeId, step2.winnerLabel);
 
-  return { winner: byLabel(step2.winnerLabel), steps: [step1, step2] };
+  const cost = (step1.cost ?? 0) + (step2.cost ?? 0);
+  return { winner: byLabel(step2.winnerLabel), steps: [step1, step2], promptFileVersion: version, cost };
 }

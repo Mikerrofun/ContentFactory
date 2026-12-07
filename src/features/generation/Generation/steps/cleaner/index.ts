@@ -2,7 +2,8 @@
 // Промпт НЕ собираем заново — читаем promptDraft из БД. Микропромпт — из БД.
 // chat уже = chatWithFallback (withRetry + fallback внутри); здесь без доп. ретрая.
 // При исчерпании попыток guard — откат: { text: assembled, ok: false } (prompt не пишем).
-import { CLEANER_MAX_ATTEMPTS } from "../../config/generation.config";
+// v2: возвращаем блоки правок + долю потери + версию промпт-файла + maxTokens (для UI).
+import { CLEANER_MAX_ATTEMPTS, CLEANER_MAX_TOKENS, cleanerLossRatio } from "../../config/generation.config";
 import { applyDiffBlocks } from "./applicator";
 import { parseDiffBlocks } from "./diff";
 import { checkGuard } from "./guard";
@@ -18,26 +19,46 @@ export async function cleanPrompt(
   const loadDraft = deps.loadPromptDraft ?? loadPromptDraft;
   const loadMicro = deps.loadCleanerPrompt ?? loadCleanerPrompt;
 
-  const [assembled, cleanerPrompt] = await Promise.all([loadDraft(generatedPostId), loadMicro()]);
+  const [assembled, micro] = await Promise.all([loadDraft(generatedPostId), loadMicro()]);
+  const cleanerPrompt = micro.text;
+  const version = micro.version;
 
   let lastError: string | null = null;
   let lastDiff: string | null = null;
 
   for (let attempt = 1; attempt <= CLEANER_MAX_ATTEMPTS; attempt += 1) {
     const messages = buildCleanerMessages({ assembled, cleanerPrompt, error: lastError, lastDiff });
-    const llm = await chat(messages);
-    const raw = llm.text;
+    let raw: string;
+    try {
+      const llm = await chat(messages);
+      raw = llm.text;
+    } catch (e) {
+      // Сбой LLM (пустой ответ/лимит/транспорт) НЕ роняет прогон — это неудачная попытка.
+      // После исчерпания попыток cleaner откатится к assembled (ok=false).
+      lastError = (e as Error).message.slice(0, 300);
+      lastDiff = null;
+      continue;
+    }
 
     const blocks = parseDiffBlocks(raw);
     const { text, rejected } = applyDiffBlocks(assembled, blocks);
     const guard = checkGuard(assembled, text, rejected, blocks.length);
 
-    if (guard.ok) return { text, ok: true };
+    if (guard.ok) {
+      return {
+        text,
+        ok: true,
+        blocks,
+        percent: cleanerLossRatio(assembled, text),
+        version,
+        maxTokens: CLEANER_MAX_TOKENS,
+      };
+    }
 
     lastError = guard.reason ?? "очистка не прошла guard";
     lastDiff = raw;
   }
 
   // Исчерпаны ретраи — откат на оригинальный assembled-промпт (сигнал ошибки: ok=false).
-  return { text: assembled, ok: false };
+  return { text: assembled, ok: false, blocks: [], version, maxTokens: CLEANER_MAX_TOKENS };
 }

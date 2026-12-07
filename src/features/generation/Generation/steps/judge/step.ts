@@ -57,7 +57,7 @@ export async function runJudgeStep(
   let lastError: string | null = null;
   for (let attempt = 1; attempt <= JUDGE_MAX_ATTEMPTS; attempt += 1) {
     const messages = buildMessages(input, lastError);
-    const llm = await withRetry(() => chat(messages), { attempts: 3, backoffMs: 1500 });
+    const llm = await withRetry(() => chat(messages));
     const verdict = parseVerdict(llm.text);
     if (verdict && (verdict.winner === left.label || verdict.winner === right.label)) {
       return {
@@ -66,6 +66,7 @@ export async function runJudgeStep(
         rightLabel: right.label,
         winnerLabel: verdict.winner,
         justification: verdict.justification,
+        cost: llm.cost ?? 0,
       };
     }
     lastError = "Ответ не содержит корректный JSON с winner (label одного из драфтов) и justification.";
