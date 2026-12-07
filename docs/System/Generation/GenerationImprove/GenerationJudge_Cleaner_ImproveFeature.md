@@ -23,7 +23,7 @@
 
 ## 3. Архитектура (что изменилось)
 
-### 3.1 G3 multi — пул углов + ротация по seed
+### 3.1 G3 multi — пул углов (по пиллару) + ротация по seed
 
 `config/generation.config.ts`:
 
@@ -35,24 +35,26 @@ export const DRAFT_SLOTS = [
   { label: "3", temperature: 1.1 },
 ] as const;
 
-// Пул равнозначных углов (наставлений с разных сторон). Ротируются по seed от run.
+// Пул равнозначных углов. Каждый угол помечен 2 пилларами (сбалансировано: ровно 3 угла на пиллар).
 export const DRAFT_ANGLES = [
-  { id: "facts",            instruction: "Опирайся только на факты и детали из промпта… «что это значит для вас»." },
-  { id: "conversational",   instruction: "Разговорно и по делу, как будто рассказываешь другу… без пафоса." },
-  { id: "scene",            instruction: "Нестандартный заход: начни с живого эпизода… без шаблонных вступлений." },
-  { id: "problem-solution", instruction: "От проблемы к решению: боль читателя → простые шаги → вывод." },
-  { id: "curiosity",        instruction: "Зацепи любопытство: неожиданное наблюдение → ясный вывод." },
+  { id: "facts",            pillars: ["PROOF", "METHOD"], instruction: "Опирайся только на факты и детали из промпта… «что это значит для вас»." },
+  { id: "conversational",   pillars: ["TRUST", "HUMAN"],  instruction: "Разговорно и по делу, как будто рассказываешь другу… без пафоса." },
+  { id: "scene",            pillars: ["HUMAN", "PROOF"],  instruction: "Нестандартный заход от первого лица: начни с живого эпизода… без шаблонных вступлений." },
+  { id: "problem-solution", pillars: ["METHOD", "TRUST"], instruction: "От проблемы к решению: боль читателя → простые шаги → вывод." },
+  { id: "curiosity",        pillars: ["PROOF", "HUMAN"],  instruction: "Зацепи любопытство неожиданным фактом (не от первого лица) → ясный вывод." },
+  { id: "anti-myth",        pillars: ["TRUST", "METHOD"], instruction: "Сломай привычное заблуждение + обязательно дай нюанс/ограничение." },
 ] as const;
 ```
 
 `steps/multi/index.ts`:
 
 - `seededRandom(seed)` — детерминированный mulberry32 из строки (стабильно для одного run, различается между run).
-- `pickAngles(seed, 3)` — берёт 3 **разных** угла из пула (шафл по seed, без повторов).
-- `generateDrafts(cleanPrompt, chatTemp, seed)` — раскладывает 3 угла по слотам 1/2/3 (t=0.8/0.95/1.1), 3 параллельных вызова (`Promise.all`), `withRetry` внутри.
-- Seed прокидывается из оркестратора: `doDrafts(flow.cleanPrompt, chatTemp, flow.generatedPostId)`.
+- `pickAngles(pillar, seed, 3)` — сначала фильтр пула по пиллару run (восприимчивость к типу поста), затем шафл по seed; берёт 3 **разных** угла (без повторов).
+- `generateDrafts(cleanPrompt, chatTemp, pillar, seed)` — раскладывает 3 угла по слотам 1/2/3 (t=0.8/0.95/1.1), 3 параллельных вызова (`Promise.all`), `withRetry` внутри.
+- `buildDraftLegend()` — легенда «пиллар → 3 угла» для шапки Drafts/Judge.
+- Пиллар и seed прокидываются из оркестратора: `doDrafts(flow.cleanPrompt, chatTempTracked, input.pillar, flow.generatedPostId)`.
 
-Эффект: разные заходы попадаются чаще, ни один слот не «заточен» под судью, отбор прозрачен (видно, какой угол выиграл) — база для обучения.
+Эффект: углы «потакают» пиллару (retrieve → prompt → angles — одна ось), но внутри дают разные заходы; ни один слот не «заточен» под судью, отбор прозрачен (видно, какой угол выиграл) — база для обучения.
 
 ### 3.2 G5 judge — слепое сравнение
 
@@ -79,11 +81,11 @@ export const DRAFT_ANGLES = [
 
 | Файл | Изменение |
 |---|---|
-| `src/features/generation/Generation/config/generation.config.ts` | `DRAFT_SLOTS` (только t), новый `DRAFT_ANGLES` (5 углов) |
-| `src/features/generation/Generation/steps/multi/index.ts` | `seededRandom` + `pickAngles` + seed-ротация |
-| `src/features/generation/Generation/steps/multi/types.ts` | `GenerateDraftsFn` + `seed?` |
-| `src/features/generation/Generation/types/generation-flow.types.ts` | `generateDrafts?` + `seed?` |
-| `src/features/generation/Generation/index.ts` | `chatCleaner` maxTokens 15000; seed=generatedPostId в G3 |
+| `src/features/generation/Generation/config/generation.config.ts` | `DRAFT_SLOTS` (только t), `DRAFT_ANGLES` (6 углов с пилларами) |
+| `src/features/generation/Generation/steps/multi/index.ts` | `seededRandom` + `pickAngles(pillar, seed)` + `buildDraftLegend` + seed-ротация |
+| `src/features/generation/Generation/steps/multi/types.ts` | `GenerateDraftsFn` + `pillar`/`seed` |
+| `src/features/generation/Generation/types/generation-flow.types.ts` | `generateDrafts?` + `pillar`/`seed` |
+| `src/features/generation/Generation/index.ts` | `chatCleaner` maxTokens 15000; `doDrafts(cleanPrompt, chatTemp, pillar, generatedPostId)` в G3 |
 | `src/features/generation/Generation/steps/judge/step.ts` | `draftBlock` без t/instruction (слепой) |
 | `docs/Info_ForGeneration/Generation_Cleaner_Prompt.md` | формат SEARCH/REPLACE + проактивнее → БД v2 |
 | `docs/Info_ForGeneration/Generation_Judge_Rules.md` | Правило 7 (эмодзи) → БД v2 |
@@ -167,3 +169,19 @@ _Статус: **реализовано** (6 углов, выбор по пил�
 - **Выбор по пиллару** — `problem-solution` (METHOD/TRUST) больше не выпадает на PROOF-поток, где проигрывал.
 
 _Оговорка: 3 якоря — малая выборка; правки сделаны мягко, без перегиба. Дальше — по win-rate «пиллар × угол» из БД (`DraftJudge.drafts` + `winnerLabel`) после 2–3 прогонов._
+
+---
+
+## 9. Надёжный парсинг вердикта судьи (JSON-режим)
+
+Судья (G5) иногда падал с «не удалось получить валидный вердикт»: модель добавляла markdown-фенсы, прозу со скобками или пример формата, а жадная регулярка `/{[\s\S]*}/` захватывала лишнее → `JSON.parse` падал. Плюс вывод мог обрезаться по `max_tokens`.
+
+Что сделано (`steps/judge/step.ts`, `Generation/index.ts`, `BodyGeneration/lib/*`):
+
+- **JSON-режим OpenRouter**: `response_format: { type: "json_object" }` для судьи, проброшен через `chatText`/`chatWithFallback` (`ChatTextOptions.responseFormat` / `ChatDeps.responseFormat`).
+- **Сбалансированный парсер** `extractJsonObject(raw)` вместо жадной регулярки: снимает фенсы, ищет первый `{` и считает скобки с учётом строк/экранирования — берёт ровно один объект (не «съедает» второй объект или прозу).
+- **Нормализация winner** `resolveWinner(value, left, right)`: точная метка, `left`/`right`, либо цифра внутри строки («Драфт 1», «draft 2», «вариант 3»).
+- **`JUDGE_MAX_TOKENS = 12000`** (`config/generation.config.ts`) — с запасом, чтобы JSON не обрезался на середине строки.
+- **Лог сырого ответа** при невалидном вердикте (`console.warn` с `llm.text.slice(0, 500)`) — для диагностики.
+
+Файлы: `BodyGeneration/lib/{chat-types,llm,openrouter}.ts`, `Generation/config/generation.config.ts`, `Generation/index.ts`, `Generation/steps/judge/step.ts`.

@@ -43,13 +43,14 @@ EVAL_KIT_ENABLED: bool(false),
 
 ```ts
 // src/features/retrieval/eval/config.ts
-export const JUDGE_MODEL = config.LLM_MODEL;              // ernie 5.5
-export const JUDGE_FALLBACK_MODEL = config.LLM_FALLBACK_MODEL; // glm 5.3 flash
-export const JUDGE_PROMPT_VERSION = "retrieval-eval-judge-v1";
+export const JUDGE_MODEL = getCase("retrieve").primary.model;          // DeepSeek 1017 (реестр)
+export const JUDGE_FALLBACK_MODEL = getCase("retrieve").fallback.model; // GLM 5.3 Flash (реестр)
+export const JUDGE_PROMPT_VERSION = "retrieval-eval-judge-v2";
 export const JUDGE_MAX_TOKENS = 6500;
 export const JUDGE_ATTEMPTS = 3;        // сеть: primary retry
 export const JUDGE_BACKOFF_MS = 1000;
 export const JUDGE_VALIDATE_ATTEMPTS = 3; // zod-сверка
+export const EVAL_RUN_TIMEOUT_MS = Number(process.env.EVAL_RUN_TIMEOUT_MS) || 5 * 60 * 1000; // корневой дедлайн judge
 export const EVAL_REPORT_DIR = "docs/System/Retrieval/eval/report";
 export function evalFileName(anchorId, date) { /* <id>.<YYYY-MM-DD_HH-mm-ss>.md */ }
 ```
@@ -64,8 +65,9 @@ const snap = (stage, items) => ({ stage, items: items.map((c) => ({ id: c.id, ty
 
 if (input.trace) {
   result.trace = [
-    snap("recall", recall), snap("rrf", fused), snap("depletion", survived),
-    snap("mmr", mmr), snap("rerankOut", reranked),
+    snap("recallCore", core), snap("recallSpices", spices), snap("union", union),
+    snap("dedup", deduped), snap("gate", afterGate), snap("mmr", mmr),
+    snap("rerank", reranked), snap("cap", result.chunks),
   ];
 }
 ```
@@ -83,7 +85,11 @@ export async function evalChatJSON(messages, opts) {
 
 export async function evalChatJSONWithFallback(messages, opts, deps) {
   try { /* primary через withRetry(3) */ return { data, model: JUDGE_MODEL, fallback: false, cost }; }
-  catch { /* fallback без ретраев */         return { data, model: JUDGE_FALLBACK_MODEL, fallback: true, cost }; }
+  catch (err) {
+    // fallback получает копию messages + контекст ошибки и тоже идёт через withRetry(3)
+    const fallbackMessages = [...messages, { role: "user", content: `Основная модель ${JUDGE_MODEL} не ответила после 3 попыток: ${reason}. Выполни задачу и верни строго JSON.` }];
+    return { data, model: JUDGE_FALLBACK_MODEL, fallback: true, cost };
+  }
 }
 ```
 
@@ -163,8 +169,9 @@ export async function saveEvalRun(snapshot, report, errorMsg?) {
 
 ```ts
 // src/features/retrieval/eval/index.ts
-export async function evalRetrieve(result, trace = null, deps = {}) {
-  if (!config.EVAL_KIT_ENABLED) return null;          // тихий skip, ничего не пишем
+export async function evalRetrieve(result, trace = null, deps = {}, opts = {}) {
+  // Гейт: выключено и не форсировано → тихий skip. Pipeline зовёт с { force: true, pipelineRunId }.
+  if (!config.EVAL_KIT_ENABLED && !opts.force) return null;
   const snapshot = buildTrackerSnapshot(result, trace, new Date());
 
   let report = null, judgeError = null;
@@ -174,7 +181,7 @@ export async function evalRetrieve(result, trace = null, deps = {}) {
   catch (e) { judgeError = e.message; console.error(`[eval] bundle judge failed: ${judgeError}`); }
 
   const reportPath = await writeReport(snapshot, report, judgeError ?? undefined); // файл
-  await saveEvalRun(snapshot, report, judgeError ?? undefined);                    // БД (одна строка)
+  await saveEvalRun(snapshot, report, judgeError ?? undefined, opts.pipelineRunId); // БД (одна строка)
   return report ? { ok: true,  metrics: report.metrics, ... } : { ok: false, error: judgeError, ... };
 }
 ```
@@ -184,14 +191,16 @@ export async function evalRetrieve(result, trace = null, deps = {}) {
 ```prisma
 // prisma/schema.prisma
 model EvalRun {
-  id        String   @id @default(cuid())
-  createdAt DateTime @default(now())
+  id            String   @id @default(cuid())
+  pipelineRunId String?  @unique          // FK на PipelineRun (каскад)
+  createdAt     DateTime @default(now())
   // снимок
-  anchorId String?  composition Json?  counters Json?  truncated Boolean?  trace Json?
+  anchorId String?  composition Json?  counters Json?  truncated Boolean?  trace Json?  proxy Json?
   // оценки judge (null при сбое)
   coherence Int?  coverage Int?  legibility Int?  noise Int?  composite Float?
   reasoning Json?  judgeModel String?  promptVersion String?  cost Float?
   error Boolean @default(false)  errorMsg String?
+  run PipelineRun? @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
   @@index([anchorId, createdAt])  @@index([createdAt])
 }
 ```
@@ -223,7 +232,7 @@ evalRetrieve(result, trace)↓
      buildTrackerSnapshot(result, trace, date) → TrackerSnapshot↓
      judgeBundle(result, trace)↓
        buildJudgeMessages(context + composition + counters + truncated + trace)↓
-       evalChatJSONWithFallback (primary ernie → fallback glm, ключ EVALKIT)↓
+       evalChatJSONWithFallback (primary deepseek → fallback glm, ключ EVALKIT)↓
        judgeAnswerSchema.safeParse → {4 шкалы, reasoning} | повтор с текстом ошибки↓
      toMetrics → {4 шкалы, composite}↓
      writeReport(snapshot, report|err) → docs/.../eval/report/<id>.<dt>.md↓

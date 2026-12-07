@@ -13,6 +13,8 @@
 
   
 
+> **Актуализация:** этот документ описывает первый (одношаговый) вариант генерации — `generatePost`. Текущий конвейер — G1..G7 (`runGeneration`), см. `GenerationImprove/featureGenerationImprove.md` и `GenerationImprove/GenerationJudge_Cleaner_ImproveFeature.md`. `generatePost` заменён на `runGeneration`; `runPipeline` переехал в `src/features/pipeline/`.
+
 ## 1. Зачем
 
   
@@ -39,7 +41,7 @@ Retrieval отдаёт готовый бандл фактуры вокруг я�
 
 - `src/db/prisma.ts` — singleton Prisma.
 
-- `src/config/env.ts` — `LLM_MODEL`, `LLM_FALLBACK_MODEL`, `LLM_TEMPERATURE`, `OPENROUTER_*`.
+- `src/config/env.ts` — `LLM_TEMPERATURE`, `OPENROUTER_*`; модели — в реестре `config/model-registry.ts`.
 
 - `prisma/schema.prisma` — `PromptGenerationsFiles` (16 строк промпт-файлов, уже засеяны).
 

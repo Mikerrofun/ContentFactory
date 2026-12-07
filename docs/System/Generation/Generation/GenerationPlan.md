@@ -2,6 +2,7 @@
 
 > Статус: v4 (добавлены humanizer + copy-writing; валидация — суб-агенты со скиллами).
 > Связка: retrieve (готов) → **generation (этот этап)** → validation (будущее) → learning (будущее).
+> **Актуализация:** это план первого (одношагового) варианта генерации — `generatePost`. Текущий конвейер — G1..G7 (`runGeneration`), см. `GenerationImprove/GenerationImprovePlan.md` и `GenerationImprove/featureGenerationImprove.md`. `generatePost` заменён на `runGeneration`; `runPipeline` переехал в `src/features/pipeline/`.
 
 ---
 
@@ -34,7 +35,7 @@ Skills (2): `humanizer` (SKILL.md — основной анти-AI-блок), `c
 
 `src/features/generation/` по образцу `retrieval/`: `types/`, `config/`, `prompt/base/`,
 `prompt/assemble.ts` (бандл → base → тип → few-shot → output), `lib/`, `index.ts` (DI), `run.ts`, `scripts/`.
-Модель: OpenRouter `ERNIE 5.5 Flash`, fallback `glm 5.3 flash`. Тесты: vitest.
+Модель: OpenRouter `glm 5.3 flash` (primary), fallback `deepseek v4.1 flash`. Тесты: vitest.
 
 ---
 

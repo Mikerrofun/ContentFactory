@@ -7,7 +7,7 @@ import { LLM_PROMPT_VERSION } from "./lib/llm";
 import { FEAR_EMOTIONS } from "../chunking/audience/config";
 
 const TYPES = ["case", "best", "audience"] as const;
-const MIXED_MODEL = "mixed:baidu/ernie-5.5-flash-preview:free+z-ai/glm-5.3-flash";
+const MIXED_MODEL = "mixed:deepseek/deepseek-v4.1-flash-1017+z-ai/glm-5.3-flash";
 const APPLY = process.argv.includes("--apply");
 
 async function main() {

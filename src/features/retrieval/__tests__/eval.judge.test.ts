@@ -2,6 +2,7 @@ import "dotenv/config";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { judgeBundle } from "../eval/judge";
+import { JUDGE_MODEL } from "../eval/config";
 import type { BundleResult } from "../types/retrieval.types";
 
 function bundle(): BundleResult {
@@ -39,7 +40,7 @@ test("judge: валидный ответ парсится", async () => {
     fallback: async () => ok(valid),
   });
   assert.equal(res.answer.coherence, 3);
-  assert.equal(res.model, "baidu/ernie-5.5-flash-preview:free");
+  assert.equal(res.model, JUDGE_MODEL);
   assert.equal(res.fallback, false);
   assert.equal(res.cost, 0.5);
 });

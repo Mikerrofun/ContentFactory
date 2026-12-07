@@ -1,6 +1,5 @@
-// Guard cleaner (G2): проверка потерь длины/цифр и неизменности секции 01.
+// Guard cleaner (G2): проверка потерь длины/цифр.
 import { CLEANER_MAX_DIGIT_DROP, CLEANER_MAX_LEN_DROP } from "../../config/generation.config";
-import { extractSection } from "./applicator";
 import type { GuardResult } from "./types";
 
 const digits = (s: string): number => (s.match(/\d/g) ?? []).length;
@@ -26,10 +25,6 @@ export function checkGuard(original: string, cleaned: string, rejected: number, 
     if (digDrop > CLEANER_MAX_DIGIT_DROP) {
       return { ok: false, reason: `потеряно ${pct(digDrop)} цифр/фактов` };
     }
-  }
-
-  if (extractSection(original, "01") !== extractSection(cleaned, "01")) {
-    return { ok: false, reason: "секция 01 (факты retrieve) изменена" };
   }
 
   return { ok: true };

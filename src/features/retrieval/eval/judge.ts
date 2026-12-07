@@ -1,6 +1,6 @@
 // Judge: сборка сообщений (context + компактный trace) → вызов eval-llm → парс/валидация 4 оценок.
 import type { ChatMessage } from "../../../scripts/chunking/lib/llm/types";
-import { JUDGE_PROMPT_VERSION, JUDGE_VALIDATE_ATTEMPTS } from "./config";
+import { EVAL_RUN_TIMEOUT_MS, JUDGE_PROMPT_VERSION, JUDGE_VALIDATE_ATTEMPTS } from "./config";
 import { evalChatJSONWithFallback, type EvalFallbackDeps } from "./llm";
 import { judgeAnswerSchema, type JudgeAnswer, type JudgeResult, type Trace } from "./types";
 import type { BundleResult } from "../types/retrieval.types";
@@ -59,25 +59,34 @@ export async function judgeBundle(
   let lastError = "неизвестная ошибка";
   let totalCost = 0;
 
-  for (let attempt = 1; attempt <= JUDGE_VALIDATE_ATTEMPTS; attempt += 1) {
-    // На повторах доклеиваем причину прошлого провала — модель понимает, что чинить.
-    const messages: ChatMessage[] =
-      attempt === 1
-        ? base
-        : [...base, { role: "user", content: `Прошлый ответ не прошёл схему: ${lastError}. Верни СТРОГО JSON по формату.` }];
+  // Корневой дедлайн: общий AbortSignal для всех попыток judge (защита от зависания LLM).
+  const runAbort = new AbortController();
+  const timer = setTimeout(() => runAbort.abort(), EVAL_RUN_TIMEOUT_MS);
+  const signal = runAbort.signal;
 
-    try {
-      const { data, model, fallback, cost } = await evalChatJSONWithFallback(messages, {}, deps);
-      totalCost += cost;
-      const checked = judgeAnswerSchema.safeParse(data);
-      if (checked.success) {
-        const answer: JudgeAnswer = checked.data;
-        return { answer, model, fallback, cost: totalCost };
+  try {
+    for (let attempt = 1; attempt <= JUDGE_VALIDATE_ATTEMPTS; attempt += 1) {
+      // На повторах доклеиваем причину прошлого провала — модель понимает, что чинить.
+      const messages: ChatMessage[] =
+        attempt === 1
+          ? base
+          : [...base, { role: "user", content: `Прошлый ответ не прошёл схему: ${lastError}. Верни СТРОГО JSON по формату.` }];
+
+      try {
+        const { data, model, fallback, cost } = await evalChatJSONWithFallback(messages, { signal }, deps);
+        totalCost += cost;
+        const checked = judgeAnswerSchema.safeParse(data);
+        if (checked.success) {
+          const answer: JudgeAnswer = checked.data;
+          return { answer, model, fallback, cost: totalCost };
+        }
+        lastError = checked.error.message;
+      } catch (e) {
+        lastError = (e as Error).message;
       }
-      lastError = checked.error.message;
-    } catch (e) {
-      lastError = (e as Error).message;
     }
+    throw new Error(`невалидный ответ после ${JUDGE_VALIDATE_ATTEMPTS} попыток: ${lastError}`);
+  } finally {
+    clearTimeout(timer);
   }
-  throw new Error(`невалидный ответ после ${JUDGE_VALIDATE_ATTEMPTS} попыток: ${lastError}`);
 }

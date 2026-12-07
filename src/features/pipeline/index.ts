@@ -12,6 +12,7 @@ import { createPipelineRun, updatePipelineRun } from "./lib/pipeline-run";
 import { saveRetrievalBundle } from "./lib/persist-bundle";
 import type { PipelineDeps, PipelineOutput, Pillar } from "./types";
 import type { GenerationResult } from "@/features/generation/BodyGeneration/types/generation.types";
+import type { PipelineEvent, RunStep } from "./events";
 
 export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, anchorOverride?: string): Promise<PipelineOutput> {
   const pickAnchor = deps.pickAnchor ?? pickAnchorByPillar;
@@ -25,25 +26,70 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
 
   const trace = true;
 
+  // Наблюдатель + накопление стоимости по прогону (для события done.totalCost).
+  let totalCost = 0;
+  let lastStep: RunStep | "run" = "run";
+  const emit = (evt: PipelineEvent): void => {
+    if ("cost" in evt && typeof evt.cost === "number") totalCost += evt.cost;
+    deps.onEvent?.(evt);
+  };
+
   const anchorId = anchorOverride ?? (await pickAnchor(pillar));
 
   // Корень прогона — до retrieval, чтобы крах оставил след (status=failed).
   const runId = await createRun({ pillar, anchorId });
+  emit({ type: "run_start", runId, mode: deps.mode ?? "exact", pillar, anchorId });
 
   try {
+    lastStep = "bundle";
     const bundle = await retrieve({ anchorId, trace });
     const topic = bundle.anchor.profile.topic;
     const format = bundle.anchor.profile.format;
+
+    emit({
+      type: "bundle",
+      runId,
+      context: bundle.context,
+      chunks: bundle.chunks,
+      composition: bundle.composition,
+      counters: bundle.counters,
+      proxy: bundle.proxy,
+      truncated: bundle.truncated,
+      trace: bundle.trace ?? null,
+      cost: 0, // rerank (cohere) не трекается → «—»
+    });
 
     // Бандл в БД (раньше не писался) + статус retrieved.
     await saveBundle(runId, bundle);
     await updateRun(runId, { status: "retrieved", topic, format });
 
     // EvalRun пишется в БД на каждый прогон (снимок + judge). Сбой judge не роняет pipeline.
-    await runEval(bundle, bundle.trace ?? null, runId);
+    lastStep = "eval";
+    const evaluation = (await runEval(bundle, bundle.trace ?? null, runId)) as {
+      ok?: boolean;
+      metrics?: { coherence: number; coverage: number; legibility: number; noise: number; composite: number } | null;
+      reasoning?: Record<string, string> | null;
+      judgeModel?: string | null;
+      error?: string | null;
+      cost?: number;
+    } | null;
+    emit({
+      type: "eval",
+      runId,
+      coherence: evaluation?.metrics?.coherence ?? null,
+      coverage: evaluation?.metrics?.coverage ?? null,
+      legibility: evaluation?.metrics?.legibility ?? null,
+      noise: evaluation?.metrics?.noise ?? null,
+      composite: evaluation?.metrics?.composite ?? null,
+      reasoning: evaluation?.reasoning ?? null,
+      judgeModel: evaluation?.judgeModel ?? null,
+      cost: evaluation?.cost ?? 0,
+      error: evaluation?.error ?? null,
+    });
     await updateRun(runId, { status: "evaluated" });
 
     // Шаг Generation (G1..G7): assemble → cleaner → multi ×3 → judge → title → persist.
+    // События шагов эмитятся внутри generation через onEvent (тот же аккумулятор cost).
     const gen = await makeGeneration(
       {
         pipelineRunId: runId,
@@ -54,8 +100,11 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
         description: topic ?? "",
         bundle,
         trace,
+        evalResult: evaluation
+          ? { metrics: evaluation.metrics ?? null, reasoning: evaluation.reasoning ?? null }
+          : null,
       },
-      { chat: deps.chat },
+      { chat: deps.chat, onEvent: emit },
     );
 
     await updateRun(runId, { status: "generated" });
@@ -71,9 +120,23 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       promptFiles: [],
     };
 
+    emit({
+      type: "done",
+      runId,
+      title: gen.title,
+      body: gen.body,
+      model: gen.model,
+      fallback: gen.fallback,
+      status: "done",
+      cost: 0,
+      totalCost,
+    });
+
     return { id: gen.generatedPostId, anchorId, pillar, topic, format, result };
   } catch (e) {
-    await updateRun(runId, { status: "failed", error: (e as Error).message });
+    const message = (e as Error).message;
+    emit({ type: "error", runId, step: lastStep, message });
+    await updateRun(runId, { status: "failed", error: message });
     throw e;
   }
 }

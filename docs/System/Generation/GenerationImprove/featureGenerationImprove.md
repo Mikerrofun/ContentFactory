@@ -294,26 +294,26 @@ export const buildCleanerMessages: BuildCleanerMessages = ({ assembled, cleanerP
 
 ```ts
 // src/features/generation/Generation/steps/multi/index.ts
-export async function generateDrafts(cleanPrompt: string, chatTemp: ChatTempFn): Promise<Draft[]> {
-  const drafts: Draft[] = [];
-  for (const slot of DRAFT_SLOTS) {
-    const llm = await withRetry(
-      () => chatTemp([{ role: "system", content: cleanPrompt }, { role: "user", content: slot.instruction }], slot.temperature),
-      { attempts: 3, backoffMs: 1500 },
-    );
-    drafts.push({ label: slot.label, text: llm.text.trim(), temperature: slot.temperature, instruction: slot.instruction });
-  }
-  return drafts;
+export async function generateDrafts(cleanPrompt, chatTemp, pillar, seed = "default"): Promise<Draft[]> {
+  const angles = pickAngles(pillar, seed, DRAFT_SLOTS.length); // 3 угла по пиллару + seed
+  return Promise.all(DRAFT_SLOTS.map(async (slot, i) => {
+    const angle = angles[i];
+    const llm = await withRetry(() => chatTemp(messages(cleanPrompt, angle.instruction), slot.temperature), { attempts: 3, backoffMs: 1500 });
+    return { label: slot.label, text: llm.text.trim(), temperature: slot.temperature, instruction: angle.instruction,
+             angleId: angle.id, pillars: [...angle.pillars], model: llm.model, fallback: llm.fallback };
+  }));
 }
 ```
 
 ```ts
 // src/features/generation/Generation/config/generation.config.ts (слоты)
 export const DRAFT_SLOTS = [
-  { label: "1", temperature: 0.7, instruction: "Строго следуй формату и структуре, без самодеятельности." },
-  { label: "2", temperature: 0.9, instruction: "Живой разговорный тон, короткие фразы, воздух между абзацами." },
-  { label: "3", temperature: 1.1, instruction: "Нестандартный заход: начни с живого эпизода из реального опыта — конкретная ситуация, момент или диалог, — без шаблонных вступлений." },
+  { label: "1", temperature: 0.8 },
+  { label: "2", temperature: 0.95 },
+  { label: "3", temperature: 1.1 },
 ] as const;
+// Инструкция (угол) — из пула DRAFT_ANGLES (6 углов с пилларами), выбор по пиллару + seed.
+// Подробности ротации — в GenerationJudge_Cleaner_ImproveFeature.md.
 ```
 
 ### 4.6 G4/G5 — judge
@@ -458,9 +458,8 @@ updatePipelineRun(generated)
 
 Модели generation (body/title/cleaner) переведены на **дешёвый fallback с жёстко прибитым провайдером** — чтобы OpenRouter не уводил запросы на дорогих провайдеров. Источник правды — реестр `src/config/model-registry.ts`, подробности — `docs/models.md`.
 
-- **Primary везде — `baidu/ernie-5.5-flash-preview:free`** (бесплатная, качество ок), задаётся в `.env` → `LLM_MODEL`.
-- **Fallback — по «случаям» (per-task)** из `FALLBACK_REGISTRY`:
-  - `generation` / `title` → `z-ai/glm-5.3-flash`, провайдеры `wafer/us`, `relace/fp4` (`allow_fallbacks:false`).
-  - `cleaner` → `qwen/qwen4-35b-a3b`, провайдеры `primeintellect/flex`, `primeintellect/fp8` (`allow_fallbacks:false`).
-- В запрос OpenRouter уходит объект `"provider": { "order": [...], "allow_fallbacks": false }` — клиент `BodyGeneration/lib/openrouter.ts` прокидывает его; `chatWithFallback` берёт fallback-модель и провайдер из реестра по `deps.case` (по умолчанию `generation`).
+- **Primary + fallback — по «случаям» (per-task)** из `MODEL_REGISTRY` (у обеих моделей прибит провайдер):
+  - `generation` / `title` → primary `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`), fallback `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`).
+  - `cleaner` → primary `qwen/qwen4-35b-a3b` (`primeintellect/flex`, `primeintellect/fp8`), fallback `z-ai/glm-5.3-flash`.
+- В запрос OpenRouter уходит объект `"provider": { "order": [...], "allow_fallbacks": false }` — клиент `BodyGeneration/lib/openrouter.ts` прокидывает его; `chatWithFallback` берёт primary/fallback-модель и провайдеры из реестра по `deps.case` (по умолчанию `generation`).
 - Cleaner в оркестраторе (`Generation/index.ts`) получил свой `chatCleaner` с `case: "cleaner"` (кэш статичного промпта, cache read $0.0015).

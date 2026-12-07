@@ -7,7 +7,7 @@
 - `src/features/retrieval/config/retrieval.config.ts` — пороги/cap'ы (контекст значений для trace).
 - `src/features/retrieval/run.ts` — CLI-точка, куда встраивается eval как последний шаг.
 - `src/features/retrieval/steps/rerank/rerank.ts`, `steps/spices/common.ts` — как уже считается relevance/отбор (eval НЕ дублирует, только читает).
-- `src/scripts/chunking/lib/llm/{with-fallback,openrouter,config,types}.ts` — паттерн `chatJSONWithFallback` (ernie→glm), переиспользуем для judge, но с отдельным ключом.
+- `src/scripts/chunking/lib/llm/{with-fallback,openrouter,config,types}.ts` — паттерн `chatJSONWithFallback` (deepseek→glm), переиспользуем для judge, но с отдельным ключом.
 - `src/config/env.ts` — zod-схема (добавим `OPENROUTER_API_KEY_EVALKIT`, `EVAL_KIT_ENABLED`, `RETRIEVE_TRACE`).
 - `docs/System/Retrieval/flowState.md` — как набиваются скоры по стадиям (что попадёт в trace).
 - `docs/System/Retrieval/runs/KNOW-0001.bundle(version retrieve 5).md` — пример бандла/composition/counters.
@@ -37,7 +37,7 @@ src/features/retrieval/eval/
 
 ### 4.1 Env + конфиг
 - В `src/config/env.ts` добавить в zod-схему: `OPENROUTER_API_KEY_EVALKIT` (optional), `EVAL_KIT_ENABLED` (coerce boolean, default `false`), `RETRIEVE_TRACE` (coerce boolean, default `false`).
-- В `eval/config.ts` вынести: модели judge (переиспользуем `config.LLM_MODEL` = ernie 5.5 и `config.LLM_FALLBACK_MODEL` = glm 5.3 flash), `JUDGE_PROMPT_VERSION`, `JUDGE_MAX_TOKENS`, корни путей `eval/tracker` и `eval/final`, формат имени файла (дата+время).
+- В `eval/config.ts` вынести: модели judge (из реестра `MODEL_REGISTRY`, кейс `retrieve`: primary deepseek v4.1 flash, fallback glm 5.3 flash), `JUDGE_PROMPT_VERSION`, `JUDGE_MAX_TOKENS`, корни путей `eval/tracker` и `eval/final`, формат имени файла (дата+время).
 - Ссылки: `lib/llm/config.ts` (модели/лимиты из env), `env.ts`.
 
 ### 4.2 Trace-флаг в `retrieveBundle`
@@ -47,7 +47,7 @@ src/features/retrieval/eval/
 - Ссылки: `index.ts` (порядок шагов), `flowState.md` §2–3.
 
 ### 4.3 Eval-клиент (`eval/llm.ts`)
-- `chatJSONWithFallback`-аналог: primary = ernie 5.5, fallback = glm 5.3 flash, retry+бэкофф на транспорте/JSON, `response_format: json_object`, `temperature 0`.
+- `chatJSONWithFallback`-аналог: primary = deepseek v4.1 flash, fallback = glm 5.3 flash, retry+бэкофф на транспорте/JSON, `response_format: json_object`, `temperature 0`.
 - Отличие от `lib/llm/openrouter.ts`: читать `process.env.OPENROUTER_API_KEY_EVALKIT` (не основной ключ).
 - Ссылки: `lib/llm/{with-fallback,openrouter,types}.ts` — копируем паттерн, не логику воронки.
 
@@ -100,7 +100,7 @@ src/features/retrieval/eval/
 - `EVAL_KIT_ENABLED` (default `false`) — тумблер eval-шага.
 - `RETRIEVE_TRACE` (default `false`) — независимый сбор trace.
 - `OPENROUTER_API_KEY_EVALKIT` — отдельный ключ judge ($0.8).
-- Модели judge — `LLM_MODEL`/`LLM_FALLBACK_MODEL` (ernie 5.5 → glm 5.3 flash).
+- Модели judge — из реестра `MODEL_REGISTRY` (кейс `retrieve`: deepseek v4.1 flash → glm 5.3 flash).
 
 ## 8. Принципы
 - Типы — в `types.ts`, конфиги — в `config.ts`, FSD-изоляция шагов.

@@ -48,8 +48,10 @@ export interface Draft {
   text: string;
   temperature: number;
   instruction: string;
-  model: string;    // модель, которая реально сгенерировала драфт
-  fallback: boolean; // был ли это fallback
+  angleId: string;      // id угла из пула DRAFT_ANGLES (добавлено позже)
+  pillars: string[];    // 2 пиллара угла (добавлено позже)
+  model: string;        // модель, которая реально сгенерировала драфт
+  fallback: boolean;    // был ли это fallback
 }
 ```
 
@@ -141,11 +143,14 @@ return { rules: row.text, version: row.fileVersion };
 
 ```ts
 // steps/multi/index.ts (фрагмент)
-return Promise.all(DRAFT_SLOTS.map(async (slot) => {
-  const llm = await withRetry(() => chatTemp(messages(cleanPrompt, slot.instruction), slot.temperature),
+const angles = pickAngles(pillar, seed, DRAFT_SLOTS.length); // 3 угла по пиллару + seed
+return Promise.all(DRAFT_SLOTS.map(async (slot, i) => {
+  const angle = angles[i];
+  const llm = await withRetry(() => chatTemp(messages(cleanPrompt, angle.instruction), slot.temperature),
                                 { attempts: 3, backoffMs: 1500 });
   return { label: slot.label, text: llm.text.trim(), temperature: slot.temperature,
-           instruction: slot.instruction, model: llm.model, fallback: llm.fallback } satisfies Draft;
+           instruction: angle.instruction, angleId: angle.id, pillars: [...angle.pillars],
+           model: llm.model, fallback: llm.fallback } satisfies Draft;
 }));
 ```
 

@@ -5,6 +5,8 @@
 
 ---
 
+> **Актуализация:** этот документ описывает первый (одношаговый) вариант генерации — `generatePost`. Текущий конвейер — G1..G7 (`runGeneration`), см. `System/Generation/GenerationImprove/featureGenerationImprove.md` и `System/Generation/GenerationImprove/GenerationJudge_Cleaner_ImproveFeature.md`. `generatePost` заменён на `runGeneration`; `runPipeline` переехал в `src/features/pipeline/`.
+
 ## 1. Зачем
 
 Retrieval отдаёт готовый бандл фактуры вокруг якоря, но поста из него нет. Нужна точечная фича: **взять `BundleResult` и получить сырой пост** — `generatePost` собирает промпт из 16 статических файлов (голос/гарды/словари/скиллы) + бандл, шлёт в LLM, отдельным шагом делает заголовок и возвращает `{title, body}`. Плюс оркестратор `pipeline`: по пиллару выбирает якорь, гоняет retrieve → eval → generate и пишет сырой пост в `GeneratedPost`.
@@ -18,7 +20,7 @@ Retrieval отдаёт готовый бандл фактуры вокруг я�
 - `src/features/retrieval` — `retrieveBundle(input) → BundleResult` (вход генерации), `evalRetrieve` (пишет `EvalRun`), `pickAnchor` (образец взвешенного выбора по depletion).
 - `src/shared/lib/net/with-retry.ts` — `withRetry`, `RetryableError`, `isRetryableStatus`. Новый транспорт ретраев не писался.
 - `src/db/prisma.ts` — singleton Prisma.
-- `src/config/env.ts` — `LLM_MODEL`, `LLM_FALLBACK_MODEL`, `LLM_TEMPERATURE`, `OPENROUTER_*`.
+- `src/config/env.ts` — `LLM_TEMPERATURE`, `OPENROUTER_*`; модели — в реестре `config/model-registry.ts`.
 - `prisma/schema.prisma` — `PromptGenerationsFiles` (16 строк промпт-файлов, уже засеяны).
 
 Ключевой переиспользованный кусок — ретрай:

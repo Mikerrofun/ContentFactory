@@ -5,6 +5,10 @@ export interface WithRetryOptions {
   shouldRetry?: (error: unknown) => boolean;
 }
 
+// Единые дефолты ретрая для всего проекта. Менять backoff/attempts — здесь,
+// чтобы не хардкодить в каждом вызове withRetry.
+export const RETRY_DEFAULTS = { attempts: 3, backoffMs: 1000 } as const;
+
 export class RetryableError extends Error {
   status?: number;
   constructor(message: string, status?: number) {
@@ -27,8 +31,8 @@ export function isRetryableError(error: unknown): boolean {
 }
 
 export async function withRetry<T>(fn: (attempt: number) => Promise<T>, options: WithRetryOptions = {}): Promise<T> {
-  const attempts = options.attempts ?? 3;
-  const backoffMs = options.backoffMs ?? 400;
+  const attempts = options.attempts ?? RETRY_DEFAULTS.attempts;
+  const backoffMs = options.backoffMs ?? RETRY_DEFAULTS.backoffMs;
   const shouldRetry = options.shouldRetry ?? isRetryableError;
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

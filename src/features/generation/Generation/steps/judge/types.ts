@@ -9,6 +9,8 @@ export interface JudgeStepRecord {
   rightLabel: string;
   winnerLabel: string;
   justification: string;
+  // Стоимость LLM-вызова шага (USD; free → 0).
+  cost?: number;
 }
 
 // Вход одного judge-вызова (сравнение двух драфтов).
@@ -21,10 +23,12 @@ export interface JudgeStepInput {
   preferences?: string;
 }
 
-// Результат judge-шага (G4+G5): победитель + все шаги.
+// Результат judge-шага (G4+G5): победитель + все шаги + версия правил + стоимость.
 export interface JudgeResult {
   winner: Draft;
   steps: JudgeStepRecord[];
+  promptFileVersion: string;
+  cost: number;
 }
 
 // DI-зависимости judge.

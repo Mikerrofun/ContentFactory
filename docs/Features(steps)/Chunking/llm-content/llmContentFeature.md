@@ -16,7 +16,7 @@
 Задача была не писать новое, а переиспользовать существующий слой:
 
 - `src/shared/lib/net/with-retry.ts` — ретраи и `RetryableError` (429/5xx). Новый код ретраев не писался.
-- `src/config/env.ts` — `LLM_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`; добавлены `LLM_FALLBACK_MODEL`, `LLM_TEMPERATURE`, `LLM_CONCURRENCY`.
+- `src/config/env.ts` — `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `LLM_TEMPERATURE`, `LLM_CONCURRENCY`; модели — в реестре `config/model-registry.ts`.
 - `src/scripts/chunking/lib/embed/openrouter.ts` — образец клиента OpenRouter; `lib/embed/store.ts` — образец «читать/писать через prisma».
 - `src/scripts/chunking/lib/fs` (`readChunkTree`) — чтение чанков для dry-run.
 - `src/scripts/chunking/lib/types.ts` — общие типы чанков.
@@ -70,8 +70,8 @@ export function writeLlmReport(report: LlmTypeReport): void
 
 ```ts
 // src/scripts/chunking/lib/llm/config.ts
-export const LLM_MODEL = config.LLM_MODEL;                       // baidu/ernie-5.5-flash-preview:free
-export const LLM_FALLBACK_MODEL = config.LLM_FALLBACK_MODEL;     // z-ai/glm-5.3-flash
+export const LLM_MODEL = getCase("chunking").primary.model;          // deepseek/deepseek-v4.1-flash-1017
+export const LLM_FALLBACK_MODEL = getCase("chunking").fallback.model; // z-ai/glm-5.3-flash
 export const LLM_CONCURRENCY = config.LLM_CONCURRENCY;           // 3
 export const LLM_ATTEMPTS = 3;
 export const VALIDATE_ATTEMPTS = 3;

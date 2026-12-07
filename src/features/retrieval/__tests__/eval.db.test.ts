@@ -20,7 +20,7 @@ const report: FinalReport = {
   tracker: snapshot,
   metrics: { coherence: 2, coverage: 2, legibility: 2, noise: 1, composite: 1.75 },
   reasoning: { coherence: "c", coverage: "cov", legibility: "l", noise: "n" },
-  judgeModel: "baidu/ernie-5.5-flash-preview:free",
+  judgeModel: "deepseek/deepseek-v4.1-flash-1017",
   promptVersion: "retrieval-eval-judge-v2",
   cost: 0,
 };

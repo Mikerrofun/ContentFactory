@@ -1,8 +1,9 @@
+import { Dashboard } from "@/features/pipeline-run";
+
 export default function Home() {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-2 p-8">
-      <h1 className="text-2xl font-semibold">ContentFactory</h1>
-      <p className="text-sm text-neutral-500">Point of entry. Initialization complete.</p>
+    <main className="min-h-screen bg-slate-950 text-slate-200">
+      <Dashboard />
     </main>
   );
 }
