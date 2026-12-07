@@ -1,5 +1,5 @@
 // LLM-клиент генерации: текстовое завершение. Основная модель → фоллбэк.
-// Primary: withRetry(3, backoff 750ms). Fallback: одна попытка (без withRetry) + контекст ошибок.
+// Primary: withRetry(3, backoff 750ms). Fallback: тоже withRetry(3, backoff 750ms) + контекст ошибок.
 // signal (опц.) — общий дедлайн/отмена прогона: при abort все вызовы падают быстро (AbortError,
 // не ретраится) → шаг/generation завершается ошибкой, а не висит.
 import { withRetry } from "@/shared/lib/net/with-retry";
@@ -44,8 +44,7 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
     ];
     console.warn(`[generation] пробуем fallback ${fallbackModel} (кейс ${deps.case ?? "generation"})`);
     try {
-      // Одна попытка: не умножаем вызовы (primary уже отработал 3 попытки).
-      const r = await f(fallbackMessages);
+      const r = await withRetry(() => f(fallbackMessages), { attempts: 3, backoffMs: 750, signal });
       console.warn(`[generation] fallback ${fallbackModel} ответил (cost=${r.cost ?? 0})`);
       return { text: r.text, model: fallbackModel, fallback: true, cost: r.cost };
     } catch (fbErr) {
