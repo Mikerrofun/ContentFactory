@@ -46,7 +46,7 @@ export const JUDGE_RULES_FILE = "Generation_Judge_Rules";
 export const CLEANER_PROMPT_FILE = "Generation_Cleaner_Prompt";
 
 // Вывод cleaner увеличен под большие SEARCH/REPLACE диффы (G2 v2).
-export const CLEANER_MAX_TOKENS = 15000;
+export const CLEANER_MAX_TOKENS = 80000;
 
 // Доля потери длины при чистке (0..1). Формула — здесь (G2 v2, для UI «что поменял + %»).
 export function cleanerLossRatio(original: string, cleaned: string): number {
