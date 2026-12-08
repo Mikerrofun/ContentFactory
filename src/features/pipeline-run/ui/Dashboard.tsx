@@ -1,8 +1,7 @@
-// Дашборд: шапка (итоговая стоимость + очистка) + лаунчер + сетка прогонов.
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { StepId } from "../model/types";
-import { formatCost } from "../config";
+import { formatCost, sumStepCosts } from "../config";
 import { downloadSnapshot } from "../lib/snapshot";
 import {
   clearAll,
@@ -22,18 +21,16 @@ import { Badge } from "./common/Badge";
 export function Dashboard() {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const runs = Object.values(snapshot.runs).sort((a, b) => a.runId.localeCompare(b.runId));
-  const totalCost = runs.reduce((acc, r) => acc + r.totalCost, 0);
+  const totalCost = runs.reduce((acc, r) => acc + sumStepCosts(r.costs), 0);
 
-  // Гидратация снапшота из localStorage — только на клиенте, после монтирования
-  // (иначе SSR и первый клиентский рендер разойдутся → hydration mismatch).
+  // Гидратация только на клиенте — иначе hydration mismatch.
   useEffect(() => {
     hydrateFromStorage();
   }, []);
 
   const [snapshotBusy, setSnapshotBusy] = useState(false);
 
-  // Статичный HTML-снапшот: клон текущего DOM + инлайн CSS/шрифтов, без JS.
-  // Данные прогонов остаются как есть, интерактив (запуск/удаление) в файле не работает.
+  // Статичный HTML-снапшот: DOM + инлайн CSS, без JS.
   const handleSnapshot = async () => {
     setSnapshotBusy(true);
     try {

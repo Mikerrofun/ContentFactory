@@ -1,11 +1,12 @@
-// SSE-клиент: POST /api/pipeline/run + fetch/ReadableStream, разбор event:/data:.
+// SSE-клиент POST /api/pipeline/run; после каждого события забираем costs GET'ом.
 import type { SSEEvent, StartRunsInput } from "../model/types";
+import { fetchRunCosts } from "./costs";
 
 export interface RunHandle {
   abort: () => void;
 }
 
-// Реестр активных AbortController по runId (для точечного прерывания/удаления).
+
 const controllers = new Map<string, AbortController>();
 
 export function abortRun(runId: string): void {
@@ -22,7 +23,7 @@ interface StartRunsHandlers {
   onError?: (message: string) => void;
 }
 
-// Разбирает накопленный буфер SSE на полные фреймы (разделитель — пустая строка).
+
 function drain(buffer: string, onEvent: (evt: SSEEvent) => void): string {
   let rest = buffer;
   let sep = rest.indexOf("\n\n");
@@ -60,6 +61,7 @@ export function startRuns(input: StartRunsInput, handlers: StartRunsHandlers): R
     if (evt.type === "run_start") controllers.set(evt.runId, controller);
     if (evt.type === "done" || evt.type === "error") controllers.delete(evt.runId);
     handlers.onEvent(evt);
+    if (evt.runId && evt.runId !== "run") void fetchRunCosts(evt.runId);
   };
 
   void (async () => {

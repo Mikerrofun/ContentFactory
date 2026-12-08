@@ -53,6 +53,7 @@ PipelineRun (корень: время, pillar, anchor, статус)
 | `topic`, `format` | из `bundle.anchor.profile` (заполняются после retrieve) |
 | `status` | `pending → retrieved → evaluated → generated`, при крахе `failed` |
 | `error` | текст ошибки (при `failed`) |
+| `costs` | `Json?` — цена по шагам (`usage.cost`): `{"eval":..,"cleaned":..,"drafts":..,"judge":..,"title":..}`; пишется инкрементально по ходу прогона, `null` у прогонов до введения поля. Итог не храним — сумму считает фронт |
 | `createdAt`, `updatedAt` | время |
 
 Связи: `bundle RetrievalBundle?`, `eval EvalRun?`, `post GeneratedPost?`.
@@ -101,10 +102,11 @@ PipelineRun (корень: время, pillar, anchor, статус)
 | 3 | `saveRetrievalBundle(runId, bundle)` | `INSERT RetrievalBundle` |
 | 4 | `updatePipelineRun(runId, {status:"retrieved", topic, format})` | `UPDATE PipelineRun` |
 | 5 | `evalRetrieve(bundle, trace, {}, {force:true, pipelineRunId:runId})` | `INSERT EvalRun (FK runId)` |
+| 5a | `recordPipelineRunCost(runId, "eval", evaluation.cost)` | `UPDATE PipelineRun.costs.eval` (в т.ч. частичная цена при сбое judge) |
 | 6 | `updatePipelineRun(runId, {status:"evaluated"})` | `UPDATE PipelineRun` |
-| 7 | `runGeneration({pipelineRunId:runId, ...})` — G1..G7 (assemble→cleaner→multi ×3→judge→title→persist) | `INSERT GeneratedPost` + `DraftJudge`/`DraftJudgeStep` + `PromptFileUsage` (по шагам) |
+| 7 | `runGeneration({pipelineRunId:runId, recordCost, ...})` — G1..G7 (assemble→cleaner→multi ×3→judge→title→persist) | `INSERT GeneratedPost` + `DraftJudge`/`DraftJudgeStep` + `PromptFileUsage`; цена шагов пишется в `PipelineRun.costs` через `recordCost` после каждого шага |
 | 8 | `updatePipelineRun(runId, {status:"generated"})` | `UPDATE PipelineRun` |
-| — | при ошибке на любом шаге | `UPDATE PipelineRun (failed, error)` → rethrow |
+| — | при ошибке на любом шаге | `UPDATE PipelineRun (failed, error)` → rethrow; Generation при сбое шага дописывает частичную цену активного шага в `costs` до rethrow |
 
 ---
 
@@ -167,23 +169,37 @@ const run = await prisma.pipelineRun.findUnique({
 
 | Файл | Роль |
 |---|---|
-| `src/features/pipeline/index.ts` | оркестратор: создаёт `PipelineRun`, статусы, `saveBundle`, `runGeneration`, `failed` |
-| `src/features/pipeline/lib/pipeline-run.ts` | `createPipelineRun` / `updatePipelineRun` |
+| `src/features/pipeline/index.ts` | оркестратор: создаёт `PipelineRun`, статусы, цена eval + проброс `recordCost` в Generation, `saveBundle`, `runGeneration`, `failed` |
+| `src/features/pipeline/lib/pipeline-run.ts` | `createPipelineRun` / `updatePipelineRun` / `recordPipelineRunCost` / `normalizeStepCosts` |
+| `src/app/api/pipeline/run/route.ts` | `POST` (SSE), `GET ?id=` → `{costs}`, `DELETE ?id=` |
 | `src/features/pipeline/lib/persist-bundle.ts` | `saveRetrievalBundle` → `RetrievalBundle` |
 | `src/features/generation/BodyGeneration/lib/persist-generation.ts` | `createGeneratedPost` / `saveGenerationResult` → `GeneratedPost` |
 | `src/features/generation/lib/prompt-file-usage.ts` | `collectUsedPromptFiles` (body + title, что есть в БД) |
 | `src/features/retrieval/eval/db.ts` | `saveEvalRun(..., pipelineRunId)` → `EvalRun` |
 | `prisma/migrations/20261203210000_add_pipeline_run` | миграция (drop+recreate, FK) |
+| `prisma/migrations/20261209211200_add_pipeline_run_costs` | миграция: `PipelineRun.costs JSONB` (nullable) |
 
 ---
 
 ## 7. DI и тесты
 
-`PipelineDeps` расширен: `createRun` / `updateRun` / `saveBundle` / `collectPromptFiles` (+ прежние `pickAnchor/retrieve/eval/generateBody/generateTitle/loadTitleFiles/save`) — всё подменяемо. `pipeline.test.ts` проверяет порядок шагов, `failed` при ошибке retrieval, `promptFiles` в результате — без реальной БД/LLM.
+`PipelineDeps` расширен: `createRun` / `updateRun` / `recordCost` / `saveBundle` / `collectPromptFiles` (+ прежние `pickAnchor/retrieve/eval/generateBody/generateTitle/loadTitleFiles/save`) — всё подменяемо. `pipeline.test.ts` проверяет порядок шагов, `failed` при ошибке retrieval, запись цены eval (+ частичной при сбое judge) и проброс `recordCost` в Generation, `normalizeStepCosts` — без реальной БД/LLM. `Generation/__tests__/costs.test.ts` — цена по шагам G2..G6 (tracked-обёртки, включая невалидные попытки judge/title), частичная цена упавшего шага, отсутствие `cost` в событиях.
 
 ---
 
-## 8. Что НЕ трогаем
+## 8. Цена прогона (costs)
+
+Раньше цена жила только в SSE-событиях (`cost` в каждом событии + `totalCost` в `done`), фронт накапливал её сам — при падении стрима/перезагрузке цена терялась, а частичные попытки (невалидные ответы judge/title) не учитывались.
+
+Теперь цена встроена в систему прогона:
+
+- **Запись по шагам:** `recordPipelineRunCost(runId, step, cost)` мерджит цену шага в `PipelineRun.costs` (Json). Вызывается `runPipeline` после eval и из `runGeneration` через `deps.recordCost` после каждого шага (cleaned/drafts/judge/title) — независимо от SSE-наблюдателя.
+- **Tracked-обёртки:** Generation оборачивает chat недостающих шагов (`cleaner`/`drafts` уже были; добавлены judge/title) и копит `usage.cost` ВСЕХ попыток, включая невалидные вердикты/заголовки, которые `judged.cost`/`titleOut.cost` не видят (для них — `max(tracked, returned)`).
+- **Частичная цена при сбое:** упавший шаг дописывает накопленное в `catch` до rethrow (идемпотентно через `recordCostOnce`); цена eval при сбое judge — через `err.cost` в `judgeBundle` → `EvalResult.cost`.
+- **События без цены:** `cost`/`totalCost` из SSE-контракта убраны полностью.
+- **Чтение:** `GET /api/pipeline/run?id=` → `{costs}`; итог (totalCost) в БД не храним — фронт суммирует из `costs` (`sumStepCosts`).
+
+## 9. Что НЕ трогаем
 
 - Схему `Chunk` (поля `facts/factEmbeddings/factsUsed` уже есть).
 - Rerank-модель/транспорт.

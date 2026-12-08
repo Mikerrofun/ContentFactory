@@ -1,5 +1,3 @@
-// Типы стора/шагов/событий пайплайна (FSD: только типы, без логики).
-
 export type RunMode = "exact" | "random" | "batch";
 export type Pillar = "PROOF" | "METHOD" | "TRUST" | "HUMAN";
 
@@ -16,7 +14,7 @@ export type StepId =
 export type StepStatus = "pending" | "active" | "done" | "error";
 export type RunStatus = "running" | "done" | "error";
 
-// ── Данные шагов (структурированные, без runId/type) ──
+
 
 export interface PromptFileRef {
   name: string;
@@ -54,7 +52,6 @@ export interface BundleData {
   proxy: { typeCoverage: number; nearDupSurvived: number };
   truncated: boolean;
   trace: TraceStage[] | null;
-  cost: number;
 }
 
 export interface EvalData {
@@ -65,13 +62,11 @@ export interface EvalData {
   composite: number | null;
   reasoning: Record<string, string> | null;
   judgeModel: string | null;
-  cost: number;
   error: string | null;
 }
 
 export interface AssembledData {
   promptFiles: PromptFileRef[];
-  cost: number;
 }
 
 export interface CleanedData {
@@ -80,7 +75,6 @@ export interface CleanedData {
   version: string | null;
   maxTokens: number;
   blocks: DiffBlock[];
-  cost: number;
 }
 
 export interface DraftView {
@@ -97,7 +91,6 @@ export interface DraftView {
 export interface DraftsData {
   legend: Record<string, string[]>;
   drafts: DraftView[];
-  cost: number;
 }
 
 export interface JudgeStepView {
@@ -113,14 +106,12 @@ export interface JudgeData {
   winnerLabel: string;
   promptFileVersion: string;
   steps: JudgeStepView[];
-  cost: number;
 }
 
 export interface TitleData {
   title: string;
   model: string;
   files: PromptFileRef[];
-  cost: number;
 }
 
 export interface FinalData {
@@ -129,9 +120,9 @@ export interface FinalData {
   model: string;
   fallback: boolean;
   status: "done";
-  cost: number;
-  totalCost: number;
 }
+
+export type StepCosts = Partial<Record<"eval" | "cleaned" | "drafts" | "judge" | "title", number>>;
 
 export type StepDataMap = {
   bundle: BundleData;
@@ -151,7 +142,7 @@ export interface RunState {
   anchorId: string | null;
   status: RunStatus;
   error: string | null;
-  totalCost: number;
+  costs: StepCosts;
   steps: Partial<StepDataMap>;
   stepStatus: Record<StepId, StepStatus>;
 }
@@ -163,7 +154,7 @@ export interface StoreSnapshot {
   expanded: ExpandedState;
 }
 
-// ── События SSE (зеркало бэкенд-контракта) ──
+// SSE — зеркало бэкенд-контракта (без цены: costs приходят GET'ом).
 
 export type SSEEvent =
   | { type: "run_start"; runId: string; mode: RunMode; pillar: Pillar; anchorId: string }
@@ -177,7 +168,7 @@ export type SSEEvent =
   | ({ type: "done"; runId: string } & FinalData)
   | { type: "error"; runId: string; step: string; message: string };
 
-// ── Якоря (для лаунчера) ──
+
 
 export interface AnchorMeta {
   id: string;
