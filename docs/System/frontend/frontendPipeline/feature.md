@@ -41,18 +41,17 @@ export type RunStep = "bundle" | "eval" | "assembled" | "cleaned" | "drafts" | "
 export type PipelineEvent =
   | { type: "run_start"; runId: string; mode: RunMode; pillar: Pillar; anchorId: string }
   | { type: "bundle"; runId: string; context: string; chunks: ContextChunk[]; composition: Composition;
-      counters: Counters; proxy: ProxyMetrics; truncated: boolean; trace: Trace | null; cost: number }
+      counters: Counters; proxy: ProxyMetrics; truncated: boolean; trace: Trace | null }
   | { type: "eval"; runId: string; coherence: number | null; coverage: number | null; legibility: number | null;
       noise: number | null; composite: number | null; reasoning: Record<string, string> | null;
-      judgeModel: string | null; cost: number; error: string | null }
-  | { type: "assembled"; runId: string; promptFiles: PromptFileRef[]; cost: number }
+      judgeModel: string | null; error: string | null }
+  | { type: "assembled"; runId: string; promptFiles: PromptFileRef[] }
   | { type: "cleaned"; runId: string; ok: boolean; percent: number | null; version: string | null;
-      maxTokens: number; blocks: DiffBlock[]; cost: number }
-  | { type: "drafts"; runId: string; legend: Record<string, string[]>; drafts: Draft[]; cost: number }
-  | { type: "judge"; runId: string; winnerLabel: string; promptFileVersion: string; steps: JudgeStepRecord[]; cost: number }
-  | { type: "title"; runId: string; title: string; model: string; files: PromptFileRef[]; cost: number }
-  | { type: "done"; runId: string; title: string; body: string; model: string; fallback: boolean;
-      status: "done"; cost: number; totalCost: number }
+      maxTokens: number; blocks: DiffBlock[] }
+  | { type: "drafts"; runId: string; legend: Record<string, string[]>; drafts: Draft[] }
+  | { type: "judge"; runId: string; winnerLabel: string; promptFileVersion: string; steps: JudgeStepRecord[] }
+  | { type: "title"; runId: string; title: string; model: string; files: PromptFileRef[] }
+  | { type: "done"; runId: string; title: string; body: string; model: string; fallback: boolean; status: "done" }
   | { type: "error"; runId: string; step: RunStep | "run"; message: string };
 
 export type PipelineObserver = (evt: PipelineEvent) => void;
@@ -60,36 +59,44 @@ export type PipelineObserver = (evt: PipelineEvent) => void;
 
 Фронт зеркалит этот union в `model/types.ts` как `SSEEvent` — парсер и стор работают по одному контракту.
 
-### 3.2 Бэкенд: один `emit` копит totalCost и пробрасывается в generation
+> **Цена в событиях больше не едет** (`cost`/`totalCost` убраны из контракта полностью): её пишет бэкенд в систему `PipelineRun.costs` по шагам, а фронт после каждого SSE-события забирает самым простым способом — `GET /api/pipeline/run?id=` → `{costs}` (`api/costs.ts` → `setRunCosts`), итог считает сам суммой по шагам. См. §3.2.
+
+### 3.2 Бэкенд: цена пишется в систему (`PipelineRun.costs`), а не в события/память
 
 ```ts
 // src/features/pipeline/index.ts
-let totalCost = 0;
-const emit = (evt: PipelineEvent): void => {
-  if ("cost" in evt && typeof evt.cost === "number") totalCost += evt.cost;
-  deps.onEvent?.(evt);
-};
+const recordCost = deps.recordCost ?? recordPipelineRunCost; // merge в PipelineRun.costs (Json)
+const emit = (evt: PipelineEvent): void => { deps.onEvent?.(evt); }; // цену НЕ копим
 const runId = await createRun({ pillar, anchorId });
 emit({ type: "run_start", runId, mode: deps.mode ?? "exact", pillar, anchorId });
-// retrieve → emit bundle(cost 0) → eval → emit eval(cost) →
-const gen = await makeGeneration({ /* ... */ }, { chat: deps.chat, onEvent: emit }); // G1..G7 через тот же emit
-emit({ type: "done", runId, /* ... */ cost: 0, totalCost });
+// retrieve → emit bundle → eval →
+if (typeof evaluation?.cost === "number") await recordCost(runId, "eval", evaluation.cost);
+const gen = await makeGeneration({ /* ... */ },
+  { chat: deps.chat, onEvent: emit, recordCost: (step, cost) => recordCost(runId, step, cost) }); // G1..G7 пишут цену сами
+emit({ type: "done", runId, /* ... */ }); // без cost/totalCost
 ```
+
+`recordPipelineRunCost` (`lib/pipeline-run.ts`) мерджит один шаг в существующий Json (`normalizeStepCosts` чистит null/мусор). Вызывается после каждого шага независимо от SSE — прогон из CLI тоже пишет цену. При сбое шага Generation дописывает накопленные попытки в `catch` до rethrow (частичная цена); eval при сбое judge отдаёт её через `EvalResult.cost` (цена попыток клеится к ошибке `err.cost` в `judgeBundle`).
 
 ### 3.3 Бэкенд: эмит шагов G1..G7
 
 ```ts
 // src/features/generation/Generation/index.ts
 const emit = deps.onEvent ? (evt) => { if (flow.pipelineRunId) deps.onEvent?.(evt); } : undefined;
-emit?.({ type: "assembled", runId: flow.pipelineRunId!, promptFiles: await collectUsedPromptFiles(), cost: 0 });
+emit?.({ type: "assembled", runId: flow.pipelineRunId!, promptFiles: await collectUsedPromptFiles() });
 
-let cleanerCost = 0;
-const chatCleanerTracked: ChatFn = async (m) => { const r = await chatCleaner(m); cleanerCost += r.cost ?? 0; return r; };
-const cleaned = await doClean(flow.generatedPostId, chatCleanerTracked);
+// tracked-обёртки копят usage.cost ВСЕХ попыток шага (включая невалидные вердикты/заголовки);
+// после шага — recordCostOnce(step, sum) в PipelineRun.costs; при сбое шага catch дописывает накопленное.
+let activeCostStep: CostStep | null = null;
+const partialCosts: Partial<Record<CostStep, number>> = {};
+const trackedCleaner: ChatFn = async (m) => { const r = await chatCleaner(m); trackCost("cleaned")(r.cost ?? 0); return r; };
+activeCostStep = "cleaned";
+const cleaned = await doClean(flow.generatedPostId, trackedCleaner);
+await recordCostOnce("cleaned", partialCosts.cleaned ?? 0);
 emit?.({ type: "cleaned", runId: flow.pipelineRunId!, ok: cleaned.ok, percent: cleaned.percent ?? null,
          version: cleaned.version ?? null, maxTokens: cleaned.maxTokens ?? CLEANER_MAX_TOKENS,
-         blocks: cleaned.blocks ?? [], cost: cleanerCost });
-// drafts (chatTempTracked → draftsCost), judge (judged.cost), title (titleOut.cost)
+         blocks: cleaned.blocks ?? [] });
+// drafts (tracked chatTemp), judge (tracked + max(tracked, judged.cost)), title (tracked + max(tracked, titleOut.cost))
 ```
 
 ### 3.4 Роуты (Next 16, без `dynamic`/`runtime`)
@@ -119,6 +126,14 @@ export async function DELETE(req: Request) {
   if (!id) return Response.json({ error: "id обязателен" }, { status: 400 });
   try { await prisma.pipelineRun.delete({ where: { id } }); } catch { /* уже удалён */ }
   return Response.json({ ok: true });
+}
+
+// src/app/api/pipeline/run/route.ts  (GET — цена по шагам; итог не храним, сумма на фронте)
+export async function GET(req: Request) {
+  const id = new URL(req.url).searchParams.get("id");
+  if (!id) return Response.json({ error: "id обязателен" }, { status: 400 });
+  const row = await prisma.pipelineRun.findUnique({ where: { id }, select: { costs: true } });
+  return Response.json({ costs: normalizeStepCosts(row?.costs) }); // не найден/старый прогон → {}
 }
 ```
 
@@ -208,7 +223,8 @@ let state: StoreSnapshot = { runs: {}, expanded: {} };
 export function subscribe(l): () => void
 export function getSnapshot(): StoreSnapshot
 export function hydrateFromStorage(): void        // один раз в useEffect → читает localStorage
-export function upsert(evt: SSEEvent): void        // иммутабельно: totalCost += evt.cost; advance(); persist
+export function upsert(evt: SSEEvent): void        // иммутабельно: advance(); persist (цену в событиях нет)
+export function setRunCosts(runId, costs): void    // цена по шагам из PipelineRun.costs (GET после каждого события)
 export function toggleExpanded(runId, stepId): void
 export function removeRun(runId): void             // только из стора
 export function clearAll(): void
@@ -216,11 +232,13 @@ export function markRunningAsError(message): void  // running → error (акт�
 ```
 
 Ключевая логика `upsert`:
-- `run_start` → создаёт `RunState` (все шаги `pending`, `bundle` → `active`);
+- `run_start` → создаёт `RunState` (все шаги `pending`, `bundle` → `active`, `costs: {}`);
 - шаг-событие → `steps[step] = evt`, `advance(stepStatus, step)` (шаг → `done`, следующий `pending` → `active`);
-- `done` → `final` + `status=done`, `totalCost = max(accum, evt.totalCost)`;
+- `done` → `final` + `status=done`;
 - `error` → активный шаг → `error`, `status=error`;
 - персист `localStorage cf.pipeline-run.v1` на каждый commit.
+
+Цена: `RunState.costs` заполняет **не событие**, а `setRunCosts(runId, costs)` из `api/costs.ts` (`GET /api/pipeline/run?id=`), вызываемый после каждого SSE-события на клиенте. Итог прогона — `sumStepCosts(run.costs)` на фронте; в БД итог не хранится.
 
 ### 4.3 SSE-клиент (`api/sse.ts`)
 
@@ -232,6 +250,7 @@ export function abortRun(runId): void   // точечное прерывание
 - `fetch('/api/pipeline/run', {method:'POST', body})` + `body.getReader()`;
 - буфер, `drain()` по `\n\n`, `parseFrame()` парсит `data:` JSON → `SSEEvent`;
 - при `run_start` кладёт `runId → AbortController` в реестр; при `done/error` удаляет;
+- после каждого события — `fetchRunCosts(runId)` (`api/costs.ts`: `GET ?id=` → `setRunCosts`); цену из стрима не берём;
 - `onDone` (поток закрылся) и `onError` → `Dashboard` вызывает `markRunningAsError`.
 
 ### 4.4 Удаление прогона (RunCard ✕ → Dashboard.handleRemove)
@@ -262,7 +281,7 @@ const handleRemove = (runId: string) => {
 
 - `active` — пульсирующий синий border; `done` — зелёный, кликабелен; `pending` — серый; `error` — красный.
 - Раскрытие **по каждому шагу отдельно** (`expanded[runId][stepId]`), клик только у `done/error`.
-- Справа — стоимость шага (`formatCost`).
+- Справа — стоимость шага из `run.costs[step]` (`formatCost`); undefined (bundle/assembled/final, до записи) → «—».
 
 ### 4.7 Summary judge (микро-модель)
 
@@ -299,7 +318,7 @@ const handleRemove = (runId: string) => {
 ## 5. Поток данных
 
 ```
-RunLauncher.start()↓startRuns(input) → POST /api/pipeline/run (SSE)↓route: ReadableStream + forward(evt)↓runPipeline(pillar,{mode,onEvent:forward},anchorId)↓createRun → emit run_start↓retrieve → emit bundle↓eval → emit eval↓runGeneration(...,{onEvent:emit})↓G1 assembled↓G2 cleaned↓G3 drafts↓G4/G5 judge↓G6 title↓G7 → emit done(totalCost)↓forward → SSE `data:`↓store.upsert (totalCost+=cost, advance, persist)↓useSyncExternalStore → RunGrid/RunCard/StepBlock ре-рендер
+RunLauncher.start()↓startRuns(input) → POST /api/pipeline/run (SSE)↓route: ReadableStream + forward(evt)↓runPipeline(pillar,{mode,onEvent:forward},anchorId)↓createRun → emit run_start↓retrieve → emit bundle↓eval → recordCost(eval) → emit eval↓runGeneration(...,{onEvent:emit, recordCost})↓G1 assembled↓G2 cleaned+recordCost↓G3 drafts+recordCost↓G4/G5 judge+recordCost↓G6 title+recordCost↓G7 → emit done↓forward → SSE `data:`↓store.upsert (advance, persist) + fetchRunCosts → setRunCosts↓useSyncExternalStore → RunGrid/RunCard/StepBlock ре-рендер (цена из run.costs)
 ```
 
 Удаление:
@@ -322,8 +341,8 @@ reader done / onError↓onStreamClosed → markRunningAsError("поток зак
 
 ## 6. Почему так, а не иначе
 
-1. **Один `emit` в pipeline → в generation** — totalCost в одном месте (bundle+eval+G-шаги), без дублей.
-2. **`cost`/`fileRefs`/`onEvent`/`mode` опциональны** — обратная совместимость: CLI и старые тесты не тронуты.
+1. **Цена — в системе, а не в событиях:** бэкенд пишет `PipelineRun.costs` по шагам (`recordCost`), фронт читает `GET ?id=` после каждого события; итог считает сам. Цена не теряется при обрыве стрима/перезагрузке и пишется даже без SSE (CLI).
+2. **`recordCost`/`fileRefs`/`onEvent`/`mode` опциональны** — обратная совместимость: CLI и старые тесты не тронуты.
 3. **Type-only импорт `PipelineObserver`** — нет runtime-цикла `pipeline ↔ generation`.
 4. **Старт стора с пустого + hydrate в `useEffect`** — устраняет hydration mismatch без `dynamic`/`runtime` (Next 16 `cacheComponents`).
 5. **Дедлайны в корне (gen 15 мин + по шагам, eval 5 мин) + `Promise.race(25 мин)` + `markRunningAsError`** — UI не «висит»; зависший LLM обрывается по AbortError, карточку можно прервать и удалить.
@@ -334,17 +353,18 @@ reader done / onError↓onStreamClosed → markRunningAsError("поток зак
 
 Бэкенд (изменённые/новые):
 - `src/features/pipeline/events.ts` (new) — контракт событий.
-- `src/features/pipeline/{index,types}.ts` — `emit` + `mode`/`onEvent`.
-- `src/features/pipeline/lib/{pipeline-run,persist-bundle,prisma-errors}.ts` — запись прогона/бандла; терпимость к удалённому `PipelineRun` (P2025/P2003 → warn, без падения).
+- `src/features/pipeline/{index,types,events}.ts` — `emit` + `mode`/`onEvent`/`recordCost`/`CostStep`; события без `cost`.
+- `src/features/pipeline/lib/{pipeline-run,persist-bundle,prisma-errors}.ts` — запись прогона/бандла + `recordPipelineRunCost`/`normalizeStepCosts`; терпимость к удалённому `PipelineRun` (P2025/P2003 → warn, без падения).
+- `prisma/schema.prisma` + миграция `20261209211200_add_pipeline_run_costs` — `PipelineRun.costs Json?`.
 - `src/features/generation/Generation/{index,config/generation.config}.ts` — эмит G1..G7, `GEN_RUN_TIMEOUT_MS`.
 - `src/features/generation/Generation/steps/{cleaner,multi,judge}/*` — v2 cleaner, angleId/pillars, judge cost/version.
 - `src/features/generation/title/*` — model/files/cost, `loadTitleFileRefs`.
 - `src/features/generation/BodyGeneration/lib/{openrouter,llm,chat-types}.ts` — `usage.cost`, `signal`, empty→Retryable.
 - `src/features/retrieval/eval/{index,types,judge,config}.ts` — `EvalResult.cost`, `EVAL_RUN_TIMEOUT_MS`.
-- `src/app/api/anchors/route.ts` (new), `src/app/api/pipeline/run/route.ts` (new, POST SSE + DELETE), `src/app/api/summarize/route.ts` (new, микро-модель для summary judge).
+- `src/app/api/anchors/route.ts` (new), `src/app/api/pipeline/run/route.ts` (new, POST SSE + GET {costs} + DELETE), `src/app/api/summarize/route.ts` (new, микро-модель для summary judge).
 
 Фронт (new) `src/features/pipeline-run/`:
-- `model/{types,store}.ts`, `config/index.ts`, `api/{sse,anchors,delete,summarize}.ts`.
+- `model/{types,store}.ts`, `config/index.ts` (+ `sumStepCosts`), `api/{sse,anchors,delete,summarize,costs}.ts`.
 - `lib/{copy,copy-script,snapshot}.ts` — копирование данных (блок/карточка) и статичный HTML-снапшот.
 - `ui/{Dashboard,RunLauncher,RunGrid,RunCard,StepBlock}.tsx`, `ui/blocks/*`, `ui/common/*` (в т.ч. `CopyButton`).
 - `src/app/page.tsx` — дашборд.
@@ -358,7 +378,7 @@ Env (все опциональны, есть дефолты):
 ## Преимущества
 
 - ✅ Прогон в реальном времени, пошагово, с раскрытием каждого шага.
-- ✅ Стоимость шага + нарастающий итог (usage.cost, free → $0).
+- ✅ Стоимость шага + итог из системы (`PipelineRun.costs` по шагам, включая частичные попытки упавших шагов; usage.cost, free → $0). Итог в БД не хранится — сумма на фронте.
 - ✅ Cleaner v2 (diff + % + версия + maxTokens, без дампа промпта); Drafts (угол/пиллары/легенда); Judge (**2 раздельных сравнения**, метки `draft N`, winner/justification + версия, краткий summary микро-моделью + чистимый полный текст).
 - ✅ Delete: карточка + БД (каскад), прерывание зависшего прогона.
 - ✅ Копирование данных блока и всей карточки (в т.ч. в статичном снапшоте) + скачивание HTML-снапшота.

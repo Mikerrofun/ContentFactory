@@ -1,6 +1,4 @@
-// Универсальный блок шага: статус (active — вращающийся border, done/error — зелёный,
-// pending — серый) + пошаговое раскрытие + стоимость шага. Ошибка намеренно не красная:
-// прогон с ошибкой не должен выглядеть как авария, статус читается по подписи «ошибка».
+// Блок шага: статус + раскрытие + цена. Error намеренно зелёный — авария не нужна, есть подпись.
 import type { ReactNode } from "react";
 import type { StepId, StepStatus } from "../model/types";
 import { formatCost, STEP_LABELS } from "../config";
@@ -38,7 +36,7 @@ export function StepBlock({
 }: {
   stepId: StepId;
   status: StepStatus;
-  cost: number;
+  cost: number | undefined;
   expanded: boolean;
   onToggle: () => void;
   children: ReactNode;

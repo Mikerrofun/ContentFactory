@@ -1,8 +1,8 @@
 "use client";
-// Карточка одного прогона: шапка (runId/режим/пиллар/якорь/totalCost/статус) + лента шагов.
+
 import { useState } from "react";
 import type { ExpandedState, RunState, StepId } from "../model/types";
-import { formatCost, MODE_LABELS, STEP_ORDER } from "../config";
+import { formatCost, MODE_LABELS, STEP_ORDER, sumStepCosts } from "../config";
 import { expandRun } from "../model/store";
 import { nextPaint } from "../lib/copy";
 import { Badge } from "./common/Badge";
@@ -40,9 +40,8 @@ function renderBody(run: RunState, stepId: StepId) {
   }
 }
 
-function stepCost(run: RunState, stepId: StepId): number {
-  const s = run.steps[stepId];
-  return s && "cost" in s && typeof s.cost === "number" ? s.cost : 0;
+function stepCost(run: RunState, stepId: StepId): number | undefined {
+  return run.costs[stepId as keyof RunState["costs"]];
 }
 
 const RUN_STATUS: Record<RunState["status"], { tone: "blue" | "green" | "red"; label: string }> = {
@@ -51,8 +50,7 @@ const RUN_STATUS: Record<RunState["status"], { tone: "blue" | "green" | "red"; l
   error: { tone: "green", label: "ошибка" },
 };
 
-// Ошибка прогона: сворачивается крестиком, чтобы не занимать карточку.
-// В статичном снапшоте крестик убирается (data-snapshot-hide), текст остаётся виден.
+// Сворачиваемая ошибка: крестик прячется в снапшоте (data-snapshot-hide).
 function ErrorBanner({ message }: { message: string }) {
   const [open, setOpen] = useState(true);
   if (!open) return null;
@@ -87,8 +85,7 @@ export function RunCard({
   const runExp = expanded[run.runId] ?? {};
   const st = RUN_STATUS[run.status];
 
-  // Копирование всей карточки: в живом дашборде свёрнутые шаги не отрисованы,
-  // поэтому раскрываем их, ждём перерисовку, читаем DOM и возвращаем как было.
+  // Копирование карточки: раскрыть всё → перерисовка → restore.
   const prepareCardCopy = async () => {
     const restore = expandRun(run.runId);
     await nextPaint();
@@ -113,7 +110,7 @@ export function RunCard({
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <span className="font-mono text-sm text-emerald-300">{formatCost(run.totalCost)}</span>
+          <span className="font-mono text-sm text-emerald-300">{formatCost(sumStepCosts(run.costs))}</span>
           <div className="flex items-center gap-2">
             <span data-copy-skip>
               <CopyButton

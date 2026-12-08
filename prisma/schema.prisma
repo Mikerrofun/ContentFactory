@@ -226,6 +226,8 @@ model PipelineRun {
   format    String?
   status    RunStatus @default(pending)
   error     String?
+  // Цена по шагам (usage.cost); итог не храним — сумма на фронте.
+  costs     Json?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 

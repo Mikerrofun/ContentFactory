@@ -1,11 +1,11 @@
-// Константы пайплайн-рана: ключ стора, лимиты, легенда пиллар→углы, форматтер валюты, подписи.
+// Константы pipeline-run: стор, шаги, подписи, формат цены.
 import type { Pillar, StepId } from "../model/types";
 
 export const STORAGE_KEY = "cf.pipeline-run.v1";
 
 export const MAX_RUNS = 3;
 
-// Порядок шагов в карточке прогона.
+
 export const STEP_ORDER: StepId[] = [
   "bundle",
   "eval",
@@ -28,7 +28,7 @@ export const STEP_LABELS: Record<StepId, string> = {
   final: "Final · G7",
 };
 
-// Легенда «пиллар → 3 угла» (статичная, из плана §1.1). Бэкенд также шлёт legend в drafts.
+
 export const PILLAR_LEGEND: Record<Pillar, string[]> = {
   PROOF: ["facts", "scene", "curiosity"],
   METHOD: ["facts", "problem-solution", "anti-myth"],
@@ -42,7 +42,16 @@ export const MODE_LABELS: Record<string, string> = {
   batch: "Batch",
 };
 
-// Стоимость шага/итог в USD. free → «$0», мелкие — 4 знака.
+export function sumStepCosts(costs: Partial<Record<string, number>> | null | undefined): number {
+  if (!costs) return 0;
+  let total = 0;
+  for (const v of Object.values(costs)) {
+    if (typeof v === "number" && Number.isFinite(v)) total += v;
+  }
+  return total;
+}
+
+// USD: free → $0, мелкие — 4 знака.
 export function formatCost(cost: number | null | undefined): string {
   if (cost == null) return "—";
   if (cost === 0) return "$0";
@@ -50,7 +59,7 @@ export function formatCost(cost: number | null | undefined): string {
   return `$${cost.toFixed(3)}`;
 }
 
-// Доля (0..1) → «N%».
+
 export function formatPercent(ratio: number | null | undefined): string {
   if (ratio == null) return "—";
   return `${Math.round(ratio * 100)}%`;

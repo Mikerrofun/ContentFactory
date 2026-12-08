@@ -1,14 +1,11 @@
-// Pipeline: pillar → якорь → PipelineRun(pending) → retrieve → saveBundle → eval →
-// генерация тела → генерация заголовка → persist. Корень прогона (PipelineRun) создаётся
-// в начале и обновляется по шагам; артефакты (bundle/eval/post) отходят от него по FK.
-// Вход: --pillar PROOF|METHOD|TRUST|HUMAN. Всегда пишет в БД. Ошибка retrieval → падаем.
+// Оркестратор прогона: PipelineRun → retrieve → eval → Generation.
 import "dotenv/config";
 import { prisma } from "@/features/retrieval/lib/prisma";
 import { retrieveBundle } from "@/features/retrieval";
 import { evalRetrieve } from "@/features/retrieval/eval";
 import { runGeneration } from "@/features/generation/Generation";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
-import { createPipelineRun, updatePipelineRun } from "./lib/pipeline-run";
+import { createPipelineRun, recordPipelineRunCost, updatePipelineRun } from "./lib/pipeline-run";
 import { saveRetrievalBundle } from "./lib/persist-bundle";
 import type { PipelineDeps, PipelineOutput, Pillar } from "./types";
 import type { GenerationResult } from "@/features/generation/BodyGeneration/types/generation.types";
@@ -21,22 +18,20 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
   const createRun = deps.createRun ?? createPipelineRun;
   const updateRun = deps.updateRun ?? updatePipelineRun;
   const saveBundle = deps.saveBundle ?? saveRetrievalBundle;
-  // Eval пишет EvalRun всегда (force), поэтому trace собираем всегда.
+  const recordCost = deps.recordCost ?? recordPipelineRunCost;
+  // Eval всегда пишет EvalRun (force) — trace нужен всегда.
   const runEval = deps.eval ?? ((result, trace, pipelineRunId) => evalRetrieve(result, trace, {}, { force: true, pipelineRunId }));
 
   const trace = true;
 
-  // Наблюдатель + накопление стоимости по прогону (для события done.totalCost).
-  let totalCost = 0;
   let lastStep: RunStep | "run" = "run";
   const emit = (evt: PipelineEvent): void => {
-    if ("cost" in evt && typeof evt.cost === "number") totalCost += evt.cost;
     deps.onEvent?.(evt);
   };
 
   const anchorId = anchorOverride ?? (await pickAnchor(pillar));
 
-  // Корень прогона — до retrieval, чтобы крах оставил след (status=failed).
+  // PipelineRun до retrieval — крах оставит failed-след.
   const runId = await createRun({ pillar, anchorId });
   emit({ type: "run_start", runId, mode: deps.mode ?? "exact", pillar, anchorId });
 
@@ -56,14 +51,12 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       proxy: bundle.proxy,
       truncated: bundle.truncated,
       trace: bundle.trace ?? null,
-      cost: 0, // rerank (cohere) не трекается → «—»
     });
 
-    // Бандл в БД (раньше не писался) + статус retrieved.
+
     await saveBundle(runId, bundle);
     await updateRun(runId, { status: "retrieved", topic, format });
 
-    // EvalRun пишется в БД на каждый прогон (снимок + judge). Сбой judge не роняет pipeline.
     lastStep = "eval";
     const evaluation = (await runEval(bundle, bundle.trace ?? null, runId)) as {
       ok?: boolean;
@@ -73,6 +66,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       error?: string | null;
       cost?: number;
     } | null;
+    if (typeof evaluation?.cost === "number") await recordCost(runId, "eval", evaluation.cost);
     emit({
       type: "eval",
       runId,
@@ -83,13 +77,11 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       composite: evaluation?.metrics?.composite ?? null,
       reasoning: evaluation?.reasoning ?? null,
       judgeModel: evaluation?.judgeModel ?? null,
-      cost: evaluation?.cost ?? 0,
       error: evaluation?.error ?? null,
     });
     await updateRun(runId, { status: "evaluated" });
 
-    // Шаг Generation (G1..G7): assemble → cleaner → multi ×3 → judge → title → persist.
-    // События шагов эмитятся внутри generation через onEvent (тот же аккумулятор cost).
+
     const gen = await makeGeneration(
       {
         pipelineRunId: runId,
@@ -104,7 +96,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
           ? { metrics: evaluation.metrics ?? null, reasoning: evaluation.reasoning ?? null }
           : null,
       },
-      { chat: deps.chat, onEvent: emit },
+      { chat: deps.chat, onEvent: emit, recordCost: (step, cost) => recordCost(runId, step, cost) },
     );
 
     await updateRun(runId, { status: "generated" });
@@ -128,8 +120,6 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       model: gen.model,
       fallback: gen.fallback,
       status: "done",
-      cost: 0,
-      totalCost,
     });
 
     return { id: gen.generatedPostId, anchorId, pillar, topic, format, result };
@@ -141,7 +131,6 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
   }
 }
 
-// CLI: npm run pipeline -- PROOF [anchorId]
 async function main() {
   const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
   const pillarArg = (args[0] ?? "").toUpperCase() as Pillar;

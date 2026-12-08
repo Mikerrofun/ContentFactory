@@ -145,6 +145,7 @@ docs/
 | `System/Eval/Feature_EvalKit.md` | Фича-описание | Реализация EvalKit: 1 прогон = 1 строка `EvalRun` + файл-отчёт; judge+zod (v2), `evalChatJSONWithFallback` (deepseek→glm, fallback с ретраями), `force`/`pipelineRunId`, trace 8 стадий, `proxy`. |
 | `System/Pipeline/featurePipeline.md` | Фича-описание | Оркестратор 5 шагов: pick→retrieve→eval→generate→save. `src/features/pipeline/`, `pickAnchorByPillar`, EvalRun всегда (force). |
 | `System/Pipeline/PipelineRun.md` | Служебное | Запуск pipeline: `npm run pipeline -- PROOF [topic] [format]`; DI, поток 5 шагов, `pipelineRunId`. |
+| `System/Pipeline/features/FeaturePipelineCosts.md` | Фича-описание | Реализация цены по шагам в системе: `PipelineRun.costs` Json (миграция `add_pipeline_run_costs`), `recordPipelineRunCost`/`recordCost` в pipeline→Generation, tracked-учёт всех попыток + частичная цена упавших шагов (eval — через `err.cost`), `cost` убран из SSE-событий, чтение `GET /api/pipeline/run?id=` → `{costs}`, итог считает фронт (`sumStepCosts`). |
 
 ### 3.10 Frontend / Pipeline-Run (дашборд, SSE)
 
