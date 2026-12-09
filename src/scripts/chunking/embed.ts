@@ -54,10 +54,7 @@ async function runType(t: string) {
   for (let i = 0; i < pending.length; i += batchSize) {
     const batch = pending.slice(i, i + batchSize);
     try {
-      const vectors = await withRetry(() => embedBatch(batch.map((r) => r.text), req), {
-        attempts: 5,
-        backoffMs: 1000,
-      });
+      const vectors = await withRetry(() => embedBatch(batch.map((r) => r.text), req));
       for (let j = 0; j < batch.length; j += 1) {
         const row = batch[j];
         const hash = hashEmbedding(row.text, req);

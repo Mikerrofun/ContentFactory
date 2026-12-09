@@ -41,7 +41,8 @@ function renderBody(run: RunState, stepId: StepId) {
 }
 
 function stepCost(run: RunState, stepId: StepId): number | undefined {
-  return run.costs[stepId as keyof RunState["costs"]];
+  // costs может отсутствовать у прогонов из старого снапшота localStorage.
+  return run.costs?.[stepId as keyof RunState["costs"]];
 }
 
 const RUN_STATUS: Record<RunState["status"], { tone: "blue" | "green" | "red"; label: string }> = {

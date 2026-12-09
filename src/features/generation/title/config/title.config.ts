@@ -1,7 +1,7 @@
 // Константы title-шага.
 export const TITLE_MAX_CHARS = 60;
 
-export const TITLE_MAX_ATTEMPTS = 3;
+// Попытки validate-цикла — RETRY_DEFAULTS.validateAttempts (shared).
 
 export const TITLE_SECTION_ORDER = ["00", "01", "02", "03", "04", "05"] as const;
 

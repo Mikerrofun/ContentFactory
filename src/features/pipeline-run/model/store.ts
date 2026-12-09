@@ -21,14 +21,58 @@ const emptyStatuses = (): Record<StepId, StepStatus> => ({
   final: "pending",
 });
 
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+const STEP_STATUSES: StepStatus[] = ["pending", "active", "done", "error"];
+
+// Легаси-снапшоты: поля costs/steps/stepStatus могли отсутствовать целиком
+// (costs появилось позже) — без нормализации RunCard падает на run.costs[…].
+function normalizeCosts(raw: unknown): StepCosts {
+  if (!isRecord(raw)) return {};
+  const out: StepCosts = {};
+  for (const [key, v] of Object.entries(raw)) {
+    if (typeof v === "number" && Number.isFinite(v) && v >= 0) {
+      (out as Record<string, number>)[key] = v;
+    }
+  }
+  return out;
+}
+
+function normalizeRun(id: string, raw: unknown): RunState | null {
+  if (!isRecord(raw)) return null;
+  const stepStatus = emptyStatuses();
+  if (isRecord(raw.stepStatus)) {
+    for (const step of STEP_ORDER) {
+      const s = raw.stepStatus[step];
+      if (typeof s === "string" && STEP_STATUSES.includes(s as StepStatus)) {
+        stepStatus[step] = s as StepStatus;
+      }
+    }
+  }
+  return {
+    ...(raw as unknown as RunState),
+    runId: typeof raw.runId === "string" && raw.runId ? raw.runId : id,
+    costs: normalizeCosts(raw.costs),
+    steps: isRecord(raw.steps) ? (raw.steps as RunState["steps"]) : {},
+    stepStatus,
+  };
+}
+
 function loadInitial(): StoreSnapshot {
   if (typeof window === "undefined") return { runs: {}, expanded: {} };
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return { runs: {}, expanded: {} };
-    const parsed = JSON.parse(raw) as StoreSnapshot;
-    if (!parsed || typeof parsed !== "object" || !parsed.runs) return { runs: {}, expanded: {} };
-    return { runs: parsed.runs, expanded: parsed.expanded ?? {} };
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || !isRecord(parsed.runs)) return { runs: {}, expanded: {} };
+    const runs: Record<string, RunState> = {};
+    for (const [id, rawRun] of Object.entries(parsed.runs)) {
+      const run = normalizeRun(id, rawRun);
+      if (run) runs[id] = run;
+    }
+    return { runs, expanded: isRecord(parsed.expanded) ? (parsed.expanded as ExpandedState) : {} };
   } catch {
     return { runs: {}, expanded: {} };
   }
@@ -164,7 +208,8 @@ export function upsert(evt: SSEEvent): void {
 export function setRunCosts(runId: string, costs: StepCosts): void {
   const run = state.runs[runId];
   if (!run) return;
-  commit({ ...state, runs: { ...state.runs, [runId]: { ...run, costs } } });
+  // Гард: не затираем costs в undefined (RunCard читает run.costs[stepId]).
+  commit({ ...state, runs: { ...state.runs, [runId]: { ...run, costs: costs ?? {} } } });
 }
 
 export function toggleExpanded(runId: string, stepId: StepId): void {

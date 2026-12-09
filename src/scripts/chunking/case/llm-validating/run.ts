@@ -1,11 +1,10 @@
 import { readFileSync } from "node:fs";
 import { config } from "../../../../config/env";
-import { withRetry } from "../../../../shared/lib/net/with-retry";
+import { RETRY_DEFAULTS, withRetry } from "../../../../shared/lib/net/with-retry";
 import { readChunkTree } from "../../lib/fs";
 import { embedBatch, type EmbedRequest } from "../../lib/embed";
 import {
   LLM_CONCURRENCY,
-  VALIDATE_ATTEMPTS,
   chatJSONWithFallback,
   mapLimit,
   writeLlmReport,
@@ -23,11 +22,11 @@ const EMBED_REQ: EmbedRequest = {
   dims: config.EMBEDDING_DIM,
 };
 
-// Один чанк: до VALIDATE_ATTEMPTS запросов, пока ответ не пройдёт валидацию.
+// Один чанк: до validateAttempts запросов (shared), пока ответ не пройдёт валидацию.
 async function fillOne(row: LlmChunkRow, reference: string): Promise<FillOutcome> {
   const messages = buildCaseMessages(row.text, reference);
   let lastError = "неизвестная ошибка";
-  for (let attempt = 1; attempt <= VALIDATE_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
     try {
       const { data, model } = await chatJSONWithFallback(messages);
       const checked = validateCaseAnswer(data);
@@ -86,7 +85,7 @@ export async function runCaseLLM(opts: CaseRunOptions): Promise<CaseRunResult> {
     models[res.model] = (models[res.model] ?? 0) + 1;
     if (opts.apply) {
       // Векторы фактов считаем здесь же (тот же embed-клиент, ключ OPENROUTER_API_KEY_EMBEDING).
-      const factEmbeddings = await withRetry(() => embedBatch(res.value.facts, EMBED_REQ), { attempts: 3 });
+      const factEmbeddings = await withRetry(() => embedBatch(res.value.facts, EMBED_REQ));
       await updateCaseFields(
         row.id,
         { ...res.value, factEmbeddings },

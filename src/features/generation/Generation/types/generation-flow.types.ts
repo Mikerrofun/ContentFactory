@@ -62,6 +62,9 @@ export interface RunGenerationInput {
   trace?: boolean;
 
   evalResult?: EvalContext | null;
+
+  // Eval параллельно со сборкой; cleaner ждёт промис перед первым запросом.
+  evalResultPromise?: Promise<EvalContext | null> | null;
 }
 
 
@@ -85,7 +88,11 @@ export interface GenerationDeps {
 
   assemble?: (input: GenerationInput) => Promise<string>;
 
-  cleanPrompt?: (generatedPostId: string, chat: ChatFn, deps?: { evalResult?: EvalContext | null }) => Promise<CleanerResult>;
+  cleanPrompt?: (
+    generatedPostId: string,
+    chat: ChatFn,
+    deps?: { evalResult?: EvalContext | null | Promise<EvalContext | null> },
+  ) => Promise<CleanerResult>;
   generateDrafts?: (cleanPrompt: string, chatTemp: ChatTempFn, pillar: Pillar, seed?: string) => Promise<Draft[]>;
   judge?: (drafts: Draft[], chat: ChatFn) => Promise<{ winner: Draft; steps: JudgeStepRecord[]; promptFileVersion: string; cost: number }>;
   generateTitle?: GenerateTitleFn;

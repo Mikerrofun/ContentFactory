@@ -36,7 +36,6 @@ export async function rerank(req: RerankRequest): Promise<RerankHit[]> {
       documents: req.documents,
       top_n: req.topN ?? req.documents.length,
     }),
-    signal: AbortSignal.timeout(60000),
   });
 
   if (!res.ok) {

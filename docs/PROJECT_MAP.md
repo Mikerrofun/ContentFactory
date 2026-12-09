@@ -28,7 +28,7 @@ docs/
 ├── PROJECT_MAP.md              ← этот файл (карта всей документации)
 ├── models.md                   ← какие модели/провайдеры OpenRouter для каких задач (реестр кейсов)
 ├── TZ/                         ← исходный бриф и оглавление ТЗ
-├── System/                     ← системные доки: план, архитектура, этапы 1–6, frontend (Pipeline-Run, SSE)
+├── System/                     ← системные доки: план, архитектура, этапы 1–6, frontend (Pipeline-Run, SSE), Shared (рефакторинги)
 ├── Facts:Case:Best/            ← базовый контент-сырьё (6 типов чанков)
 ├── Features(steps)/            ← планы и фичи чанкинга по типам + retrieval/generation
 ├── Info_ForGeneration/         ← промпты, правила, маркеры, скиллы для генерации
@@ -145,7 +145,13 @@ docs/
 | `System/Eval/Feature_EvalKit.md` | Фича-описание | Реализация EvalKit: 1 прогон = 1 строка `EvalRun` + файл-отчёт; judge+zod (v2), `evalChatJSONWithFallback` (deepseek→glm, fallback с ретраями), `force`/`pipelineRunId`, trace 8 стадий, `proxy`. |
 | `System/Pipeline/featurePipeline.md` | Фича-описание | Оркестратор 5 шагов: pick→retrieve→eval→generate→save. `src/features/pipeline/`, `pickAnchorByPillar`, EvalRun всегда (force). |
 | `System/Pipeline/PipelineRun.md` | Служебное | Запуск pipeline: `npm run pipeline -- PROOF [topic] [format]`; DI, поток 5 шагов, `pipelineRunId`. |
-| `System/Pipeline/features/FeaturePipelineCosts.md` | Фича-описание | Реализация цены по шагам в системе: `PipelineRun.costs` Json (миграция `add_pipeline_run_costs`), `recordPipelineRunCost`/`recordCost` в pipeline→Generation, tracked-учёт всех попыток + частичная цена упавших шагов (eval — через `err.cost`), `cost` убран из SSE-событий, чтение `GET /api/pipeline/run?id=` → `{costs}`, итог считает фронт (`sumStepCosts`). |
+| `System/Pipeline/features/FeaturePipelineCosts.md` | Фича-описание | Реализация цены по шагам в системе: `PipelineRun.costs` Json (миграция `add_pipeline_run_costs`), `recordPipelineRunCost`/`recordCost` в pipeline→Generation, tracked-учёт всех попыток + частичная цена упавших шагов из накопленных `partialCosts` (`recordCostOnce` идемпотентен; eval — через `err.cost`), `cost` убран из SSE-событий, чтение `GET /api/pipeline/run?id=` → `{costs}`, итог считает фронт (`sumStepCosts`). |
+
+### 3.9.1 Shared (рефакторинги)
+
+| Файл | Тип | Назначение и ключевые пункты |
+|---|---|---|
+| `System/Shared/Refactoring/RetryDefaultsRefactoring.md` | Рефакторинг | Единый дефолт ретрая на весь репозиторий (`RETRY_DEFAULTS` в `shared/lib/net/with-retry.ts`: attempts/backoff/validateAttempts), отмена HTTP-запросов через существующие корневые/шаговые `AbortController` без per-request таймаута, ускорение пайплайна (retrieval recall параллельно, eval параллельно со сборкой промпта, cleaner ждёт промис). Структура папки: `Feature/` (описания фич shared), `Refactoring/` (заметки рефакторингов), `Plan/` (планы). |
 
 ### 3.10 Frontend / Pipeline-Run (дашборд, SSE)
 

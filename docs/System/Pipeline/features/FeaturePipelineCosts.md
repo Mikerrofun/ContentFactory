@@ -68,21 +68,29 @@ const gen = await makeGeneration({ pipelineRunId: runId, /* ... */ },
 `runGeneration(input, deps)` — G1..G7. Вход: пиллар/якорь/бандл(+trace/evalResult). Выход: `{generatedPostId, title, body, model, fallback}`. Внутри — три цены:
 
 - `trackCost(step)(cost)` — копит `usage.cost` в `partialCosts` по факту каждого вызова модели;
-- `recordCostOnce(step, cost)` — идемпотентная запись в систему: повторный вызов для того же шага — no-op (успешная запись, затем catch);
-- `activeCostStep` — какой шаг выполняется сейчас; при сбое `catch` дописывает его накопленное до rethrow. Сбой самой записи логируется и не маскирует исходную ошибку.
+- `recordCostOnce(step, cost)` — идемпотентная запись в систему: повторный вызов для того же шага — no-op (успешная запись, затем catch). Сбой самой записи логируется и не маскирует исходную ошибку.
+
+Отдельной переменной «активный шаг» нет: `partialCosts` — единственный источник (в нём лежат только шаги, где уже были вызовы), а `recordCostOnce` уже записанные шаги пропускает. Статус шага в БД (`GeneratedPost.status`) — другое: персистентный статус поста для UI, к учёту цены не относится.
 
 ```ts
 // src/features/generation/Generation/index.ts
-let activeCostStep: CostStep | null = null;
 const partialCosts: Partial<Record<CostStep, number>> = {};
 const trackedJudge: ChatFn = async (m) => { const r = await chatJudge(m); trackCost("judge")(r.cost ?? 0); return r; };
-activeCostStep = "judge";
 const judged = await withStepDeadline("judge", STEP_TIMEOUTS.judge, signal, async (sig) => doJudge(flow.drafts!, trackedJudge));
 // max: tracked видит невалидные попытки, judged.cost страхует DI-judge без chat-вызовов.
 await recordCostOnce("judge", Math.max(partialCosts.judge ?? 0, judged.cost));
 ```
 
-catch пишет частичную цену упавшего шага, затем `status=failed` и rethrow — прогон падает как раньше, но потраченное не теряется.
+```ts
+// src/features/generation/Generation/index.ts — catch: частичная цена до rethrow
+for (const [step, cost] of Object.entries(partialCosts) as Array<[CostStep, number]>) {
+  await recordCostOnce(step, cost).catch((ce) => {
+    console.error(`[generation] не удалось записать частичную цену шага ${step}: ${(ce as Error).message}`);
+  });
+}
+```
+
+catch пишет накопленную (частичную) цену, затем `status=failed` и rethrow — прогон падает как раньше, но потраченное не теряется.
 
 ### 3.4 Eval: частичная цена упавшего judge
 
@@ -135,7 +143,7 @@ export async function fetchRunCosts(runId: string): Promise<void> {
 ## 5. Поток данных
 
 ```
-Клик «Запустить»↓RunLauncher.start() → startRuns(input, {onEvent: upsert})↓POST /api/pipeline/run (SSE)↓route: runPipeline(pillar, {onEvent: forward})↓createPipelineRun → PipelineRun(pending)↓retrieve → bundle-событие↓evalRetrieve → judgeBundle↓recordPipelineRunCost(runId,"eval",cost) → PipelineRun.costs↓runGeneration({...}, {onEvent: emit, recordCost})↓G2 cleaner tracked → recordCostOnce("cleaned")↓G3 drafts tracked → recordCostOnce("drafts")↓G4/G5 judge tracked → recordCostOnce("judge")↓G6 title tracked → recordCostOnce("title")↓шаг упал → catch: recordCostOnce(activeStep, partial) → rethrow↓SSE data: (без цены) → upsert + fetchRunCosts(runId)↓GET ?id= → {costs} → setRunCosts↓RunCard/StepBlock: цена шага из run.costs, итог sumStepCosts
+Клик «Запустить»↓RunLauncher.start() → startRuns(input, {onEvent: upsert})↓POST /api/pipeline/run (SSE)↓route: runPipeline(pillar, {onEvent: forward})↓createPipelineRun → PipelineRun(pending)↓retrieve → bundle-событие↓evalRetrieve параллельно со сборкой промпта (промис в cleaner) → recordPipelineRunCost(runId,"eval",cost) → PipelineRun.costs↓runGeneration({...}, {onEvent: emit, recordCost})↓G2 cleaner tracked → recordCostOnce("cleaned")↓G3 drafts tracked → recordCostOnce("drafts")↓G4/G5 judge tracked → recordCostOnce("judge")↓G6 title tracked → recordCostOnce("title")↓шаг упал → catch: recordCostOnce по partialCosts → rethrow↓SSE data: (без цены) → upsert + fetchRunCosts(runId)↓GET ?id= → {costs} → setRunCosts↓RunCard/StepBlock: цена шага из run.costs, итог sumStepCosts
 ```
 
 Ключевые стыки: `recordCost` — единственный канал записи цены (pipeline→Generation, eval→pipeline); `err.cost` — канал частичной цены eval; `GET ?id=` — единственный канал чтения на фронте.
