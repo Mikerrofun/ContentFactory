@@ -142,7 +142,7 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
         trackCost("cleaned")(r.cost ?? 0);
         return r;
       };
-      return doClean(flow.generatedPostId!, tracked, { evalResult: input.evalResult ?? null });
+      return doClean(flow.generatedPostId!, tracked);
     });
     flow.cleanPrompt = cleaned.text;
     if (cleaned.ok) {
