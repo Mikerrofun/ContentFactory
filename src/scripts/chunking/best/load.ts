@@ -30,7 +30,7 @@ async function main() {
           update: data,
           create: { id: c.id, ...data },
         }),
-      { attempts: 3 },
+      {},
     );
     done += 1;
     if (done % 10 === 0) console.log(`[load] ${done}/${chunks.length}`);

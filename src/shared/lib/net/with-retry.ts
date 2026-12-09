@@ -5,9 +5,13 @@ export interface WithRetryOptions {
   shouldRetry?: (error: unknown) => boolean;
 }
 
-// Единые дефолты ретрая для всего проекта. Менять backoff/attempts — здесь,
-// чтобы не хардкодить в каждом вызове withRetry.
-export const RETRY_DEFAULTS = { attempts: 3, backoffMs: 1000 } as const;
+// Единый дефолт ретрая: attempts/backoffMs — попытки, validateAttempts — повторы
+// при невалидном ответе.
+export const RETRY_DEFAULTS = {
+  attempts: 3,
+  backoffMs: 1000,
+  validateAttempts: 3,
+} as const;
 
 export class RetryableError extends Error {
   status?: number;

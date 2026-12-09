@@ -35,10 +35,11 @@ export interface RetrieveDeps {
 export async function retrieveBundle(input: BundleInput, deps: RetrieveDeps = {}): Promise<BundleResult> {
   const profile = await (deps.buildProfile ?? buildProfile)(input.anchorId);
 
-  // 1. CORE recall (chunk ∪ fact).
-  const core = await (deps.recallCore ?? recallCore)(profile);
-  // 2. SPICES recall (кандидаты в общий пул).
-  const spices = await (deps.collectSpices ?? collectSpices)(profile);
+  // CORE и SPICES независимы (только profile) — параллельно.
+  const [core, spices] = await Promise.all([
+    (deps.recallCore ?? recallCore)(profile),
+    (deps.collectSpices ?? collectSpices)(profile),
+  ]);
 
   // 3. UNION — один список.
   const union = [...core, ...spices];

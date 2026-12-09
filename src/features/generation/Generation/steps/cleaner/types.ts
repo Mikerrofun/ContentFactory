@@ -40,8 +40,8 @@ export interface CleanerDeps {
   // Читает уже записанный promptDraft из GeneratedPost (не собирает промпт заново).
   loadPromptDraft?: (generatedPostId: string) => Promise<string>;
   loadCleanerPrompt?: () => Promise<{ text: string; version: string }>;
-  // Заключение eval по бандлу (из pipeline, до генерации) — что можно чистить.
-  evalResult?: EvalContext | null;
+  // Заключение eval (может прийти промисом — pipeline запускает eval параллельно).
+  evalResult?: EvalContext | null | Promise<EvalContext | null>;
   chat: ChatFn;
 }
 

@@ -42,7 +42,7 @@ export interface ChatDeps {
   signal?: AbortSignal;
   // Кейс из реестра (fallback-модель + провайдер). По умолчанию "generation".
   case?: ModelCase;
-  // Попытки withRetry на каждую модель (primary/fallback/fallback2). По умолчанию 3.
+  // Override попыток withRetry (тесты); без него — RETRY_DEFAULTS.attempts.
   retryAttempts?: number;
   // JSON-режим OpenRouter (пробрасывается во все модели кейса).
   responseFormat?: { type: "json_object" };

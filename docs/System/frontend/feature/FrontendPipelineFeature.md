@@ -85,12 +85,10 @@ emit({ type: "done", runId, /* ... */ }); // без cost/totalCost
 const emit = deps.onEvent ? (evt) => { if (flow.pipelineRunId) deps.onEvent?.(evt); } : undefined;
 emit?.({ type: "assembled", runId: flow.pipelineRunId!, promptFiles: await collectUsedPromptFiles() });
 
-// tracked-обёртки копят usage.cost ВСЕХ попыток шага (включая невалидные вердикты/заголовки);
-// после шага — recordCostOnce(step, sum) в PipelineRun.costs; при сбое шага catch дописывает накопленное.
-let activeCostStep: CostStep | null = null;
+// tracked-обёртки копят usage.cost ВСЕХ попыток шага; после шага — recordCostOnce(step, sum);
+// при сбое catch дописывает накопленное из partialCosts (переменной «активный шаг» нет).
 const partialCosts: Partial<Record<CostStep, number>> = {};
 const trackedCleaner: ChatFn = async (m) => { const r = await chatCleaner(m); trackCost("cleaned")(r.cost ?? 0); return r; };
-activeCostStep = "cleaned";
 const cleaned = await doClean(flow.generatedPostId, trackedCleaner);
 await recordCostOnce("cleaned", partialCosts.cleaned ?? 0);
 emit?.({ type: "cleaned", runId: flow.pipelineRunId!, ok: cleaned.ok, percent: cleaned.percent ?? null,

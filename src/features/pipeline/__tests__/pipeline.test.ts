@@ -120,7 +120,8 @@ test("runPipeline: recordCost пробрасывается в Generation (шаг
     },
   });
   assert.equal(seenRecordCost, "function");
-  assert.deepEqual(recorded, [["eval", 0], ["drafts", 0.07]]);
+  // Eval идёт параллельно с генерацией — порядок записи цен не гарантирован.
+  assert.deepEqual([...recorded].sort(), [["drafts", 0.07], ["eval", 0]].sort());
 });
 
 test("runPipeline: частичная цена eval (сбой judge → cost>0) всё равно пишется", async () => {

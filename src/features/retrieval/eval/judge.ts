@@ -1,6 +1,7 @@
 // Judge бандла: сообщения → eval-llm → zod-валидация 4 оценок.
 import type { ChatMessage } from "../../../scripts/chunking/lib/llm/types";
-import { EVAL_RUN_TIMEOUT_MS, JUDGE_PROMPT_VERSION, JUDGE_VALIDATE_ATTEMPTS } from "./config";
+import { RETRY_DEFAULTS } from "../../../shared/lib/net/with-retry";
+import { EVAL_RUN_TIMEOUT_MS, JUDGE_PROMPT_VERSION } from "./config";
 import { evalChatJSONWithFallback, type EvalFallbackDeps } from "./llm";
 import { judgeAnswerSchema, type JudgeAnswer, type JudgeResult, type Trace } from "./types";
 import type { BundleResult } from "../types/retrieval.types";
@@ -62,7 +63,7 @@ export async function judgeBundle(
   const signal = runAbort.signal;
 
   try {
-    for (let attempt = 1; attempt <= JUDGE_VALIDATE_ATTEMPTS; attempt += 1) {
+    for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
 
       const messages: ChatMessage[] =
         attempt === 1
@@ -83,7 +84,7 @@ export async function judgeBundle(
       }
     }
     // Частичная цена попыток — на ошибке (err.cost), иначе evalRetrieve её потеряет.
-    const err = new Error(`невалидный ответ после ${JUDGE_VALIDATE_ATTEMPTS} попыток: ${lastError}`) as Error & {
+    const err = new Error(`невалидный ответ после ${RETRY_DEFAULTS.validateAttempts} попыток: ${lastError}`) as Error & {
       cost?: number;
     };
     err.cost = totalCost;

@@ -12,7 +12,6 @@ import {
   CLEANER_MAX_TOKENS,
   GEN_RUN_TIMEOUT_MS,
   JUDGE_MAX_TOKENS,
-  JUDGE_RETRY_ATTEMPTS,
   STEP_TIMEOUTS,
 } from "./config/generation.config";
 import type { ChatFn } from "../BodyGeneration/lib/chat-types";
@@ -62,13 +61,12 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
   // Cleaner: свой кейс и увеличенный вывод под большие диффы.
   const makeChatCleaner = (sig: AbortSignal): ChatFn =>
     deps.chatCleaner ?? ((m) => chatWithFallback(m, { case: "cleaner", maxTokens: CLEANER_MAX_TOKENS, signal: sig }));
-  // Judge: меньше ретраев — не выедают дедлайн шага.
+  // Judge: ретраи — дефолт shared.
   const makeChatJudge = (sig: AbortSignal): ChatFn =>
     deps.chat ??
     ((m) =>
       chatWithFallback(m, {
         signal: sig,
-        retryAttempts: JUDGE_RETRY_ATTEMPTS,
         maxTokens: JUDGE_MAX_TOKENS,
         responseFormat: { type: "json_object" },
       }));
@@ -94,8 +92,7 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
       }
     : undefined;
 
-  // Учёт цены: tracked-обёртки копят фактический usage.cost всех попыток; запись в PipelineRun.costs — после шага.
-  let activeCostStep: CostStep | null = null;
+  // Цена: tracked-обёртки копят usage.cost всех попыток; запись — после шага.
   const partialCosts: Partial<Record<CostStep, number>> = {};
   const recordedCostSteps = new Set<CostStep>();
   const recordCostOnce = async (step: CostStep, cost: number): Promise<void> => {
@@ -132,9 +129,7 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
 
   emit?.({ type: "assembled", runId: flow.pipelineRunId!, promptFiles: await collectUsedPromptFiles() });
 
-  // ok=false у cleaner → prompt не пишем, G3 берёт assembled.
   try {
-    activeCostStep = "cleaned";
     const cleaned = await withStepDeadline("cleaner", STEP_TIMEOUTS.cleaner, signal, async (sig) => {
       const chatCleaner = makeChatCleaner(sig);
       const tracked: ChatFn = async (m) => {
@@ -142,7 +137,9 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
         trackCost("cleaned")(r.cost ?? 0);
         return r;
       };
-      return doClean(flow.generatedPostId!, tracked, { evalResult: input.evalResult ?? null });
+      return doClean(flow.generatedPostId!, tracked, {
+        evalResult: input.evalResultPromise ?? input.evalResult ?? null,
+      });
     });
     flow.cleanPrompt = cleaned.text;
     if (cleaned.ok) {
@@ -163,8 +160,6 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
       blocks: cleaned.blocks ?? [],
     });
 
-    // G3: multi ×3, углы по пиллару, seed=generatedPostId.
-    activeCostStep = "drafts";
     flow.drafts = await withStepDeadline("drafts", STEP_TIMEOUTS.drafts, signal, async (sig) => {
       const chatTemp = makeChatTemp(sig);
       const tracked: ChatTempFn = async (m, t) => {
@@ -184,8 +179,6 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
       drafts: flow.drafts,
     });
 
-    // G4/G5. judge (свои колонки) → status=judged.
-    activeCostStep = "judge";
     const judged = await withStepDeadline("judge", STEP_TIMEOUTS.judge, signal, async (sig) => {
       const chatJudge = makeChatJudge(sig);
       const trackedJudge: ChatFn = async (m) => {
@@ -208,8 +201,6 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
       steps: judged.steps,
     });
 
-    // G6: title по телу победителя.
-    activeCostStep = "title";
     const titleOut = await withStepDeadline("title", STEP_TIMEOUTS.title, signal, async (sig) => {
       const chatTitle = makeChat(sig);
       const trackedTitle: ChatFn = async (m) => {
@@ -257,12 +248,10 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
       fallback: flow.winner!.fallback,
     };
   } catch (e) {
-    // Частичная цена: пишутся уже потраченные попытки до rethrow.
-    if (activeCostStep) {
-      await recordCostOnce(activeCostStep, partialCosts[activeCostStep] ?? 0).catch((ce) => {
-        console.error(
-          `[generation] не удалось записать частичную цену шага ${activeCostStep}: ${(ce as Error).message}`,
-        );
+    // Частичная цена: накопленное по шагам с вызовами (recordCostOnce идемпотентен).
+    for (const [step, cost] of Object.entries(partialCosts) as Array<[CostStep, number]>) {
+      await recordCostOnce(step, cost).catch((ce) => {
+        console.error(`[generation] не удалось записать частичную цену шага ${step}: ${(ce as Error).message}`);
       });
     }
     await writePrompts(flow.generatedPostId, { status: "failed" }).catch((we) => {

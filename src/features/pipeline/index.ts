@@ -57,8 +57,9 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
     await saveBundle(runId, bundle);
     await updateRun(runId, { status: "retrieved", topic, format });
 
+    // Eval параллельно со сборкой промпта; cleaner ждёт результат (подсказка в промпте).
     lastStep = "eval";
-    const evaluation = (await runEval(bundle, bundle.trace ?? null, runId)) as {
+    type Evaluation = {
       ok?: boolean;
       metrics?: { coherence: number; coverage: number; legibility: number; noise: number; composite: number } | null;
       reasoning?: Record<string, string> | null;
@@ -66,21 +67,28 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       error?: string | null;
       cost?: number;
     } | null;
-    if (typeof evaluation?.cost === "number") await recordCost(runId, "eval", evaluation.cost);
-    emit({
-      type: "eval",
-      runId,
-      coherence: evaluation?.metrics?.coherence ?? null,
-      coverage: evaluation?.metrics?.coverage ?? null,
-      legibility: evaluation?.metrics?.legibility ?? null,
-      noise: evaluation?.metrics?.noise ?? null,
-      composite: evaluation?.metrics?.composite ?? null,
-      reasoning: evaluation?.reasoning ?? null,
-      judgeModel: evaluation?.judgeModel ?? null,
-      error: evaluation?.error ?? null,
-    });
-    await updateRun(runId, { status: "evaluated" });
-
+    const evalPromise: Promise<Evaluation> = (async () => {
+      const evaluation = (await runEval(bundle, bundle.trace ?? null, runId)) as Evaluation;
+      if (typeof evaluation?.cost === "number") await recordCost(runId, "eval", evaluation.cost);
+      emit({
+        type: "eval",
+        runId,
+        coherence: evaluation?.metrics?.coherence ?? null,
+        coverage: evaluation?.metrics?.coverage ?? null,
+        legibility: evaluation?.metrics?.legibility ?? null,
+        noise: evaluation?.metrics?.noise ?? null,
+        composite: evaluation?.metrics?.composite ?? null,
+        reasoning: evaluation?.reasoning ?? null,
+        judgeModel: evaluation?.judgeModel ?? null,
+        error: evaluation?.error ?? null,
+      });
+      await updateRun(runId, { status: "evaluated" });
+      return evaluation;
+    })();
+    const evalResultPromise = evalPromise.then((evaluation) =>
+      evaluation ? { metrics: evaluation.metrics ?? null, reasoning: evaluation.reasoning ?? null } : null,
+    );
+    evalResultPromise.catch(() => undefined); // не висит unhandled, если генерация упадёт раньше
 
     const gen = await makeGeneration(
       {
@@ -92,12 +100,11 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
         description: topic ?? "",
         bundle,
         trace,
-        evalResult: evaluation
-          ? { metrics: evaluation.metrics ?? null, reasoning: evaluation.reasoning ?? null }
-          : null,
+        evalResultPromise,
       },
       { chat: deps.chat, onEvent: emit, recordCost: (step, cost) => recordCost(runId, step, cost) },
     );
+    await evalPromise; // событие/цена eval уже записаны внутри промиса
 
     await updateRun(runId, { status: "generated" });
 
