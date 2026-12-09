@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
+import { RETRY_DEFAULTS } from "../../../../shared/lib/net/with-retry";
 import { readChunkTree } from "../../lib/fs";
 import {
   LLM_CONCURRENCY,
-  VALIDATE_ATTEMPTS,
   chatJSONWithFallback,
   mapLimit,
   writeLlmReport,
@@ -29,12 +29,12 @@ function dictsToReference(dicts: Dicts): string {
     .join("\n\n");
 }
 
-// Один чанк: до VALIDATE_ATTEMPTS запросов, пока ответ не пройдёт валидацию.
+// Один чанк: до validateAttempts запросов (shared), пока ответ не пройдёт валидацию.
 // Промпт тяжёлый (VOICE.md + 4 словаря), поэтому max_tokens с запасом.
 async function fillOne(row: LlmChunkRow, reference: string, markersReference: string, dicts: Dicts): Promise<FillOutcome> {
   const messages = buildBestMessages(row.text, reference, markersReference);
   let lastError = "неизвестная ошибка";
-  for (let attempt = 1; attempt <= VALIDATE_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
     try {
       const { data, model } = await chatJSONWithFallback(messages, { maxTokens: BEST_MAX_TOKENS });
       const checked = validateBestAnswer(data, dicts);

@@ -20,6 +20,7 @@ export async function chatJSON<T = unknown>(messages: ChatMessage[], opts: ChatJ
   if (!apiKey) throw new Error("OPENROUTER_API_KEY не задан");
 
   const baseUrl = process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1";
+  const maxTokens = opts.maxTokens ?? LLM_MAX_TOKENS;
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
     headers: {
@@ -30,7 +31,7 @@ export async function chatJSON<T = unknown>(messages: ChatMessage[], opts: ChatJ
       model: opts.model,
       messages,
       temperature: opts.temperature ?? LLM_TEMPERATURE,
-      max_tokens: opts.maxTokens ?? LLM_MAX_TOKENS,
+      max_tokens: maxTokens,
       response_format: { type: "json_object" },
       ...(opts.provider ? { provider: opts.provider } : {}),
     }),

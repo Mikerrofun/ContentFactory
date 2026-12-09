@@ -1,7 +1,8 @@
 // Шаг генерации заголовка: отдельный LLM-вызов после тела.
 // Промпт: тело → скилл → примеры → статика. ≤60, 3 попытки с ошибкой агенту.
 // После исчерпания попыток — честный throw (прогон падает, аварийного фоллбэка нет).
-import { TITLE_MAX_ATTEMPTS, TITLE_MAX_CHARS } from "../config/title.config";
+import { RETRY_DEFAULTS } from "@/shared/lib/net/with-retry";
+import { TITLE_MAX_CHARS } from "../config/title.config";
 import { assembleTitlePrompt, buildTitleSections } from "../prompt/title-assemble";
 import type { ChatMessage } from "../../BodyGeneration/lib/chat-types";
 import type { GenerateTitleFn, TitleInput } from "../types/title.types";
@@ -32,7 +33,7 @@ function buildMessages(input: TitleInput, error: string | null): ChatMessage[] {
 export const generateTitle: GenerateTitleFn = async (input, chat) => {
   let lastError: string | null = null;
 
-  for (let attempt = 1; attempt <= TITLE_MAX_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
     const llm = await chat(buildMessages(input, lastError));
     lastError = validateTitle(llm.text);
     if (!lastError) {
@@ -46,5 +47,5 @@ export const generateTitle: GenerateTitleFn = async (input, chat) => {
     }
   }
 
-  throw new Error(`title: не удалось получить валидный заголовок за ${TITLE_MAX_ATTEMPTS} попыток`);
+  throw new Error(`title: не удалось получить валидный заголовок за ${RETRY_DEFAULTS.validateAttempts} попыток`);
 };

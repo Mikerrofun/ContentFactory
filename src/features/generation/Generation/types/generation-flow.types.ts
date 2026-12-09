@@ -10,7 +10,7 @@ import type {
   PromptSection,
 } from "../../BodyGeneration/types/generation.types";
 import type { GenerateTitleFn } from "../../title/types/title.types";
-import type { CleanerResult } from "../steps/cleaner/types";
+import type { CleanerResult, EvalContext } from "../steps/cleaner/types";
 import type { JudgeStepRecord } from "../steps/judge/types";
 import type { ChatTempFn } from "../steps/multi/types";
 import type { CostStep, PipelineObserver } from "@/features/pipeline/events";
@@ -60,6 +60,11 @@ export interface RunGenerationInput {
   description: string;
   bundle: BundleResult;
   trace?: boolean;
+
+  evalResult?: EvalContext | null;
+
+  // Eval параллельно со сборкой; cleaner ждёт промис перед первым запросом.
+  evalResultPromise?: Promise<EvalContext | null> | null;
 }
 
 
@@ -83,7 +88,11 @@ export interface GenerationDeps {
 
   assemble?: (input: GenerationInput) => Promise<string>;
 
-  cleanPrompt?: (generatedPostId: string, chat: ChatFn) => Promise<CleanerResult>;
+  cleanPrompt?: (
+    generatedPostId: string,
+    chat: ChatFn,
+    deps?: { evalResult?: EvalContext | null | Promise<EvalContext | null> },
+  ) => Promise<CleanerResult>;
   generateDrafts?: (cleanPrompt: string, chatTemp: ChatTempFn, pillar: Pillar, seed?: string) => Promise<Draft[]>;
   judge?: (drafts: Draft[], chat: ChatFn) => Promise<{ winner: Draft; steps: JudgeStepRecord[]; promptFileVersion: string; cost: number }>;
   generateTitle?: GenerateTitleFn;
