@@ -1,4 +1,4 @@
-> **Статус: план реализован частично.** Раскладка `input/diff/applicator/guard` в коде есть; противоречия плану: `CLEANER_MAX_TOKENS` = 45000 (не 15000), cleaner GLM→Qwen (не Qwen primary), защита секции 01 НЕ в коде. Актуальное поведение — `../feature/GenerationFeature.md` §4.4.
+> **Статус: план реализован частично.** Раскладка `input/diff/applicator/guard` в коде есть; противоречия плану: `CLEANER_MAX_TOKENS` = 45000 (не 15000), cleaner GLM→Qwen (не Qwen primary), защита секции 01 НЕ в коде. Актуальное поведение — `../../feature/GenerationFeature.md` §4.4.
 
 # CleanerAgentPlan — чистильщик как агент с diff (SEARCH/REPLACE)
 
