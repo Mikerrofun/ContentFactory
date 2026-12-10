@@ -13,7 +13,7 @@ Retry-параметры (`attempts`, `backoffMs`, число validate-попы�
 
 Таймауты запросов задавались существующими дедлайнами прогонов и шагов через `AbortController`: общий дедлайн генерации, отдельные дедлайны cleaner/drafts/judge/title и корневой дедлайн eval. Эти сигналы пробрасываются в клиенты без дополнительных per-request таймаутов.
 
-Цель: один конфиг ретрая на весь репозиторий (пайплайн + chunking-скрипты) и убрать два лишних ожидания с критического пути пайплайна.
+Цель: один конфиг ретрая на весь репозиторий (пайплайн + chunking-скрипты) и убрать лишнее ожидание с критического пути пайплайна.
 
 ## 2. Обзор изменений
 
@@ -21,7 +21,7 @@ Retry-параметры (`attempts`, `backoffMs`, число validate-попы�
 - **Validate-циклы на общем дефолте:** cleaner/judge/title/eval/chunking читают `RETRY_DEFAULTS.validateAttempts`.
 - **Отмена по дедлайнам:** генерация и eval создают корневые `AbortController`; каждый шаг генерации получает дочерний сигнал со своим дедлайном. HTTP-клиенты используют этот сигнал напрямую, без отдельного таймаута на запрос.
 - **Retrieval:** `recallCore` и `collectSpices` идут параллельно (`Promise.all`).
-- **Eval параллельно со сборкой промпта:** pipeline стартует eval сразу после bundle; результат приходит в генерацию промисом, cleaner ждёт его перед первым запросом.
+- **Строгий порядок шагов в пайплайне:** pipeline выполняет eval последовательно и дожидается его (событие/цена/статус `evaluated`) до старта генерации. Проброса результата eval в генерацию нет: G1 собирает промпт, G2 cleaner сразу идёт в LLM — ничего не ждёт посреди шага. (Ранее eval запускался параллельным промисом, который cleaner резолвил перед первым запросом; этот «проброс» убран — поток снова строго пошаговый, как было до рефакторинга.)
 
 ## 3. Архитектура
 
@@ -142,51 +142,45 @@ signal: opts.signal,
 **Поведение:** длительность легитимных долгих запросов больше не ограничивается отдельной константой на запрос; ограничение задают дедлайны шага и всего прогона.
 
 
-### Часть 3. Ускорение пайплайна: retrieval и eval
+### Часть 3. Ускорение retrieval и строгий порядок шагов eval → generation
 
 #### Было
 
 1. `recallCore` и `collectSpices` в retrieval шли последовательно, хотя оба зависят только от профиля якоря.
-2. Eval выполнялся строго между bundle и генерацией: сборка промпта (G1) ждала завершения eval, хотя результат eval нужен только cleaner-подсказке (G2).
+2. Eval выполнялся параллельно со сборкой промпта: pipeline запускал его неотложным промисом сразу после bundle, результат уходил в генерацию, и cleaner ждал его перед первым запросом (`await deps.evalResult` → `formatEvalContext`). Поскольку per-request таймаута у eval-запросов нет, зависший eval-judge блокировал cleaner внутри шага: исходящих запросов в OpenRouter не было, а шаг выглядел «выполняется» до дедлайна шага.
 
 #### Стало
 
 1. CORE и SPICES recall — `Promise.all` (латентность = max, а не сумма).
-2. Pipeline стартует eval сразу после bundle и не ждёт: результат уходит в генерацию промисом `evalResultPromise`; cleaner резолвит его перед первым запросом (`formatEvalContext` — без изменений). Событие eval, цена и статус `evaluated` пишутся по завершении eval внутри того же промиса; после генерации pipeline дожидается eval (`await evalPromise`).
+2. Pipeline идёт строго по шагам: eval выполняется и дожидается (`await`) до старта генерации — событие eval, цена и статус `evaluated` пишутся до вызова `runGeneration`. Проброса результата eval в generation нет (поля `evalResult`/`evalResultPromise` удалены из контрактов), cleaner больше ничего не ждёт посреди шага: загрузил `promptDraft` + микропромпт из БД и сразу пошёл в `chat()`.
 
 ```ts
 // src/features/pipeline/index.ts
-// Ключевой фрагмент: eval параллельно со сборкой; событие/цена — по завершении.
-const evalPromise = (async () => {
-  const evaluation = await runEval(bundle, bundle.trace ?? null, runId);
-  if (typeof evaluation?.cost === "number") await recordCost(runId, "eval", evaluation.cost);
-  emit({ type: "eval", runId, /* ... */ });
-  await updateRun(runId, { status: "evaluated" });
-  return evaluation;
-})();
-const evalResultPromise = evalPromise.then((evaluation) =>
-  evaluation ? { metrics: evaluation.metrics ?? null, reasoning: evaluation.reasoning ?? null } : null,
-);
-evalResultPromise.catch(() => undefined); // не висит unhandled, если генерация упадёт раньше
-// ... makeGeneration({ ..., evalResultPromise })
-await evalPromise;
+// Ключевой фрагмент: eval — последовательный шаг до генерации.
+lastStep = "eval";
+const evaluation = await runEval(bundle, bundle.trace ?? null, runId);
+if (typeof evaluation?.cost === "number") await recordCost(runId, "eval", evaluation.cost);
+emit({ type: "eval", runId, /* ... */ });
+await updateRun(runId, { status: "evaluated" });
+
+// ... makeGeneration({ pipelineRunId, pillar, anchorId, topic, format, description, bundle, trace })
 ```
 
 ```ts
 // src/features/generation/Generation/steps/cleaner/index.ts
-const evalResult = await deps.evalResult; // eval может ещё идти (параллельно со сборкой)
-const evalContext = formatEvalContext(evalResult);
+// Ключевой фрагмент: cleaner стартует сразу с LLM-вызова, eval не ждёт и не вставляет в промпт.
+const [assembled, micro] = await Promise.all([loadDraft(generatedPostId), loadMicro()]);
 ```
 
 **Ключевые функции:**
 
-- `runPipeline` — оркестратор: eval стартует после bundle, генерация получает `evalResultPromise`, в конце — `await evalPromise`.
-- `cleanPrompt` — ждёт `deps.evalResult` (значение или промис) перед первым запросом.
+- `runPipeline` — оркестратор: `pick → retrieve → saveBundle → eval (await) → runGeneration`; каждый шаг завершается до начала следующего.
+- `cleanPrompt` — шаг G2 без внешних ожиданий: вход из БД (`promptDraft` + микропромпт), дальше цикл попыток `chat()` → `parseDiffBlocks` → `applyDiffBlocks` → `checkGuard`.
 
 **Граничные сценарии:**
 
-- Генерация падает раньше, чем cleaner дошёл до eval: `evalResultPromise.catch(() => undefined)` глушит unhandled-rejection; ошибку eval увидит финальный `await evalPromise` в catch пайплайна.
-- Eval упал: `evalRetrieve` не бросает (отчёт с error), поэтому промис резолвится в null/частичный контекст — cleaner работает без подсказки, как и раньше при `ok=false`.
+- Eval упал: `evalRetrieve` не бросает (отчёт с error, метрики `null`) — пайплайн идёт дальше в генерацию; cleaner работает без eval-подсказки, как и раньше при `ok=false`.
+- Eval занимает свой дедлайн (5 мин): генерация просто стартует позже, но точка ожидания видна — шаг eval в UI ещё `active`, а cleaner в этот момент даже не начинался.
 
 
 ## 5. Потоки данных и управления
@@ -202,20 +196,20 @@ pick → retrieve(profile → recallCore → collectSpices → dedup → ... →
 ### После рефакторинга
 
 ```text
-pick → retrieve(profile → Promise.all(recallCore, collectSpices) → dedup → ... → rerank) → bundle
-                                                                                              ├─→ eval (параллельно) → событие/цена/status по завершении
-                                                                                              └─→ G1 assemble → G2 cleaner (ждёт evalResultPromise) → G3 → judge → title
+pick → retrieve(profile → Promise.all(recallCore, collectSpices) → dedup → ... → rerank) → bundle → eval (await)
+                                                                                              → G1 assemble → G2 cleaner → G3 → judge → title
 каждый HTTP-запрос: сигнал шага/прогона напрямую в fetch → AbortError только по дедлайну
 ```
 
-**Ключевые стыки:** `RETRY_DEFAULTS` (shared) — настройка ретрая; `AbortSignal` корневого и шагового контроллеров — отмена по дедлайнам; `evalResultPromise` — контракт pipeline→generation; `deps.evalResult` (значение|промис) — контракт generation→cleaner.
+**Ключевые стыки:** `RETRY_DEFAULTS` (shared) — настройка ретрая; `AbortSignal` корневого и шагового контроллеров — отмена по дедлайнам; pipeline→generation — только `RunGenerationInput` без eval (проброс результата eval удалён, cleaner контракта с eval не имеет).
 
 ## 6. Технические результаты
 
 - Одна точка настройки ретрая: менять попытки/backoff — только в `shared/lib/net/with-retry.ts`; локальных retry-значений в фичах и скриптах не осталось.
 - Отдельного таймаута на один HTTP-запрос нет: долгие легитимные запросы ограничены только дедлайнами шага и всего прогона через существующие `AbortController`.
-- Retrieval быстрее на время меньшего из двух recall; сборка промпта больше не ждёт eval (выигрыш ~ время сборки).
-- Контракты без изменений: события SSE, `PipelineRun.costs`, формат cleaner-промпта (eval-подсказка сохранена), отчёт eval всегда пишется.
+- Retrieval быстрее на время меньшего из двух recall.
+- Контракты без изменений: события SSE, `PipelineRun.costs`, отчёт eval всегда пишется. Формат cleaner-промпта изменился: eval-подсказка (метрики retrieval-judge) удалена вместе с пробросом — cleaner получает только микропромпт + assembled.
 - Цена прогона: частичная цена при сбое шага пишется из накопленных `partialCosts` (переменной «активный шаг» в памяти больше нет — `recordCostOnce` идемпотентен, статус шага в БД относится к посту, а не к учёту цены).
+- Порядок шагов строгий и предсказуемый: `bundle → eval → G1 → G2 → G3 → judge → title`; каждый шаг (включая eval) завершается до начала следующего, ожиданий посреди шага нет.
 
-**Поведение:** содержимое cleaner-промпта и отчёт/цена eval — без изменений; изменился только порядок: сборка промпта больше не ждёт eval, событие eval может прийти во время генерации (фронт уже обрабатывает события в любом порядке по runId).
+**Поведение:** содержимое cleaner-промпта — без eval-блока; отчёт/цена eval — без изменений. Изменился только порядок: eval больше не запускается параллельным промисом и не блокирует cleaner изнутри — точка ожидания всегда на границе шагов и видна в UI/логaх.
