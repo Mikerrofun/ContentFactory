@@ -11,6 +11,27 @@
 > `docs/System/Pipeline/plan.md` (п. 1): чистку статики сделать один раз офлайн с ревью
 > человеком, а не платить cleaner'ом за каждый прогон.
 
+## Что именно летит в cleaner
+
+Cleaner получает **весь собранный промпт целиком** — все секции 00–09, включая **бандл (секция 01)**.
+Полный состав на входе G2:
+
+| Секция | Источник | Файлы/содержимое |
+|---|---|---|
+| 00 | role | роль автора |
+| **01** | **bundle** | **БАНДЛ — данные прогона: якорь (текст+тема), фактура-доноры CASE_*, эталоны стиля BEST_*, факты F-*/PF-*, морф-шаблоны SW_*, язык аудитории AUD_* — это данные, а не статика** |
+| 02 | GUARDRAILS+PRODUCT_FACTS+LESSONS+humanizer+anti_markers | `09_ROMAN_GUARDRAILS__DO_DONT.md`, `PRODUCT_FACTS.md`, LESSONS, Humanizer, Анти-маркеры |
+| 03 | VOICE+VOICE_FINGERPRINT | `ROMAN_VOICE_BIBLE`, `VOICE_FINGERPRINT` |
+| 04 | PILLARS+STYLE_TRANSLATION | пиллары, `STYLE_TRANSLATION` |
+| 05 | STANDARD+CONTENT_LEVELS+TOPICS | `10_ROMAN_TG_STYLE_STANDARD__DEFAULTS.md`, CONTENT_LEVELS, Справочник тем/ниш |
+| 06 | copy-writing | принципы копирайтинга |
+| 07 | biomarkers+emotional_markers+fear_markers | Био-маркеры, Эмоциональные маркеры, Маркеры закрытия страхов |
+| 08 | few_shot | заглушка «(few-shot примеры не заданы)» |
+| 09 | output | формат ответа |
+
+То есть cleaner чистит и статику (02–07 — одно и то же каждый прогон), и бандл (01 — данные,
+которые по правилу «фактуру не режь» он фактически трогать не может).
+
 ## Что здесь
 
 Unified-диффы **всех правок cleaner** (G1 assembled → G2 cleaned) по трём якорям:
