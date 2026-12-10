@@ -8,8 +8,24 @@
 
 > Назначение: данные для другого агента, который делает **ручную очистку существующих
 > статических промпт-файлов** (секции 02–07, `PromptGenerationsFiles`). Идея — из плана
-> `docs/System/Pipeline/plan.md` (п. 1): чистку статики сделать один раз офлайн с ревью
+> `docs/System/Pipeline/PipelineImprovementPlan.md` (п. 1): чистку статики сделать один раз офлайн с ревью
 > человеком, а не платить cleaner'ом за каждый прогон.
+
+## Где смотреть (откуда всё это берётся)
+
+- **Где лежат файлы-секции:** не в репозитории — в БД, таблица `PromptGenerationsFiles`
+  (схема: `prisma/schema.prisma`, модель `PromptGenerationsFiles`, ~строка 300). Каждая
+  статическая секция 02–07 — строка этой таблицы (`name`, `text`, `fileVersion`).
+- **Код сборки промпта (что и в каком порядке склеивается в секции 00–09):**
+  - `src/features/generation/Generation/steps/assemble/index.ts` — шаг G1, точка входа;
+  - `src/features/generation/BodyGeneration/lib/prompt-files.ts` — `loadPromptFiles()`,
+    загрузка строк из `PromptGenerationsFiles`;
+  - `src/features/generation/BodyGeneration/prompt/assemble.ts` — `buildSections()` /
+    `assemblePrompt()`, сборка секций 00–09.
+- **Бандл (секция 01)** в `PromptGenerationsFiles` не входит — он собирается из данных
+  retrieval (якорь, case/best/fact/swipe/audience) на шаге G1, код там же в `buildSections`.
+- **Cleaner:** `src/features/generation/Generation/steps/cleaner/` — вход `promptDraft`
+  (весь собранный промпт из БД, `GeneratedPost.promptDraft`).
 
 ## Что именно летит в cleaner
 
@@ -51,7 +67,7 @@ CASE_0042, CASE_0053, KNOW-0006. Источник — `docs/System/Generation/ru
 - Guard cleaner проверяет только потерю длины (≤30%) и цифр (≤12%) — качество чистки
   не измерено; перед удалением cleaner из прогона нужен A/B (5+5 прогонов).
 
-Полный разбор — `docs/System/Pipeline/plan.md`.
+Полный разбор — `docs/System/Pipeline/PipelineImprovementPlan.md`.
 
 ---
 
