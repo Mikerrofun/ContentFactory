@@ -1,34 +1,42 @@
 // G2. cleaner как агент с diff: input → diff → applicator → guard (с ретраями).
-// Промпт НЕ собираем заново — читаем promptDraft из БД. Микропромпт — из БД.
+// v3: cleaner видит только тело секции 01 (бандл) + EvalKit-контекст (метрики+reasoning);
+// статику 00/02–09 не трогает. Промпт НЕ собираем заново — читаем promptDraft из БД,
+// извлекаем тело 01, после правок сплайсим его обратно (вне 01 — байт-в-байт).
 // chat уже = chatWithFallback (withRetry + fallback внутри); здесь без доп. ретрая.
 // При исчерпании попыток guard — откат: { text: assembled, ok: false } (prompt не пишем).
-// v2: возвращаем блоки правок + долю потери + версию промпт-файла + maxTokens (для UI).
+// Возвращаем блоки правок + долю потери по 01 + версию промпт-файла + maxTokens (для UI).
 import { RETRY_DEFAULTS } from "@/shared/lib/net/with-retry";
 import { CLEANER_MAX_TOKENS, cleanerLossRatio } from "../../config/generation.config";
 import { applyDiffBlocks } from "./applicator";
 import { parseDiffBlocks } from "./diff";
 import { checkGuard } from "./guard";
-import { loadCleanerPrompt, loadPromptDraft } from "./input";
+import { extractBundleSectionBody, loadCleanerPrompt, loadPromptDraft, spliceBundleSectionBody } from "./input";
 import { buildCleanerMessages } from "./prompt";
-import type { CleanerDeps, CleanerResult } from "./types";
+import { assertEvalContext } from "./types";
+import type { CleanerDeps, CleanerResult, EvalContext } from "./types";
 
 export async function cleanPrompt(
   generatedPostId: string,
   chat: CleanerDeps["chat"],
+  evalContext: EvalContext,
   deps: Partial<CleanerDeps> = {},
 ): Promise<CleanerResult> {
+  // Fail-fast без EvalKit — до загрузки и до первого LLM-вызова.
+  assertEvalContext(evalContext);
+
   const loadDraft = deps.loadPromptDraft ?? loadPromptDraft;
   const loadMicro = deps.loadCleanerPrompt ?? loadCleanerPrompt;
 
   const [assembled, micro] = await Promise.all([loadDraft(generatedPostId), loadMicro()]);
   const cleanerPrompt = micro.text;
   const version = micro.version;
+  const bundleBody = extractBundleSectionBody(assembled);
 
   let lastError: string | null = null;
   let lastDiff: string | null = null;
 
   for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
-    const messages = buildCleanerMessages({ assembled, cleanerPrompt, error: lastError, lastDiff });
+    const messages = buildCleanerMessages({ bundleBody, evalContext, cleanerPrompt, error: lastError, lastDiff });
     let raw: string;
     try {
       const llm = await chat(messages);
@@ -42,15 +50,15 @@ export async function cleanPrompt(
     }
 
     const blocks = parseDiffBlocks(raw);
-    const { text, rejected } = applyDiffBlocks(assembled, blocks);
-    const guard = checkGuard(assembled, text, rejected, blocks.length);
+    const { text: cleanedBody, rejected } = applyDiffBlocks(bundleBody, blocks);
+    const guard = checkGuard(bundleBody, cleanedBody, rejected, blocks.length);
 
     if (guard.ok) {
       return {
-        text,
+        text: spliceBundleSectionBody(assembled, cleanedBody),
         ok: true,
         blocks,
-        percent: cleanerLossRatio(assembled, text),
+        percent: cleanerLossRatio(bundleBody, cleanedBody),
         version,
         maxTokens: CLEANER_MAX_TOKENS,
       };

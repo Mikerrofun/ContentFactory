@@ -42,6 +42,10 @@ const input = {
   format: null,
   description: "тема",
   bundle: {} as never,
+  evalContext: {
+    metrics: { coherence: 2, coverage: 3, legibility: 2, noise: 1, composite: 2 },
+    reasoning: { coherence: "c", coverage: "cov", legibility: "l", noise: "n" },
+  },
 };
 
 const judgeWithMocks = (drafts: Draft[], c: ChatFn) =>
@@ -58,6 +62,21 @@ const okClean = async (_id: string, c: ChatFn) => {
   await c([{ role: "user", content: "clean" }]);
   return { text: "clean prompt", ok: true };
 };
+
+test("runGeneration: fail-fast без EvalKit — throw до assemble/cleaner", async () => {
+  let assembledCalled = false;
+  await assert.rejects(
+    runGeneration({ ...input, evalContext: null as unknown as typeof input.evalContext }, {
+      assemble: async () => {
+        assembledCalled = true;
+        return "prompt";
+      },
+      cleanPrompt: okClean,
+    }),
+    /EvalKit-контекст/,
+  );
+  assert.equal(assembledCalled, false);
+});
 
 test("runGeneration: цена cleaned/drafts/judge/title по шагам, события без cost", async () => {
   const recorded: Array<[CostStep, number]> = [];

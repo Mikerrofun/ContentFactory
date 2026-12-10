@@ -4,7 +4,18 @@ import assert from "node:assert/strict";
 import { runPipeline } from "../index";
 import type { BundleResult } from "@/features/retrieval";
 import type { GenerationResult } from "@/features/generation/BodyGeneration/types/generation.types";
+import type { EvalResult } from "@/features/retrieval/eval/types";
 import type { PipelineDeps } from "../types";
+
+const okEval = (cost = 0): EvalResult => ({
+  ok: true,
+  metrics: { coherence: 2, coverage: 3, legibility: 2, noise: 1, composite: 2 },
+  reasoning: { coherence: "c", coverage: "cov", legibility: "l", noise: "n" },
+  judgeModel: "m",
+  error: null,
+  reportPath: "report.md",
+  cost,
+});
 
 function bundle(topic: string | null, format: string | null): BundleResult {
   return {
@@ -29,7 +40,7 @@ const runDeps = () => ({
 const deps = (): PipelineDeps => ({
   pickAnchor: async () => "anc",
   retrieve: async () => bundle("тема", "A"),
-  eval: async () => ({}),
+  eval: async () => okEval(),
   runGeneration: async () => genOut,
   ...runDeps(),
 });
@@ -42,7 +53,7 @@ test("runPipeline: порядок pick → createRun → retrieve → saveBundle
     retrieve: async ({ anchorId }) => { calls.push(`retrieve:${anchorId}`); return bundle("тема", "A"); },
     saveBundle: async (id) => { calls.push(`saveBundle:${id}`); },
     updateRun: async (id, patch) => { calls.push(`updateRun:${patch.status ?? "-"}:${id}`); },
-    eval: async () => { calls.push("eval"); return {}; },
+    eval: async () => { calls.push("eval"); return okEval(); },
     runGeneration: async (input) => { calls.push(`generation:${input.pillar}`); return { ...genOut, generatedPostId: "post1" }; },
   });
   assert.deepEqual(
@@ -90,16 +101,26 @@ test("runPipeline: пустой topic → description пустая строка"
   assert.equal(desc, "");
 });
 
-test("runPipeline: цена eval пишется в систему (recordCost), в события cost не попадает", async () => {
+test("runPipeline: цена eval пишется в систему (recordCost), в события cost не попадает; evalContext проброшен в generation", async () => {
   const recorded: Array<[string, string, number]> = [];
   const events: Array<Record<string, unknown>> = [];
+  let seenEvalContext: unknown = null;
   await runPipeline("PROOF", {
     ...deps(),
-    eval: async () => ({ ok: true, metrics: null, reasoning: null, judgeModel: null, error: null, cost: 0.42 }),
+    eval: async () => okEval(0.42),
+    runGeneration: async (input) => {
+      seenEvalContext = input.evalContext;
+      return genOut;
+    },
     recordCost: async (runId, step, cost) => { recorded.push([runId, step, cost]); },
     onEvent: (evt) => { events.push(evt as unknown as Record<string, unknown>); },
   });
   assert.deepEqual(recorded, [["run1", "eval", 0.42]]);
+  // В cleaner уходит только смысловая часть: metrics + reasoning, без judgeModel/cost/reportPath.
+  assert.deepEqual(seenEvalContext, {
+    metrics: { coherence: 2, coverage: 3, legibility: 2, noise: 1, composite: 2 },
+    reasoning: { coherence: "c", coverage: "cov", legibility: "l", noise: "n" },
+  });
   for (const e of events) {
     assert.equal("cost" in e, false, `событие ${String(e.type)} не должно нести cost`);
     assert.equal("totalCost" in e, false, `событие ${String(e.type)} не должно нести totalCost`);
@@ -111,7 +132,7 @@ test("runPipeline: recordCost пробрасывается в Generation (шаг
   let seenRecordCost: unknown = null;
   await runPipeline("PROOF", {
     ...deps(),
-    eval: async () => ({ cost: 0 }),
+    eval: async () => okEval(0),
     recordCost: async (_runId, step, cost) => { recorded.push([step, cost]); },
     runGeneration: async (_input, gdeps) => {
       seenRecordCost = typeof gdeps?.recordCost;
@@ -124,14 +145,23 @@ test("runPipeline: recordCost пробрасывается в Generation (шаг
   assert.deepEqual([...recorded].sort(), [["drafts", 0.07], ["eval", 0]].sort());
 });
 
-test("runPipeline: частичная цена eval (сбой judge → cost>0) всё равно пишется", async () => {
+test("runPipeline: сбой eval → цена пишется, generation не вызвана, run=failed", async () => {
   const recorded: Array<[string, number]> = [];
-  await runPipeline("PROOF", {
-    ...deps(),
-    eval: async () => ({ ok: false, metrics: null, reasoning: null, judgeModel: null, error: "boom", cost: 0.11 }),
-    recordCost: async (_runId, step, cost) => { recorded.push([step, cost]); },
-  });
+  let reachedGeneration = false;
+  let failed: string | null = null;
+  await assert.rejects(
+    runPipeline("PROOF", {
+      ...deps(),
+      eval: async () => ({ ok: false, metrics: null, reasoning: null, judgeModel: null, error: "boom", reportPath: "r.md", cost: 0.11 }),
+      updateRun: async (_id, patch) => { if (patch.status === "failed") failed = patch.error ?? null; },
+      recordCost: async (_runId, step, cost) => { recorded.push([step, cost]); },
+      runGeneration: async () => { reachedGeneration = true; return genOut; },
+    }),
+    /EvalKit-контекста/,
+  );
   assert.deepEqual(recorded, [["eval", 0.11]]);
+  assert.equal(reachedGeneration, false);
+  assert.match(failed ?? "", /EvalKit-контекста/);
 });
 
 test("normalizeStepCosts: null/мусор → {}, невалидные значения отбрасываются", async () => {

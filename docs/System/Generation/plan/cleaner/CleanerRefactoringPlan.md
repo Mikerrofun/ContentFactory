@@ -8,7 +8,7 @@
 
 # CleanerRefactoringPlan — рефакторинг cleaner (G2): только бандл + EvalKit, статика чистится один раз
 
-> **Статус:** выполняется частями: статика (§6) и микропромпт cleaner (§7) — **сделаны** (10.12.2026, файл + БД, сверка пройдена). Код G2 и проброс eval (§§4–5) — не сделано, делает следующий агент. Предыдущий план шага G2 (`CleanerAgentPlan.md`, перенесён в эту же папку) реализован частично; его разделы про diff-формат сохранены как история. Актуальное поведение до рефакторинга — `../../feature/GenerationFeature.md` §4.4.
+> **Статус:** выполняется частями: статика (§6) и микропромпт cleaner (§7) — **сделаны** (10.12.2026, файл + БД, сверка пройдена). Код G2 и проброс eval (§§4–5) — **сделаны** (10.12.2026, следующим агентом): cleaner получает только тело секции 01 + смысловую часть EvalKit (метрики + reasoning, без модели/cost/reportPath/error/promptVersion — см. Н2), `CLEANER_MAX_TOKENS=25000`, `percent` floor по 01, fail-fast без eval в pipeline/generation/cleaner; тесты §9 зелёные. Предыдущий план шага G2 (`CleanerAgentPlan.md`, перенесён в эту же папку) реализован частично; его разделы про diff-формат сохранены как история. Актуальное поведение до рефакторинга — `../../feature/GenerationFeature.md` §4.4.
 
 ## Требования к исполнению
 
@@ -57,7 +57,7 @@
 | `src/features/retrieval/steps/assemble/assemble.ts` (`assembleBundle`, `renderUnit`) | Как строится `bundle.context`: роли anchor/donor/best/swipe/fact/audience, заголовки `## Якорь (тема)`, `## Фактура-донор [ID]`, `## Эталон стиля (few-shot, копировать можно)`, `## Морф-шаблон …`, `## Факты (number-guard)`, `## Язык аудитории`; бюджет 50k токенов, атомарный отброс блоков. Cleaner видит ровно этот текст внутри секции 01. |
 | `src/features/retrieval/steps/assemble/assemble.config.ts` | Заголовки ролей. Метка «копировать можно» в `best` — кандидат на правку в треке чистки (6.4, п. 9 общего плана, см. Н3). |
 | `src/features/retrieval/eval/index.ts` (`evalRetrieve`) | Гейт `EVAL_KIT_ENABLED`/`force` → tracker → `judgeBundle` → `FinalReport` → запись `EvalRun` + файл-отчёт → `EvalResult`. При сбое judge возвращает `{ok:false, metrics:null, reasoning:null, error}` и **не бросает** — fail-fast без eval делается в pipeline/generation, не внутри eval. |
-| `src/features/retrieval/eval/types.ts` | `JudgeScores{coherence, coverage, legibility, noise}` 0–3 («3 = лучше», noise 3 = чище), `JudgeAnswer` + `reasoning` по шкалам, `EvalMetrics` (+composite), `EvalResult{ok, metrics, reasoning, judgeModel, error, reportPath, cost}`. В cleaner уходит **весь** результат — объём мал, отбора полей не делаем (A2; конкретный набор — Н2). |
+| `src/features/retrieval/eval/types.ts` | `JudgeScores{coherence, coverage, legibility, noise}` 0–3 («3 = лучше», noise 3 = чище), `JudgeAnswer` + `reasoning` по шкалам, `EvalMetrics` (+composite), `EvalResult{ok, metrics, reasoning, judgeModel, error, reportPath, cost}`. В cleaner уходит **только** `metrics` + `reasoning` (см. Н2). |
 | `src/features/retrieval/eval/judge.ts`, `src/features/retrieval/eval/config.ts` | Judge-промпт и `JUDGE_PROMPT_VERSION` (пишется в `EvalRun`). Происхождение reasoning; менять не требуется. |
 
 ### 1.4. Пайплайн и проброс eval → generation
@@ -79,7 +79,7 @@
 | `src/features/generation/lib/prompt-file-usage.ts` (`configuredPromptFileNames`, `collectUsedPromptFiles`) | «Использованные» имена (SECTION_SOURCES + title) и версии в `PromptFileUsage`. После бампа версии старых прогонов остаются аудируемы. |
 | `docs/Info_ForGeneration/Generation_Cleaner_Prompt.md` | Источник микропромпта cleaner. **Расходится с БД** (в БД v2 есть защита секции 01, в файле нет) — сначала синхронизировать как базу правки (раздел 7). |
 | `docs/System/Generation/data/CleanedPromptsData.md` | Диффы G1→G2 по CASE_0042 / CASE_0053 / KNOW-0006 (209/184/247 строк) + состав входа cleaner. Карта повторяющихся правок статики. Полные тексты — `docs/System/Generation/runs/generation-path-3.md` (секции 01 на строках 1169/6364/12743…). |
-| `docs/System/Pipeline/PipelineImprovementPlan.md` | Общий план: п. 1 (cleaner), п. 9 (few-shot конфликт), п. 10 (eval блокирует генерацию). Этот план — п. 1 в варианте заказчика + п. 9 в треке чистки; п. 10 не трогаем. |
+| `docs/System/Pipeline/PipelineImprovementPlan.md` | Общий план: п. 1 (cleaner), п. 9 (few-shot конфликт). Этот план — п. 1 в варианте заказчика + п. 9 в треке чистки. |
 | `docs/System/Shared/Refactoring/RetryDefaultsRefactoring.md` (§§5–6) | Почему eval-контекст был **осознанно удалён** (`2ea1160`): проброс удалён, порядок строгий `bundle → eval → G1 → G2`. Новый дизайн возвращает проброс намеренно — прочитать, чтобы не вернуть параллельную схему. |
 | Коммит `618ba16` (git history) | Старый проброс eval в cleaner (метрики+reasoning). Референс формата блока, не копировать вслепую: тогда чистился весь промпт, теперь только 01. |
 
@@ -87,9 +87,9 @@
 
 ## 2. Утверждённые решения (не пересматривать без заказчика)
 
-1. **Новый вход cleaner — ровно три компонента:** текст бандла (секция 01), полный ответ EvalKit по этому бандлу, микропромпт `Generation_Cleaner_Prompt`. Больше cleaner ничего не получает: ни секций 00/02–09, ни сырого `bundle.context` в обход сборки.
+1. **Новый вход cleaner — ровно три компонента:** текст бандла (секция 01), смысловая часть ответа EvalKit по этому бандлу (`metrics` + `reasoning`), микропромпт `Generation_Cleaner_Prompt`. Больше cleaner ничего не получает: ни секций 00/02–09, ни сырого `bundle.context` в обход сборки.
 2. **Cleaner правит только бандл.** Статика cleaner больше не видит и не может испортить. Удаления в статике делаются один раз руками в `.md` → пересид в БД (раздел 6).
-3. **EvalKit передаётся полностью.** Метрики, reasoning, модель, версия промпта eval — как есть; composite не отсекаем. Объём допустим (A2; точный набор полей — Н2).
+3. **EvalKit передаётся только смысловая часть.** `metrics` (coherence/coverage/legibility/noise/composite) + `reasoning` судьи по шкалам — как есть. Служебные поля ответа eval (judgeModel, cost, reportPath, error) и версия промпта eval cleaner-у не передаются: они не про чистку бандла (уточнение заказчика, 10.12.2026; см. Н2).
 4. **Нет EvalKit → падаем явно.** `ok=false` / `metrics=null` / `reasoning=null` / eval пропущен → generation не стартует, cleaner не вызывается «вхолостую». Тихого fallback «cleaner без eval» нет. (Обоснование: падение eval = упали ключи/модели.)
 5. **Паттерн diff сохраняется.** Cleaner возвращает только SEARCH/REPLACE (или `NO_CHANGES`); применяют `diff.ts` + `applicator.ts`; промпт целиком не переписывается.
 6. **Что чистим в бандле по EvalKit:** мусор, дубли и near-dup (между чанками и внутри), чужую рекламу конкурентов в эталонах, лишние отступы/разметку, off-topic блоки по reasoning. Факты, цифры, имена, даты, цитаты, ссылки не теряем (микропромпт + guard).
@@ -123,7 +123,7 @@
 3. G2 (новый контракт):
    - **Вход:** `generatedPostId` + EvalKit-контекст из шага 1 + микропромпт cleaner из БД.
    - **Извлечение:** из `promptDraft` кодом извлекается тело секции 01 дословно (теги `<section id="01" source="bundle">…</section>` из `renderSection`). Секция не найдена/пуста → явная ошибка шага, не no-op.
-   - **Сообщения:** system = новый микропромпт (раздел 7); user = инструкция + **полный EvalKit-ответ** + **только тело секции 01**. Других частей промпта во входе нет.
+   - **Сообщения:** system = новый микропромпт (раздел 7); user = инструкция + **EvalKit-контекст (метрики + reasoning)** + **только тело секции 01**. Других частей промпта во входе нет.
    - **Модель:** case `cleaner` (GLM→Qwen), `maxTokens=25000`, дедлайн 10 мин. Вызов — через существующий tracked-обёртку (цена `cleaned`).
    - **Diff-контур:** `parseDiffBlocks` → `applyDiffBlocks(только тело 01)` → `checkGuard(исходная_01, очищенная_01)` (длина ≤30%, цифры ≤12%, процент floor). Повтор при провале — с ошибкой и прошлым diff, попыток как сейчас. `NO_CHANGES`/ноль применённых блоков при той же длине = успех без правок.
    - **Итог:** `{text: очищенный_промпт_целиком, ok, blocks, percent(по 01, floor), version, maxTokens}`; все попытки провалены → `{assembled, ok:false}` (откат как сейчас).
@@ -137,7 +137,7 @@
 
 ### 4.3. Контракты (типы)
 
-- EvalKit-контекст cleaner: переиспользовать `EvalResult`/`EvalMetrics` из `src/features/retrieval/eval/types.ts`, не плодить копию полей; если нужен адаптер — тонкий маппер рядом с cleaner. Тип/маппер — в `steps/cleaner/types.ts`.
+- EvalKit-контекст cleaner: тип `EvalContext { metrics: EvalMetrics; reasoning }` в `steps/cleaner/types.ts` (переиспользует `EvalMetrics`/`JudgeScores` из `src/features/retrieval/eval/types.ts`); тонкий маппер `EvalResult → EvalContext` — `toEvalContext` в `src/features/pipeline/types.ts` (берёт только `metrics`+`reasoning`, при `ok=false`/null возвращает `null` → fail-fast в pipeline).
 - `CleanerDeps`/`CleanerMessageInput`: вход `assembled` заменяется на тело 01 + eval-контекст (promptDraft остаётся источником извлечения). DI-стабы тестов без БД/сети сохраняются по духу.
 - `RunGenerationInput` + `GenerationDeps.cleanPrompt`: проброс EvalKit-контекста `pipeline → runGeneration → cleanPrompt`; стабы в тестах (`costs.test.ts`, `pipeline.test.ts`) актуализируются в рамках раздела 9.
 - `CleanerResult` форма та же; `percent` — только 01, floor (отметить комментарием в типе).
@@ -246,6 +246,6 @@
 ## 10. Неопределённости и решения заказчика до старта
 
 - **Н1 (статика, спорное):** TODO(Роман) в PRODUCT_FACTS, LESSONS L2, VOICE §11 — рекомендовано удалить (6.2); без явного «ок» не трогать, остальные дубли по диффам правим.
-- **Н2 (форма EvalKit в cleaner):** ЗАКРЫТА заказчиком (10.12.2026) — в cleaner уходит **полный `EvalResult` целиком** (метрики + reasoning по 4 шкалам + judgeModel + error + reportPath + cost + promptVersion из EvalRun), без tracker-снимка и proxy; объём мал, отсекаем ничего. Сейчас в коде eval в cleaner не летит вообще (проброс удалён в `2ea1160`) — полный проброс делается в §§4–5 следующим агентом; микропромпт уже написан под полный блок. Решение 3 (§2) читать буквально: «передаётся полностью».
+- **Н2 (форма EvalKit в cleaner):** ЗАКРЫТА заказчиком (10.12.2026) — в cleaner уходит **только смысловая часть** ответа eval: `metrics` (coherence/coverage/legibility/noise/composite) + `reasoning` по 4 шкалам. Модель судьи, cost, reportPath, error и версия промпта eval не передаются — это служебные данные, не про чистку бандла. Реализовано в §§4–5: `EvalContext` в `steps/cleaner/types.ts`, маппер `toEvalContext` в `src/features/pipeline/types.ts`; микропромпт v4 поправлен под этот состав (файл; пересид в БД — отдельной правкой, см. §7).
 - **Н3 (кодовые секции):** минимум по 6.4 (роль + пустая 08 + метка эталона) — рекомендация; наполнение 08 из best — отдельный шаг.
 - **Н4 (якорь-дубль в 01):** сборка дублирует якорь дважды внутри 01 (решение 7). Удаление второго дословного вхождения — мягкая чистка cleaner; сборку (`bundleSection`/`assembleBundle`) в этом плане не трогаем без отдельного решения.
