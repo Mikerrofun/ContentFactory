@@ -25,6 +25,8 @@ export type RunStep =
   | "title"
   | "final";
 
+export type CostStep = "eval" | "cleaned" | "drafts" | "judge" | "title";
+
 export interface RunStartEvent {
   type: "run_start";
   runId: string;
@@ -43,7 +45,6 @@ export interface BundleEvent {
   proxy: ProxyMetrics;
   truncated: boolean;
   trace: Trace | null;
-  cost: number;
 }
 
 export interface EvalEvent {
@@ -56,7 +57,6 @@ export interface EvalEvent {
   composite: number | null;
   reasoning: Record<string, string> | null;
   judgeModel: string | null;
-  cost: number;
   error: string | null;
 }
 
@@ -64,7 +64,6 @@ export interface AssembledEvent {
   type: "assembled";
   runId: string;
   promptFiles: PromptFileRef[];
-  cost: number;
 }
 
 export interface CleanedEvent {
@@ -75,7 +74,6 @@ export interface CleanedEvent {
   version: string | null;
   maxTokens: number;
   blocks: DiffBlock[];
-  cost: number;
 }
 
 export interface DraftsEvent {
@@ -83,7 +81,6 @@ export interface DraftsEvent {
   runId: string;
   legend: Record<string, string[]>;
   drafts: Draft[];
-  cost: number;
 }
 
 export interface JudgeEvent {
@@ -92,7 +89,6 @@ export interface JudgeEvent {
   winnerLabel: string;
   promptFileVersion: string;
   steps: JudgeStepRecord[];
-  cost: number;
 }
 
 export interface TitleEvent {
@@ -101,7 +97,6 @@ export interface TitleEvent {
   title: string;
   model: string;
   files: PromptFileRef[];
-  cost: number;
 }
 
 export interface DoneEvent {
@@ -112,8 +107,6 @@ export interface DoneEvent {
   model: string;
   fallback: boolean;
   status: "done";
-  cost: number;
-  totalCost: number;
 }
 
 export interface ErrorEvent {

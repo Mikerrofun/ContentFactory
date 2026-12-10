@@ -35,7 +35,7 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
       ...(opts.provider ? { provider: opts.provider } : {}),
       ...(opts.responseFormat ? { response_format: opts.responseFormat } : {}),
     }),
-    signal: opts.signal ?? AbortSignal.timeout(120000),
+    signal: opts.signal,
   });
 
   if (!res.ok) {

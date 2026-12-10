@@ -68,3 +68,18 @@ test("judge: все попытки невалидны → throw", async () => {
     /невалидный ответ/,
   );
 });
+
+test("judge: при исчерпании попыток частичная цена попыток висит на ошибке (err.cost)", async () => {
+  let caught: (Error & { cost?: number }) | null = null;
+  try {
+    await judgeBundle(bundle(), null, {
+      primary: async () => ok({ coherence: 9 }, 0.1),
+      fallback: async () => ok({ coherence: 9 }, 0.1),
+    });
+  } catch (e) {
+    caught = e as Error & { cost?: number };
+  }
+  assert.ok(caught, "ошибка должна быть выброшена");
+  assert.match(caught.message, /невалидный ответ/);
+  assert.ok(Math.abs((caught.cost ?? 0) - 0.3) < 1e-9, `ожидали ~0.3, получили ${caught.cost}`);
+});

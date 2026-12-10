@@ -13,12 +13,7 @@ export const JUDGE_PROMPT_VERSION = "retrieval-eval-judge-v2";
 // Запас на reasoning у :free-моделей (как LLM_MAX_TOKENS в chunking).
 export const JUDGE_MAX_TOKENS = 6500;
 
-// Основная модель: 3 попытки с бэкоффом; фоллбэк — без ретраев.
-export const JUDGE_ATTEMPTS = 3;
-export const JUDGE_BACKOFF_MS = 1000;
-
-// Повтор запроса при невалидном ответе (тем же промптом).
-export const JUDGE_VALIDATE_ATTEMPTS = 3;
+// Ретраи/валидация — RETRY_DEFAULTS (shared), своих значений нет.
 
 // Корневой дедлайн judge (G-eval): при зависании LLM judge падает по AbortError, а не висит.
 export const EVAL_RUN_TIMEOUT_MS = Number(process.env.EVAL_RUN_TIMEOUT_MS) || 5 * 60 * 1000;

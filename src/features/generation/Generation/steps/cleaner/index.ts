@@ -3,12 +3,13 @@
 // chat уже = chatWithFallback (withRetry + fallback внутри); здесь без доп. ретрая.
 // При исчерпании попыток guard — откат: { text: assembled, ok: false } (prompt не пишем).
 // v2: возвращаем блоки правок + долю потери + версию промпт-файла + maxTokens (для UI).
-import { CLEANER_MAX_ATTEMPTS, CLEANER_MAX_TOKENS, cleanerLossRatio } from "../../config/generation.config";
+import { RETRY_DEFAULTS } from "@/shared/lib/net/with-retry";
+import { CLEANER_MAX_TOKENS, cleanerLossRatio } from "../../config/generation.config";
 import { applyDiffBlocks } from "./applicator";
 import { parseDiffBlocks } from "./diff";
 import { checkGuard } from "./guard";
 import { loadCleanerPrompt, loadPromptDraft } from "./input";
-import { buildCleanerMessages, formatEvalContext } from "./prompt";
+import { buildCleanerMessages } from "./prompt";
 import type { CleanerDeps, CleanerResult } from "./types";
 
 export async function cleanPrompt(
@@ -22,13 +23,12 @@ export async function cleanPrompt(
   const [assembled, micro] = await Promise.all([loadDraft(generatedPostId), loadMicro()]);
   const cleanerPrompt = micro.text;
   const version = micro.version;
-  const evalContext = formatEvalContext(deps.evalResult);
 
   let lastError: string | null = null;
   let lastDiff: string | null = null;
 
-  for (let attempt = 1; attempt <= CLEANER_MAX_ATTEMPTS; attempt += 1) {
-    const messages = buildCleanerMessages({ assembled, cleanerPrompt, error: lastError, lastDiff, evalContext });
+  for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
+    const messages = buildCleanerMessages({ assembled, cleanerPrompt, error: lastError, lastDiff });
     let raw: string;
     try {
       const llm = await chat(messages);

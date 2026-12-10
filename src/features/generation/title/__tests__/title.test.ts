@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateTitle, validateTitle } from "../lib/title";
 import { buildTitleSections, assembleTitlePrompt } from "../prompt/title-assemble";
-import { TITLE_MAX_ATTEMPTS, TITLE_SECTION_ORDER } from "../config/title.config";
+import { RETRY_DEFAULTS } from "@/shared/lib/net/with-retry";
+import { TITLE_SECTION_ORDER } from "../config/title.config";
 import type { ChatMessage, ChatResult } from "../../BodyGeneration/lib/chat-types";
 import type { TitleInput } from "../types/title.types";
 
@@ -68,7 +69,7 @@ test("generateTitle: пустой ответ → 3 попытки → throw", as
       }),
     /не удалось получить валидный заголовок/,
   );
-  assert.equal(seen.length, TITLE_MAX_ATTEMPTS);
+  assert.equal(seen.length, RETRY_DEFAULTS.validateAttempts);
   assert.ok(seen[1].includes("Прошлая попытка невалидна"));
 });
 

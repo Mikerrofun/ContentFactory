@@ -45,7 +45,7 @@ export async function rerankCore(
           documents: targets.map((c) => c.text.slice(0, 8000)),
           topN: Math.min(targets.length, RERANK_OUT),
         }),
-      { attempts: 3, backoffMs: 800 },
+      // дефолт ретрая — shared.
     );
     // Сортируем выход по index (модель может вернуть hits не по порядку).
     const sortedHits = [...hits].sort((a, b) => a.index - b.index);

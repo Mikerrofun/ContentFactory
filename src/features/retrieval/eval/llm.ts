@@ -1,15 +1,9 @@
 // Eval-клиент: паттерн chatJSONWithFallback (primary deepseek → fallback glm),
 // но читает ОТДЕЛЬНЫЙ ключ OPENROUTER_API_KEY_EVALKIT (деньги judge — отдельно).
-import { RetryableError, isRetryableStatus, withRetry } from "../../../shared/lib/net/with-retry";
+import { RETRY_DEFAULTS, RetryableError, isRetryableStatus, withRetry } from "../../../shared/lib/net/with-retry";
 import { getFallback, getPrimary } from "../../../config/model-registry";
 import type { ChatJSONOptions, ChatMessage } from "../../../scripts/chunking/lib/llm/types";
-import {
-  JUDGE_ATTEMPTS,
-  JUDGE_BACKOFF_MS,
-  JUDGE_FALLBACK_MODEL,
-  JUDGE_MAX_TOKENS,
-  JUDGE_MODEL,
-} from "./config";
+import { JUDGE_FALLBACK_MODEL, JUDGE_MAX_TOKENS, JUDGE_MODEL } from "./config";
 
 interface OpenRouterChatResponse {
   choices?: Array<{ message?: { content?: string | null } }>;
@@ -36,6 +30,7 @@ export async function evalChatJSON<T = unknown>(messages: ChatMessage[], opts: C
   if (!apiKey) throw new Error("OPENROUTER_API_KEY_EVALKIT не задан");
 
   const baseUrl = process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1";
+  const maxTokens = opts.maxTokens ?? JUDGE_MAX_TOKENS;
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
@@ -43,7 +38,7 @@ export async function evalChatJSON<T = unknown>(messages: ChatMessage[], opts: C
       model: opts.model,
       messages,
       temperature: opts.temperature ?? 0,
-      max_tokens: opts.maxTokens ?? JUDGE_MAX_TOKENS,
+      max_tokens: maxTokens,
       response_format: { type: "json_object" },
       ...(opts.provider ? { provider: opts.provider } : {}),
     }),
@@ -96,7 +91,7 @@ export interface EvalChatOutcome<T> {
   cost: number;
 }
 
-// Primary через withRetry(3) → fallback через withRetry(3) + контекст ошибок → throw наверх (ловиOrchestrator).
+// Primary → fallback (withRetry, дефолт shared) + контекст ошибок → throw наверх.
 export async function evalChatJSONWithFallback<T = unknown>(
   messages: ChatMessage[],
   opts: ChatJSONOptions = {},
@@ -106,10 +101,7 @@ export async function evalChatJSONWithFallback<T = unknown>(
   const fallback = deps.fallback ?? defaultFallback;
 
   try {
-    const r = (await withRetry(() => primary(messages, opts), {
-      attempts: JUDGE_ATTEMPTS,
-      backoffMs: JUDGE_BACKOFF_MS,
-    })) as EvalChatResult<T>;
+    const r = (await withRetry(() => primary(messages, opts))) as EvalChatResult<T>;
     return { data: r.data, model: JUDGE_MODEL, fallback: false, cost: r.cost };
   } catch (err) {
     const reason = (err as Error).message.slice(0, 300);
@@ -117,12 +109,9 @@ export async function evalChatJSONWithFallback<T = unknown>(
     // Fallback получает копию сообщений + контекст ошибки (обычный user-message, JSON-контракт не ломает).
     const fallbackMessages: ChatMessage[] = [
       ...messages,
-      { role: "user", content: `Основная модель ${JUDGE_MODEL} не ответила после ${JUDGE_ATTEMPTS} попыток: ${reason}. Выполни задачу и верни строго JSON.` },
+      { role: "user", content: `Основная модель ${JUDGE_MODEL} не ответила после ${RETRY_DEFAULTS.attempts} попыток: ${reason}. Выполни задачу и верни строго JSON.` },
     ];
-    const r = (await withRetry(() => fallback(fallbackMessages, opts), {
-      attempts: JUDGE_ATTEMPTS,
-      backoffMs: JUDGE_BACKOFF_MS,
-    })) as EvalChatResult<T>;
+    const r = (await withRetry(() => fallback(fallbackMessages, opts))) as EvalChatResult<T>;
     return { data: r.data, model: JUDGE_FALLBACK_MODEL, fallback: true, cost: r.cost };
   }
 }

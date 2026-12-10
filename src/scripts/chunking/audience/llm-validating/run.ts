@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
+import { RETRY_DEFAULTS } from "../../../../shared/lib/net/with-retry";
 import { readChunkTree } from "../../lib/fs";
 import {
   LLM_CONCURRENCY,
-  VALIDATE_ATTEMPTS,
   chatJSONWithFallback,
   mapLimit,
   writeLlmReport,
@@ -14,11 +14,11 @@ import { getChunksMissing, updateAudienceMeta } from "./store";
 import { validateAudienceAnswer } from "./validate";
 import type { AudienceRunOptions, AudienceRunResult, FillOutcome, LlmChunkRow } from "./types";
 
-// Один чанк: до VALIDATE_ATTEMPTS запросов, пока ответ не пройдёт валидацию.
+// Один чанк: до validateAttempts запросов (shared), пока ответ не пройдёт валидацию.
 async function fillOne(row: LlmChunkRow, reference: string): Promise<FillOutcome> {
   const messages = buildAudienceMessages(row.text, reference);
   let lastError = "неизвестная ошибка";
-  for (let attempt = 1; attempt <= VALIDATE_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
     try {
       const { data, model } = await chatJSONWithFallback(messages);
       const checked = validateAudienceAnswer(data);

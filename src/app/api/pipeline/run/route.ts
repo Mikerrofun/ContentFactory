@@ -1,21 +1,14 @@
-// POST /api/pipeline/run — SSE-стрим прогона(ов) пайплайна.
-// Тело: { mode:"exact"|"random"|"batch", pillar, anchorIds?, count? }.
-// 1–3 прогона (каждый = свой PipelineRun), мультиплекс по runId в одном стриме.
-// События: event: <type>\ndata: <json>\n\n. БД/секреты — через существующий prisma/chatWithFallback.
-// DELETE /api/pipeline/run?id=<runId> — удаляет прогон (каскад по FK) и его артефакты.
+// POST — SSE прогона(ов); GET ?id= — {costs} из PipelineRun.costs; DELETE ?id= — удаление прогона.
 import { prisma } from "@/db/prisma";
 import { runPipeline } from "@/features/pipeline";
+import { normalizeStepCosts } from "@/features/pipeline/lib/pipeline-run";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
 import type { PipelineEvent, RunMode } from "@/features/pipeline/events";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 
 const PILLARS: Pillar[] = ["PROOF", "METHOD", "TRUST", "HUMAN"];
 
-// Страховка: стрим закрывается максимум через столько мс, даже если прогон завис
-// (например, LLM-судья G4/G5 не отвечает). Сам прогон продолжится в фоне и допишет БД;
-// фронт по закрытию потока пометит незавершённые прогоны как error. Дефолт 30 мин —
-// внешний лимит ВСЕГДА больше суммы внутренних (eval 5 мин + generation 20 мин = 25 мин),
-// иначе стрим закроется раньше прогона и фронт покажет ложную ошибку. Переопределяется env.
+// Кап стрима: всегда больше суммы внутренних дедлайнов (eval 5 + generation 20 мин).
 const RUN_TIMEOUT_MS = Number(process.env.PIPELINE_RUN_TIMEOUT_MS) || 30 * 60 * 1000;
 
 interface RunRequest {
@@ -79,7 +72,7 @@ export async function POST(req: Request) {
     },
   });
 
-  // Запуск прогонов (параллельно) — не блокируем возврат Response.
+
   void (async () => {
     try {
       const targets: Array<string | undefined> = [];
@@ -92,7 +85,7 @@ export async function POST(req: Request) {
         targets.push(undefined); // random → runPipeline сам выберет якорь
       }
 
-      // Прогоны + жёсткий лимит времени: стрим не висит вечно.
+
       await Promise.race([
         Promise.allSettled(targets.map((anchorId) => runPipeline(pillar, { mode, onEvent: forward }, anchorId))),
         new Promise<void>((r) => setTimeout(r, RUN_TIMEOUT_MS)),
@@ -114,7 +107,18 @@ export async function POST(req: Request) {
   });
 }
 
-// Удаление прогона и всех его артефактов (FK ON DELETE CASCADE по цепочке).
+export async function GET(req: Request) {
+  const id = new URL(req.url).searchParams.get("id");
+  if (!id) return Response.json({ error: "id обязателен" }, { status: 400 });
+  try {
+    const row = await prisma.pipelineRun.findUnique({ where: { id }, select: { costs: true } });
+    return Response.json({ costs: normalizeStepCosts(row?.costs) });
+  } catch {
+    return Response.json({ costs: {} });
+  }
+}
+
+
 export async function DELETE(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return Response.json({ error: "id обязателен" }, { status: 400 });

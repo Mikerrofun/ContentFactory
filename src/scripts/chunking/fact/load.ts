@@ -23,7 +23,7 @@ async function main() {
   let done = 0;
   for (const c of chunks) {
     const data = { type: "fact" as const, text: c.text, canPublish: c.canPublish as never, sourcePath: c.sourcePath };
-    await withRetry(() => prisma.chunk.upsert({ where: { id: c.id }, update: data, create: { id: c.id, ...data } }), { attempts: 3 });
+    await withRetry(() => prisma.chunk.upsert({ where: { id: c.id }, update: data, create: { id: c.id, ...data } }));
     done += 1;
     if (done % 10 === 0) console.log(`[load] ${done}/${chunks.length}`);
   }

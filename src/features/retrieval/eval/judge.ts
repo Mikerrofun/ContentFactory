@@ -1,6 +1,7 @@
-// Judge: сборка сообщений (context + компактный trace) → вызов eval-llm → парс/валидация 4 оценок.
+// Judge бандла: сообщения → eval-llm → zod-валидация 4 оценок.
 import type { ChatMessage } from "../../../scripts/chunking/lib/llm/types";
-import { EVAL_RUN_TIMEOUT_MS, JUDGE_PROMPT_VERSION, JUDGE_VALIDATE_ATTEMPTS } from "./config";
+import { RETRY_DEFAULTS } from "../../../shared/lib/net/with-retry";
+import { EVAL_RUN_TIMEOUT_MS, JUDGE_PROMPT_VERSION } from "./config";
 import { evalChatJSONWithFallback, type EvalFallbackDeps } from "./llm";
 import { judgeAnswerSchema, type JudgeAnswer, type JudgeResult, type Trace } from "./types";
 import type { BundleResult } from "../types/retrieval.types";
@@ -17,7 +18,7 @@ const SYSTEM_PROMPT = [
   'Формат: {"coherence":0-3,"coverage":0-3,"legibility":0-3,"noise":0-3,"reasoning":{"coherence":"...","coverage":"...","legibility":"...","noise":"..."}}',
 ].join("\n");
 
-// Компактный trace: только стадии + id/type/score, без текстов чанков.
+
 function renderTrace(trace: Trace | null): string {
   if (!trace || trace.length === 0) return "(trace отсутствует)";
   return trace
@@ -46,10 +47,7 @@ export function buildJudgeMessages(result: BundleResult, trace: Trace | null): C
 
 export type JudgeDeps = EvalFallbackDeps;
 
-// До JUDGE_VALIDATE_ATTEMPTS запросов, пока ответ не пройдёт zod-схему.
-// withRetry (внутри evalChatJSONWithFallback) — только про сеть; здесь — сверка схемы.
-// При невалиде доклеиваем текст ошибки в историю, чтобы модель видела, что чинить.
-// Бросает при исчерпании попыток (сбой judge обрабатывает evalRetrieve — retrieve не роняем).
+// Повтор держит только валидацию схемы; сеть ретраит внутри evalChatJSONWithFallback.
 export async function judgeBundle(
   result: BundleResult,
   trace: Trace | null,
@@ -59,14 +57,14 @@ export async function judgeBundle(
   let lastError = "неизвестная ошибка";
   let totalCost = 0;
 
-  // Корневой дедлайн: общий AbortSignal для всех попыток judge (защита от зависания LLM).
+
   const runAbort = new AbortController();
   const timer = setTimeout(() => runAbort.abort(), EVAL_RUN_TIMEOUT_MS);
   const signal = runAbort.signal;
 
   try {
-    for (let attempt = 1; attempt <= JUDGE_VALIDATE_ATTEMPTS; attempt += 1) {
-      // На повторах доклеиваем причину прошлого провала — модель понимает, что чинить.
+    for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
+
       const messages: ChatMessage[] =
         attempt === 1
           ? base
@@ -85,7 +83,12 @@ export async function judgeBundle(
         lastError = (e as Error).message;
       }
     }
-    throw new Error(`невалидный ответ после ${JUDGE_VALIDATE_ATTEMPTS} попыток: ${lastError}`);
+    // Частичная цена попыток — на ошибке (err.cost), иначе evalRetrieve её потеряет.
+    const err = new Error(`невалидный ответ после ${RETRY_DEFAULTS.validateAttempts} попыток: ${lastError}`) as Error & {
+      cost?: number;
+    };
+    err.cost = totalCost;
+    throw err;
   } finally {
     clearTimeout(timer);
   }

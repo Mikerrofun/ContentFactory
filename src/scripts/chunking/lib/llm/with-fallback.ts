@@ -1,6 +1,6 @@
-import { withRetry } from "../../../../shared/lib/net/with-retry";
+import { RETRY_DEFAULTS, withRetry } from "../../../../shared/lib/net/with-retry";
 import { getFallback, getPrimary } from "../../../../config/model-registry";
-import { LLM_ATTEMPTS, LLM_BACKOFF_MS, LLM_FALLBACK_MODEL, LLM_MODEL } from "./config";
+import { LLM_FALLBACK_MODEL, LLM_MODEL } from "./config";
 import { chatJSON } from "./openrouter";
 import type { ChatJSONOptions, ChatJSONResult, ChatMessage } from "./types";
 
@@ -20,7 +20,7 @@ export interface FallbackDeps {
   fallback?: ChatJSONFn;
 }
 
-// Основная модель через withRetry(3) → фоллбэк через withRetry(3) + контекст ошибок → throw наверх.
+// Основная → фоллбэк (withRetry, дефолт shared) + контекст ошибок → throw наверх.
 // Ретраи и фоллбэк — только на ошибках транспорта/JSON; невалидный ответ
 // (валидация схемы) обрабатывает вызывающий run.ts.
 export async function chatJSONWithFallback<T = unknown>(
@@ -32,10 +32,7 @@ export async function chatJSONWithFallback<T = unknown>(
   const fallback = deps.fallback ?? defaultFallback;
 
   try {
-    const data = (await withRetry(() => primary(messages, opts), {
-      attempts: LLM_ATTEMPTS,
-      backoffMs: LLM_BACKOFF_MS,
-    })) as T;
+    const data = (await withRetry(() => primary(messages, opts))) as T;
     return { data, model: LLM_MODEL, fallback: false };
   } catch (err) {
     const reason = (err as Error).message.slice(0, 300);
@@ -43,12 +40,9 @@ export async function chatJSONWithFallback<T = unknown>(
     // Fallback получает копию сообщений + контекст ошибки (не мутируем вход).
     const fallbackMessages: ChatMessage[] = [
       ...messages,
-      { role: "user", content: `Основная модель ${LLM_MODEL} не ответила после ${LLM_ATTEMPTS} попыток: ${reason}. Выполни задачу и верни строго JSON.` },
+      { role: "user", content: `Основная модель ${LLM_MODEL} не ответила после ${RETRY_DEFAULTS.attempts} попыток: ${reason}. Выполни задачу и верни строго JSON.` },
     ];
-    const data = (await withRetry(() => fallback(fallbackMessages, opts), {
-      attempts: LLM_ATTEMPTS,
-      backoffMs: LLM_BACKOFF_MS,
-    })) as T;
+    const data = (await withRetry(() => fallback(fallbackMessages, opts))) as T;
     return { data, model: LLM_FALLBACK_MODEL, fallback: true };
   }
 }

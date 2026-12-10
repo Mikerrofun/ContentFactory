@@ -1,11 +1,10 @@
-// Клиентский стор прогона: runs: Record<runId,RunState> + ui.expanded (пошагово).
-// useSyncExternalStore-совместимый; персист localStorage ( снапшот стора + раскрытие ).
-// На каждое событие — immuтабельный upsert; totalCost накапливается по evt.cost.
+// Стор прогонов (useSyncExternalStore, localStorage). Цены в событиях нет — только costs из GET.
 import { STEP_ORDER, STORAGE_KEY } from "../config";
 import type {
   ExpandedState,
   RunState,
   SSEEvent,
+  StepCosts,
   StepId,
   StepStatus,
   StoreSnapshot,
@@ -22,22 +21,64 @@ const emptyStatuses = (): Record<StepId, StepStatus> => ({
   final: "pending",
 });
 
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+const STEP_STATUSES: StepStatus[] = ["pending", "active", "done", "error"];
+
+// Легаси-снапшоты: поля costs/steps/stepStatus могли отсутствовать целиком
+// (costs появилось позже) — без нормализации RunCard падает на run.costs[…].
+function normalizeCosts(raw: unknown): StepCosts {
+  if (!isRecord(raw)) return {};
+  const out: StepCosts = {};
+  for (const [key, v] of Object.entries(raw)) {
+    if (typeof v === "number" && Number.isFinite(v) && v >= 0) {
+      (out as Record<string, number>)[key] = v;
+    }
+  }
+  return out;
+}
+
+function normalizeRun(id: string, raw: unknown): RunState | null {
+  if (!isRecord(raw)) return null;
+  const stepStatus = emptyStatuses();
+  if (isRecord(raw.stepStatus)) {
+    for (const step of STEP_ORDER) {
+      const s = raw.stepStatus[step];
+      if (typeof s === "string" && STEP_STATUSES.includes(s as StepStatus)) {
+        stepStatus[step] = s as StepStatus;
+      }
+    }
+  }
+  return {
+    ...(raw as unknown as RunState),
+    runId: typeof raw.runId === "string" && raw.runId ? raw.runId : id,
+    costs: normalizeCosts(raw.costs),
+    steps: isRecord(raw.steps) ? (raw.steps as RunState["steps"]) : {},
+    stepStatus,
+  };
+}
+
 function loadInitial(): StoreSnapshot {
   if (typeof window === "undefined") return { runs: {}, expanded: {} };
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return { runs: {}, expanded: {} };
-    const parsed = JSON.parse(raw) as StoreSnapshot;
-    if (!parsed || typeof parsed !== "object" || !parsed.runs) return { runs: {}, expanded: {} };
-    return { runs: parsed.runs, expanded: parsed.expanded ?? {} };
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || !isRecord(parsed.runs)) return { runs: {}, expanded: {} };
+    const runs: Record<string, RunState> = {};
+    for (const [id, rawRun] of Object.entries(parsed.runs)) {
+      const run = normalizeRun(id, rawRun);
+      if (run) runs[id] = run;
+    }
+    return { runs, expanded: isRecord(parsed.expanded) ? (parsed.expanded as ExpandedState) : {} };
   } catch {
     return { runs: {}, expanded: {} };
   }
 }
 
-// Стартуем с ПУСТОГО стора (и на сервере, и на клиенте) — чтобы SSR и первый
-// клиентский рендер совпадали (нет hydration-рассинхрона). Снапшот из localStorage
-// подтягиваем отдельно в hydrateFromStorage() (в useEffect после монтирования).
+// Пустой стор на старте: SSR и первый рендер совпадают; localStorage — в hydrateFromStorage.
 let state: StoreSnapshot = { runs: {}, expanded: {} };
 const listeners = new Set<() => void>();
 
@@ -65,14 +106,14 @@ export function getSnapshot(): StoreSnapshot {
   return state;
 }
 
-// Гидратация снапшота из localStorage (вызывать один раз после монтирования).
+
 export function hydrateFromStorage(): void {
   const loaded = loadInitial();
   if (Object.keys(loaded.runs).length === 0 && Object.keys(loaded.expanded).length === 0) return;
   commit({ runs: loaded.runs, expanded: loaded.expanded });
 }
 
-// Помечает все ещё «выполняющиеся» прогоны как error (поток закрылся/оборвался).
+
 export function markRunningAsError(message: string): void {
   let changed = false;
   const runs: Record<string, RunState> = {};
@@ -90,7 +131,7 @@ export function markRunningAsError(message: string): void {
   if (changed) commit({ ...state, runs });
 }
 
-// Переводит статусы: завершённый шаг → done, следующий pending → active.
+
 function advance(statuses: Record<StepId, StepStatus>, doneStep: StepId): Record<StepId, StepStatus> {
   const next = { ...statuses, [doneStep]: "done" as StepStatus };
   const idx = STEP_ORDER.indexOf(doneStep);
@@ -113,38 +154,34 @@ function newRun(evt: Extract<SSEEvent, { type: "run_start" }>): RunState {
     anchorId: evt.anchorId,
     status: "running",
     error: null,
-    totalCost: 0,
+    costs: {},
     steps: {},
     stepStatus: statuses,
   };
 }
 
 function applyEvent(run: RunState, evt: SSEEvent): RunState {
-  const cost = "cost" in evt && typeof evt.cost === "number" ? evt.cost : 0;
-  const totalCost = run.totalCost + cost;
-
   switch (evt.type) {
     case "run_start":
       return newRun(evt);
     case "bundle":
-      return { ...run, totalCost, steps: { ...run.steps, bundle: evt }, stepStatus: advance(run.stepStatus, "bundle") };
+      return { ...run, steps: { ...run.steps, bundle: evt }, stepStatus: advance(run.stepStatus, "bundle") };
     case "eval":
-      return { ...run, totalCost, steps: { ...run.steps, eval: evt }, stepStatus: advance(run.stepStatus, "eval") };
+      return { ...run, steps: { ...run.steps, eval: evt }, stepStatus: advance(run.stepStatus, "eval") };
     case "assembled":
-      return { ...run, totalCost, steps: { ...run.steps, assembled: evt }, stepStatus: advance(run.stepStatus, "assembled") };
+      return { ...run, steps: { ...run.steps, assembled: evt }, stepStatus: advance(run.stepStatus, "assembled") };
     case "cleaned":
-      return { ...run, totalCost, steps: { ...run.steps, cleaned: evt }, stepStatus: advance(run.stepStatus, "cleaned") };
+      return { ...run, steps: { ...run.steps, cleaned: evt }, stepStatus: advance(run.stepStatus, "cleaned") };
     case "drafts":
-      return { ...run, totalCost, steps: { ...run.steps, drafts: evt }, stepStatus: advance(run.stepStatus, "drafts") };
+      return { ...run, steps: { ...run.steps, drafts: evt }, stepStatus: advance(run.stepStatus, "drafts") };
     case "judge":
-      return { ...run, totalCost, steps: { ...run.steps, judge: evt }, stepStatus: advance(run.stepStatus, "judge") };
+      return { ...run, steps: { ...run.steps, judge: evt }, stepStatus: advance(run.stepStatus, "judge") };
     case "title":
-      return { ...run, totalCost, steps: { ...run.steps, title: evt }, stepStatus: advance(run.stepStatus, "title") };
+      return { ...run, steps: { ...run.steps, title: evt }, stepStatus: advance(run.stepStatus, "title") };
     case "done": {
       const statuses = advance(run.stepStatus, "final");
       return {
         ...run,
-        totalCost: Math.max(totalCost, evt.totalCost || 0),
         status: "done",
         steps: { ...run.steps, final: evt },
         stepStatus: statuses,
@@ -154,7 +191,7 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
       const statuses = { ...run.stepStatus };
       const active = STEP_ORDER.find((s) => statuses[s] === "active");
       if (active) statuses[active] = "error";
-      return { ...run, totalCost, status: "error", error: evt.message, stepStatus: statuses };
+      return { ...run, status: "error", error: evt.message, stepStatus: statuses };
     }
     default:
       return run;
@@ -168,6 +205,13 @@ export function upsert(evt: SSEEvent): void {
   commit({ ...state, runs: { ...state.runs, [evt.runId]: run } });
 }
 
+export function setRunCosts(runId: string, costs: StepCosts): void {
+  const run = state.runs[runId];
+  if (!run) return;
+  // Гард: не затираем costs в undefined (RunCard читает run.costs[stepId]).
+  commit({ ...state, runs: { ...state.runs, [runId]: { ...run, costs: costs ?? {} } } });
+}
+
 export function toggleExpanded(runId: string, stepId: StepId): void {
   const runExp = state.expanded[runId] ?? {};
   const expanded: ExpandedState = {
@@ -177,8 +221,7 @@ export function toggleExpanded(runId: string, stepId: StepId): void {
   commit({ ...state, expanded });
 }
 
-// Раскрывает все шаги всех прогонов — для статичного снапшота: в статике нет
-// React-состояния, поэтому контент должен попасть в DOM до клонирования.
+// Все шаги раскрыты — для статичного снапшота (контент должен быть в DOM до клонирования).
 export function expandAll(): void {
   const expanded: ExpandedState = {};
   for (const runId of Object.keys(state.runs)) {
@@ -189,13 +232,12 @@ export function expandAll(): void {
   commit({ ...state, expanded });
 }
 
-// Полностью заменяет состояние раскрытия (снапшот возвращает прежнее после клона).
+
 export function setExpanded(expanded: ExpandedState): void {
   commit({ ...state, expanded });
 }
 
-// Раскрывает все шаги одного прогона (для копирования всей карточки) и возвращает
-// функцию восстановления прежнего состояния раскрытия.
+
 export function expandRun(runId: string): () => void {
   const previous = state.expanded;
   const perStep: Record<string, boolean> = {};

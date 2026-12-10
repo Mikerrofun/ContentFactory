@@ -1,7 +1,7 @@
 // G5. Один шаг сравнения двух драфтов: basePrompt + rules + left/right (+ t/инструкция) → winner+justification.
 // Порядок пары случайный (шафл в index.ts); шаг 2 = победитель шага 1 vs оставшийся.
 // Прошлые ошибки (невалидный JSON) передаём в следующий user-message.
-import { JUDGE_MAX_ATTEMPTS } from "../../config/generation.config";
+import { RETRY_DEFAULTS } from "@/shared/lib/net/with-retry";
 import type { ChatMessage } from "../../../BodyGeneration/lib/chat-types";
 import type { JudgeStepInput } from "./types";
 import type { JudgeStepRecord } from "./types";
@@ -97,7 +97,7 @@ export async function runJudgeStep(
   const { left, right } = input;
 
   let lastError: string | null = null;
-  for (let attempt = 1; attempt <= JUDGE_MAX_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
     const messages = buildMessages(input, lastError);
     const llm = await chat(messages);
     const verdict = parseVerdict(llm.text);

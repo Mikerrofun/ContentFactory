@@ -55,20 +55,11 @@ export function cleanerLossRatio(original: string, cleaned: string): number {
   return Math.max(0, Math.min(1, drop));
 }
 
-// Попытки судьи (G5) при невалидном JSON-вердикте.
-export const JUDGE_MAX_ATTEMPTS = 3;
-
 // Вывод судьи (G5): обоснование по 10 правилам + JSON. С запасом, чтобы JSON не обрезался
 // на середине строки (обрезка → невалидный JSON → «не удалось получить валидный вердикт»).
 export const JUDGE_MAX_TOKENS = 12000;
 
-// Попытки withRetry на каждый LLM-вызов судьи. Судья — самый тяжёлый шаг (2 сравнения ×
-// 3 JSON-попытки × 2-3 модели), поэтому ретраев меньше: лишние повторы не спасают от
-// лимита провайдера, а дедлайн шага выедают.
-export const JUDGE_RETRY_ATTEMPTS = 2;
-
-// Попытки cleaner (G2) при невалидном diff/guard.
-export const CLEANER_MAX_ATTEMPTS = 3;
+// Попытки validate-циклов — RETRY_DEFAULTS.validateAttempts (shared).
 
 // Корневой дедлайн всего шага Generation (G1..G7) — страховка на весь прогон: если что-то
 // зависнет, прогон падает по AbortError за GEN_RUN_TIMEOUT_MS, а не висит. Переопределяется env.

@@ -12,12 +12,7 @@ export const LLM_TEMPERATURE = config.LLM_TEMPERATURE;
 // поэтому по умолчанию 3 (см. LLM_CONCURRENCY в env).
 export const LLM_CONCURRENCY = config.LLM_CONCURRENCY;
 
-// Основная модель: 3 попытки с бэкоффом; фоллбэк — без ретраев.
-export const LLM_ATTEMPTS = 3;
-export const LLM_BACKOFF_MS = 1000;
-
-// Повтор запроса при невалидном JSON/ответе (тем же промптом).
-export const VALIDATE_ATTEMPTS = 3;
+// Ретраи/валидация — RETRY_DEFAULTS (shared), своих значений нет.
 
 // Запас на reasoning: у :free-моделей reasoning может съесть весь бюджет,
 // поэтому max_tokens берём с запасом (best — ещё больше, см. run.ts).
