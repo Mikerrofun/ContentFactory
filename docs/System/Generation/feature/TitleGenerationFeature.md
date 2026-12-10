@@ -36,7 +36,7 @@ src/features/generation/
 index.ts            — баррель (BodyGeneration + title + типы)
 types.ts            — типы pipeline (PipelineDeps/PipelineOutput)
 BodyGeneration/     — генерация тела: config, lib, prompt, types, scripts, pipeline, run, __tests__
-title/              — генерация заголовка: config, lib, prompt, types, __tests__, titpeParser
+title/              — генерация заголовка: config, lib, prompt, types, __tests__, titleParser
 ```
 
 ### 3.2 Контракт title-шага
@@ -138,7 +138,7 @@ export async function runPipeline(pillar: Pillar, deps?: PipelineDeps): Promise<
 
 DI-точки: `pickAnchor / retrieve / eval / chat / generateBody / generateTitle / loadTitleFiles / save` — тесты без БД/LLM.
 
-Не тронуто: `retrieval/*`, `titpeParser/*`, `GeneratedPost`/`PromptGenerationsFiles` (схема), остальная логика BodyGeneration.
+Не тронуто: `retrieval/*`, `titleParser/*`, `GeneratedPost`/`PromptGenerationsFiles` (схема), остальная логика BodyGeneration.
 
 ## 4. UI
 
@@ -156,7 +156,7 @@ runPipeline("PROOF")
 ↓ generateBody({type,pillar,format,description,bundle}, {chat}) → BodyResult { text, model, fallback, prompt }
 ↓ loadTitleFiles() → Map<name,text> (8 файлов из PromptGenerationsFiles)
 ↓ generateTitle({topic,pillar,format,body:body.text,files,fileRefs}, chat) → { title, model, fallback, files, cost }
-↓ saveGeneratedPost(meta, {title, body, ...}) → INSERT GeneratedPost → id
+↓ G1: createGeneratedPost({..., promptDraft}) → INSERT GeneratedPost (status=assembled) → id; G7: saveGenerationResult({title, body, model, fallback}) → UPDATE GeneratedPost (status=done)
 ↓ print: id / pillar / anchorId / topic / format / ЗАГОЛОВОК / тело / meta
 ```
 

@@ -18,9 +18,9 @@
 
 | Файл | Назначение |
 |------|-----------|
-| `src/features/generation/title/titpeParser/titpeParser.ts` | скрипт (CLI + сбор + фильтры + вывод) |
-| `src/features/generation/title/titpeParser/titpeParser.types.ts` | типизация (`RawPost`, `TitleCandidate`, `ParserConfig`, `ParserStats`) |
-| `src/features/generation/title/titpeParser/__tests__/titpeParser.test.ts` | тесты (без сети) |
+| `src/features/generation/title/titleParser/titleParser.ts` | скрипт (CLI + сбор + фильтры + вывод) |
+| `src/features/generation/title/titleParser/titleParser.types.ts` | типизация (`RawPost`, `TitleCandidate`, `ParserConfig`, `ParserStats`) |
+| `src/features/generation/title/titleParser/__tests__/titleParser.test.ts` | тесты (без сети) |
 
 ## Запуск
 
@@ -74,11 +74,11 @@ npm run parse:titles -- --channel webpuzat --delay 1500
 1. **HTML-парсер** — regex по классам, без `cheerio`/`node-html-parser` (0 новых зависимостей).
 2. **Дата/ссылка в markdown** — не кладём, только заголовки (как в §5 плана).
 3. **Диапазон длины** — 10–120 символов.
-4. **Путь скрипта** — `src/features/generation/title/titpeParser/titpeParser.ts` (вместо `src/scripts/telegram/`).
+4. **Путь скрипта** — `src/features/generation/title/titleParser/titleParser.ts` (вместо `src/scripts/telegram/`).
 
 ## Тесты
 
-`node --import tsx --test src/features/generation/title/titpeParser/__tests__/*.test.ts`
+`node --import tsx --test src/features/generation/title/titleParser/__tests__/*.test.ts`
 
 Покрыто: распознавание постов/даты/первой строки; раскодирование числовых
 HTML-сущностей; отбрасывание служебных; дедуп; фильтр длины; сортировка;
@@ -96,7 +96,7 @@ HTML-сущностей; отбрасывание служебных; дедуп
 ## Проверки
 
 - `npx tsc --noEmit` — без ошибок.
-- `npx eslint src/features/generation/title/titpeParser` — без замечаний.
+- `npx eslint src/features/generation/title/titleParser` — без замечаний.
 
 ## Замечания
 

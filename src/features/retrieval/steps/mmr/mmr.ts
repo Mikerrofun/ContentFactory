@@ -5,12 +5,8 @@
 import { MMR_FLOOR_MIN, MMR_LAMBDA, MMR_OUT, MMR_TYPE_FLOOR, TEXT_DEDUP_TAU } from "../../config/retrieval.config";
 import { rel } from "../../lib/rrf";
 import { cosine } from "../../lib/matching";
+import { tokens } from "@/shared/lib/parse";
 import type { AnchorProfile, ScoredChunk } from "../../types/retrieval.types";
-
-// Токены текста (unicode-буквы/цифры, lower).
-function tokens(text: string): Set<string> {
-  return new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
-}
 
 // Дедуп audience между собой (нет вектора) по token-Jaccard: оставляем высший score.
 function dedupAudience(list: ScoredChunk[]): ScoredChunk[] {

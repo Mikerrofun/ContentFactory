@@ -1,7 +1,8 @@
 // Специя swipe (морф-шаблон): recall → chunkSim → единый score (без sem-гейта/капа/rerank).
 import { prisma } from "../../lib/prisma";
 import type { AnchorProfile, ScoredChunk } from "../../types/retrieval.types";
-import { asStringArray, makeChunk, parseVector, scoreSpice, strArray } from "./common";
+import { asStringArray, parseVector, strArray } from "@/shared/lib/parse";
+import { makeChunk, scoreSpice } from "./common";
 
 interface SwipeRow {
   id: string;

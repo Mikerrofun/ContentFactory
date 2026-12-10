@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blendScore, fresh, prior, rel, rrfScore } from "../lib/rrf";
+import { blendScore, fresh, prior, rel } from "../lib/rrf";
 import { selectMMR } from "../steps/mmr/mmr";
 import { rerankCore } from "../steps/rerank/rerank";
 import { MMR_OUT } from "../config/retrieval.config";
@@ -62,13 +62,6 @@ test("prior: честность — knowledge с пустыми pillar/fear не
   // prior нормируется по применимым полям → knowledge не получает 0 за пустые pillar/fear
   assert.ok(Number.isFinite(prior(a, knowledge)));
   assert.ok(Number.isFinite(prior(a, caseC)));
-});
-
-test("rrfScore: единый бленд (rank игнорируется в v6)", () => {
-  const a = profile({});
-  const c = chunk({ id: "c", type: "case", text: "x", chunkSim: 0.9, depletion: 0 });
-  // rank 1 и rank 50 дают одинаковый score (ранги убраны)
-  assert.equal(rrfScore(1, a, c), rrfScore(50, a, c));
 });
 
 test("selectMMR: не превышает MMR_OUT, audience вне пула, без дублей id", () => {

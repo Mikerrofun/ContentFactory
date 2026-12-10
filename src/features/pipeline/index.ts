@@ -107,8 +107,6 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       format: format ?? null,
       model: gen.model,
       fallback: gen.fallback,
-      promptVersion: "",
-      promptFiles: [],
     };
 
     emit({
@@ -153,7 +151,6 @@ async function main() {
   console.log(JSON.stringify({
     model: out.result.model,
     fallback: out.result.fallback,
-    promptVersion: out.result.promptVersion,
   }, null, 2));
 }
 

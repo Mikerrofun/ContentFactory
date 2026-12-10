@@ -1,10 +1,10 @@
 // Мини-парсер заголовков канала → title-examples (tsx).
-//   tsx src/features/generation/title/titpeParser/titpeParser.ts [--months 6] [--out <path>] [--channel webpuzat] [--delay 1500]
+//   tsx src/features/generation/title/titleParser/titleParser.ts [--months 6] [--out <path>] [--channel webpuzat] [--delay 1500]
 // Собирает заголовки постов (первая строка каждого) из публичного t.me/s/ за N месяцев,
 // фильтрует по §4 плана, пишет Markdown-список. Без БД/LLM. Идемпотентно (перезапись).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { ParserConfig, ParserStats, RawPost, TitleCandidate } from "./titpeParser.types";
+import type { ParserConfig, ParserStats, RawPost, TitleCandidate } from "./titleParser.types";
 
 const DEFAULT_OUT = "docs/Info_ForGeneration/Skills/title-examples.md";
 const MIN_LEN = 10;
@@ -200,7 +200,7 @@ async function main() {
 }
 
 // Запуск только при прямом вызове (не при импорте из тестов).
-if (process.argv[1] && /titpeParser\.(ts|js|mts)$/.test(process.argv[1])) {
+if (process.argv[1] && /titleParser\.(ts|js|mts)$/.test(process.argv[1])) {
   main().catch((e) => {
     console.error(e);
     process.exit(1);
