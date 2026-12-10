@@ -52,6 +52,21 @@ export async function cleanPrompt(
     const blocks = parseDiffBlocks(raw);
     const { text: cleanedBody, rejected } = applyDiffBlocks(bundleBody, blocks);
     const guard = checkGuard(bundleBody, cleanedBody, rejected, blocks.length);
+    console.log(
+      `[cleaner] попытка ${attempt}: rawLen=${raw.length} blocks=${blocks.length} rejected=${rejected} guardOk=${guard.ok}${guard.reason ? ` reason=${guard.reason}` : ""}`,
+    );
+
+    // Ослабление: NO_CHANGES/пустой diff при шуме в EvalKit — не успех, а проваленная
+    // попытка: модель обязана вернуть хотя бы блоки по reasoning. Иначе cleaner молча
+    // пропускает дубли, которые судья уже нашёл (видели в логе out=10 chars).
+    const m = evalContext.metrics;
+    const evalHasNoise = m.noise <= 1 || m.coherence <= 1;
+    if (guard.ok && blocks.length === 0 && evalHasNoise) {
+      lastError = `модель вернула NO_CHANGES/пустой diff, хотя EvalKit указал шум (noise=${m.noise}, coherence=${m.coherence}, reasoning: ${evalContext.reasoning.noise}). Верни конкретные SEARCH/REPLACE блоки по дублям из reasoning: повторяющийся абзац — SEARCH целиком, REPLACE пусто.`;
+      lastDiff = raw;
+      console.warn(`[cleaner] пустой diff при шуме eval — повторная попытка ${attempt + 1}`);
+      continue;
+    }
 
     if (guard.ok) {
       return {

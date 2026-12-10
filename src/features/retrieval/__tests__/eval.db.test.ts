@@ -13,7 +13,12 @@ const snapshot: TrackerSnapshot = {
   },
   truncated: false,
   trace: [{ stage: "recallCore", items: [{ id: "KNOW-0007", type: "knowledge", score: 1 }] }],
-  proxy: { typeCoverage: 4, nearDupSurvived: 0 },
+  proxy: {
+    typeCoverage: 4,
+    perType: { knowledge: 7, case: 0, fact: 10, best: 3, swipe: 2, audience: 5 },
+    nearDupSurvived: 0,
+    paragraphDupSurvived: 1,
+  },
 };
 
 const report: FinalReport = {

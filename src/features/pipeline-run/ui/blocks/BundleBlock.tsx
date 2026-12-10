@@ -23,6 +23,9 @@ export function BundleBlock({ data }: { data: BundleData }) {
         <Badge tone={data.truncated ? "amber" : "neutral"}>{data.truncated ? "truncated" : "full"}</Badge>
         <Badge tone="neutral">proxy cov {data.proxy.typeCoverage}</Badge>
         <Badge tone="neutral">nearDup {data.proxy.nearDupSurvived}</Badge>
+        <Badge tone={data.proxy.paragraphDupSurvived > 0 ? "amber" : "neutral"}>
+          paraDup {data.proxy.paragraphDupSurvived}
+        </Badge>
       </div>
 
       <details className="px-4">

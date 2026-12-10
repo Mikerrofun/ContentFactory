@@ -25,8 +25,10 @@ export function roleSection(input: GenerationInput): PromptSection {
 export function bundleSection(input: GenerationInput): PromptSection {
   const { bundle } = input;
   const anchor = bundle.anchor;
+  // Якорь живёт ровно один раз — первым блоком внутри bundle.context (retrieval,
+  // заголовок «ГЛАВНЫЙ ИСТОЧНИК»). Здесь его НЕ повторяем, иначе дубль в секции 01.
+  // Отклонение от буквального плана: каноничное вхождение — в retrieval, а не здесь.
   const body = [
-    `Якорь (тема): ${anchor.profile.text}`,
     anchor.profile.topic ? `Тема: ${anchor.profile.topic}` : "",
     "",
     "Фактура-бандл (доноры, факты, эталоны, морф-шаблоны, язык аудитории):",

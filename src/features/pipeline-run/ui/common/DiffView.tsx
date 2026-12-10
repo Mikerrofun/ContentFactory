@@ -13,9 +13,13 @@ function Row({ sign, text, tone }: { sign: string; text: string; tone: "del" | "
   );
 }
 
-export function DiffView({ blocks }: { blocks: DiffBlock[] }) {
+export function DiffView({ blocks, ok = true }: { blocks: DiffBlock[]; ok?: boolean }) {
   if (blocks.length === 0) {
-    return <div className="px-4 py-3 text-xs text-slate-500">Нет изменений (NO_CHANGES или откат).</div>;
+    return (
+      <div className="px-4 py-3 text-xs text-slate-500">
+        {ok ? "Нет изменений (NO_CHANGES — модель не нашла правок)." : "Откат к assembled: правки не применились (guard/пустой diff после повторов)."}
+      </div>
+    );
   }
   return (
     <div className="divide-y divide-slate-800">

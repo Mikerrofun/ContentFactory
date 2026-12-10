@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 10.12.2026): 132 `.md` в `docs/`; 26 автоотчётов (24 `eval/report/`
+Покрытие (пересчёт 11.12.2026): 138 `.md` в `docs/`; 28 автоотчётов (27 `eval/report/`
 + 2 `Generation/runs/`) сгруппированы в §10, остальные перечислены по точным путям в §2–§11.
 
 ## 0. Легенда типов
@@ -45,8 +45,8 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (108 строк, без служебного `.gitkeep`):
-✅ Актуально 4 · ✅ Реализован 4 · ⚠️ Частично устарело 27 · ⚠️ Частично реализован 16 ·
+Сводка аудита по строкам таблиц §2–§11 (110 строк, без служебного `.gitkeep`):
+✅ Актуально 5 · ✅ Реализован 5 · ⚠️ Частично устарело 27 · ⚠️ Частично реализован 15 ·
 ❌ Устарело 6 · 📋 Не реализован 6 · 🗄 Архив 17 · 📦 28.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
@@ -231,7 +231,9 @@ docs/
 | `System/Pipeline/feature/PipelineFeature.md` | Feature | ⚠️ Частично устарело | `pillar`→`type` в схеме; флоу без `createPipelineRun/saveBundle/recordCost` | Оркестратор 5 шагов: pick→retrieve→eval→generate→save; EvalRun всегда (`force`) — порядок верен. Расхождения: поле `pillar` → в схеме `type`, флоу опускает `createPipelineRun`/`saveBundle`/`recordCost`. |
 | `System/Pipeline/feature/PipelineRunFeature.md` | Feature | ⚠️ Частично устарело | `pillar`→`type`; DI-список ≠ `PipelineDeps`; SQL snake_case ≠ camelCase | Корень прогона в БД: `PipelineRun`/`RetrievalBundle`, артефакты (`pipelineRunId`), `costs` Json — верно. Расхождения: `pillar` → `type` в схеме, DI-список в доке отсутствует в `PipelineDeps`, SQL со snake_case против camelCase колонок. |
 | `System/Pipeline/feature/PipelineCostsFeature.md` | Feature | ⚠️ Частично устарело | «eval параллельно» неверно (код ждёт eval); поля `evalResult` не существует | Цены по шагам в БД: `PipelineRun.costs` Json (миграция `add_pipeline_run_costs`), `recordPipelineRunCost`, tracked-учёт + частичная цена упавших шагов, `GET /api/pipeline/run?id=` → `{costs}`, итог считает фронт (`sumStepCosts`) — верно. Расхождения: eval НЕ параллелен (код ждёт eval до генерации), поля `evalResult` не существует. |
-| `System/Pipeline/PipelineImprovementPlan.md` | Plan (частично реализован) | ⚠️ Частично реализован | в scope работ выполнено всё: п.1 (cleaner→только 01+eval), п.9 и п.2–4 (данные: дедуп/нарезка knowledge без overlap, битые CASE_0037/0039/0058, реклама BEST-0033/0034/0036 + BEST-0064) — ✅ 10.12.2026 (см. «Итог работ по п. 2–4»); п.5, 6, 7, 8, 12, 13 — текущая итерация (решения владельца 10.12.2026 зафиксированы в плане: п.5 дубль якоря в сборке, п.6 порог rerank 0.25 без backfill, п.7 мягкий плюс схеме < fresh; п.11 снят владельцем, п.14 — параллельная итерация, §15/бывш. п.16 отложен): `RERANK_MIN_SCORE` нет, специи по косинусу, eval блокирующий | План улучшений пайплайна по итогам аудита прогонов (ручная чистка статики вместо cleaner, приоритет якоря в секции 01, `RERANK_MIN_SCORE`, дедуп бандла и др.). Диагнозы по коду в основном точны; п.1, п.2–4 и п.9 — выполнены, остальные пункты — бэклог. |
+| `System/Pipeline/feature/RefactoringPipelineFeature.md` | Feature | ✅ Актуально | — | Техническая заметка рефакторинга pipeline (п.5 якорь одним главным источником с маркерами и нормализацией, п.6 rerank-вето 0.25 без backfill, п.7 мягкий модификатор схемы best ±0.05 < fresh, п.12 proxy perType+paragraphDup; factCoverage удалён). Код — retrieval шаги assemble/rerank/spices/eval-proxy, generation `bundleSection`, cleaner v7 (ослаблен: NO_CHANGES запрещён при шуме eval). |
+| `System/Pipeline/PipelineImprovementPlan.md` | Plan | ✅ Реализован | — | План улучшений пайплайна по итогам аудита прогонов — выполнен полностью: п.1 (cleaner→только 01+eval), п.2–4 (данные), п.9 (few-shot), п.5 (дубль якоря в сборке убран, cleaner v7 ослаблен), п.6 (rerank 0.25 без backfill), п.7 (мягкий плюс схеме < fresh), п.12 (proxy perType/paragraphDup; factCoverage удалён по решению владельца) — см. `System/Pipeline/feature/RefactoringPipelineFeature.md`. Сверху scope: п.8 оставлен как есть по решению владельца, п.11 снят владельцем, п.13 SQL без подтверждения не делается, п.14 — параллельная итерация, §15/бывш. п.16 отложен. |
+| `System/Pipeline/PipelineImprovePresentation.md` | Презентация | ✅ Актуально | — | Короткая версия того же плана для собственника: что починили простыми словами и что это даёт финальному посту. Детали и основания — в `PipelineImprovementPlan.md` и `feature/RefactoringPipelineFeature.md`. |
 
 ### Shared
 

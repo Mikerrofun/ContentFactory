@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { blendScore, fresh, prior, rel } from "../lib/rrf";
 import { selectMMR } from "../steps/mmr/mmr";
 import { rerankCore } from "../steps/rerank/rerank";
-import { MMR_OUT } from "../config/retrieval.config";
+import { MMR_OUT, RERANK_MIN_SCORE } from "../config/retrieval.config";
+import { bestSchemeModifier, scoreSpice } from "../steps/spices/common";
+import { normalizeAnchorText } from "../steps/assemble/assemble";
 import type { AnchorProfile, ScoredChunk } from "../types/retrieval.types";
 
 function chunk(p: Partial<ScoredChunk> & Pick<ScoredChunk, "id" | "type" | "text">): ScoredChunk {
@@ -93,7 +95,7 @@ test("selectMMR: floor-min — слабый тип (rel < MMR_FLOOR_MIN) не ф
   assert.ok(!ids.has("factWeak"), "слабый факт не должен форсироваться floor-ом");
 });
 
-test("rerank slot-preserving: 4 типа переставляются в своих слотах, fact/audience на местах", async () => {
+test("rerank slot-preserving: только ядро переставляется в своих слотах, best/swipe/fact/audience на местах", async () => {
   // MMR-порядок: [K1, B1, F1, K2, S1, A1]
   const cands: ScoredChunk[] = [
     chunk({ id: "K1", type: "knowledge", text: "k1", score: 0.9 }),
@@ -103,18 +105,19 @@ test("rerank slot-preserving: 4 типа переставляются в сво�
     chunk({ id: "S1", type: "swipe", text: "s1", score: 0.5 }),
     chunk({ id: "A1", type: "audience", text: "a1", score: 0.4 }),
   ];
-  // targets (reranked типы) в порядке: [K1, B1, K2, S1] → indices 0,1,2,3.
-  // rerank-порядок: K1 > K2 > S1 > B1 (F1/A1 не участвуют).
+  // targets (ядро) в порядке: [K1, K2] → indices 0,1.
+  // rerank-порядок ядра: K2 > K1 → K2 занимает первый слот ядра, K1 — второй. Остальные типы не трогаем.
   const out = await rerankCore("anchor", cands, {
     enabled: true,
     rerankFn: async () => [
-      { index: 0, relevanceScore: 1.0 }, // K1
-      { index: 1, relevanceScore: 0.7 }, // B1
-      { index: 2, relevanceScore: 0.9 }, // K2
-      { index: 3, relevanceScore: 0.8 }, // S1
+      { index: 0, relevanceScore: 0.6 }, // K1
+      { index: 1, relevanceScore: 0.9 }, // K2
     ],
   });
-  assert.deepEqual(out.map((c) => c.id), ["K1", "K2", "F1", "S1", "B1", "A1"]);
+  assert.deepEqual(out.map((c) => c.id), ["K2", "B1", "F1", "K1", "S1", "A1"]);
+  // score best/swipe не перезаписывается rerank-ом (сохраняется scoreSpice).
+  assert.equal(out.find((c) => c.id === "B1")?.score, 0.8);
+  assert.equal(out.find((c) => c.id === "S1")?.score, 0.5);
 });
 
 test("rerank: выход модели не по порядку → сортируем по index", async () => {
@@ -146,4 +149,57 @@ test("rerank degrade: ошибка rerank → исходный MMR-порядо�
     },
   });
   assert.deepEqual(out.map((c) => c.id), ["c1", "c2"]);
+});
+
+// П.6: право вето — ниже RERANK_MIN_SCORE выбрасываем ядро, без backfill; best/swipe/fact/audience не трогаем
+// (best/swipe в rerank не участвуют: низкий relevanceScore по тексту якоря для них невалиден —
+// слой стиля не должен ложиться целиком, см. rerank.ts).
+test("rerank veto: score ядра < RERANK_MIN_SCORE отбрасывается, best с низким порогом в rerank не участвует и остаётся", async () => {
+  const cands: ScoredChunk[] = [
+    chunk({ id: "K1", type: "knowledge", text: "k1", score: 0.9 }),
+    chunk({ id: "K2", type: "knowledge", text: "k2", score: 0.85 }),
+    chunk({ id: "B1", type: "best", text: "b1", score: 0.8 }),
+    chunk({ id: "F1", type: "fact", text: "f1", score: 0.7 }),
+    chunk({ id: "A1", type: "audience", text: "a1", score: 0.4 }),
+  ];
+  const out = await rerankCore("anchor", cands, {
+    enabled: true,
+    rerankFn: async () => [
+      { index: 0, relevanceScore: 0.9 }, // K1 — выше порога
+      { index: 1, relevanceScore: RERANK_MIN_SCORE - 0.01 }, // K2 — вето ядра
+    ],
+  });
+  assert.deepEqual(out.map((c) => c.id), ["K1", "B1", "F1", "A1"]);
+  assert.equal(out[0].score, 0.9); // K1 получил rerank-score
+  assert.equal(out.find((c) => c.id === "B1")?.score, 0.8); // B1 scoreSpice-score сохранён
+});
+
+// П.7: мягкий модификатор схемы best — совместима +BONUS, несовместима −BONUS, null 0;
+// rel не меняется (гейт не затрагиваем), прямой pillar остаётся в prior.
+test("bestSchemeModifier: совместимость по S-схеме (VOICE.md §7), бонус < вклада fresh", () => {
+  const proof = profile({ pillars: ["PROOF"] });
+  const s7 = chunk({ id: "b7", type: "best", text: "x", sScheme: "S7", pillars: ["HUMAN"] });
+  const s1 = chunk({ id: "b1", type: "best", text: "x", sScheme: "S1", pillars: ["HUMAN"] });
+  const noScheme = chunk({ id: "bn", type: "best", text: "x", sScheme: null });
+  const fact = chunk({ id: "f", type: "fact", text: "x", sScheme: "S7" });
+  assert.ok(bestSchemeModifier(proof, s7) > 0); // S7 → PROOF совместима
+  assert.ok(bestSchemeModifier(proof, s1) < 0); // S1 → HUMAN/TRUST несовместима с PROOF
+  assert.equal(bestSchemeModifier(proof, noScheme), 0);
+  assert.equal(bestSchemeModifier(proof, fact), 0); // только best
+  assert.equal(bestSchemeModifier(profile({ pillars: [] }), s7), 0);
+
+  // scoreSpice: rel (chunkSim) не меняется модификатором, меняется только score.
+  const withEmb = { ...s7, embedding: [1, 0], depletion: 0 };
+  const anchorEmb = profile({ pillars: ["PROOF"], embedding: [1, 0] });
+  const scored = scoreSpice(anchorEmb, withEmb);
+  assert.equal(scored.chunkSim, 1);
+  assert.ok(scored.score > 0 && scored.score <= 1);
+});
+
+// П.5: нормализация якоря — дословный повтор абзаца схлопывается, уникальный сохраняется,
+// обрывки с краёв срезаются только при строчной букве на стыке.
+test("normalizeAnchorText: дубль абзаца схлопнут, уникальный сохранён, обрывки срезаны", () => {
+  const text = "Первый абзац якоря про сайты и доход.\n\nПервый абзац якоря про сайты и доход.\n\nВторой уникальный абзац про команду.";
+  assert.equal(normalizeAnchorText(text), "Первый абзац якоря про сайты и доход.\n\nВторой уникальный абзац про команду.");
+  assert.equal(normalizeAnchorText("обрывок без начала. Нормальное предложение здесь. Ещё одно предложение."), "Нормальное предложение здесь. Ещё одно предложение.");
 });

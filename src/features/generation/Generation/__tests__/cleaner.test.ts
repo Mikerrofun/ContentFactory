@@ -78,9 +78,18 @@ test("checkGuard: малые правки → ok", () => {
 
 test("checkGuard: правка тела 01 без потери цифр → ok", () => {
   const body = extractBundleSectionBody(assembled);
-  const cleaned = body.replace("42 клиента", "99 клиентов");
+  const cleaned = body.replace("42 клиента", "42 клиента точно");
   const g = checkGuard(body, cleaned, 0, 1);
   assert.equal(g.ok, true);
+});
+
+// Подмена цифры на другую — потеря уникального токена (инвариант строже проверки по символам).
+test("checkGuard: подмена цифры 42→99 → fail (инвариант уникальных токенов)", () => {
+  const body = extractBundleSectionBody(assembled);
+  const cleaned = body.replace("42 клиента", "99 клиентов");
+  const g = checkGuard(body, cleaned, 0, 1);
+  assert.equal(g.ok, false);
+  assert.match(g.reason ?? "", /уникальных чисел/);
 });
 
 test("checkGuard: потеря цифр > 12% → fail", () => {
@@ -90,6 +99,47 @@ test("checkGuard: потеря цифр > 12% → fail", () => {
   const g = checkGuard(orig, cleaned, 0, 1);
   assert.equal(g.ok, false);
   assert.match(g.reason ?? "", /цифр/);
+});
+
+// Фон с цифрами: слова без чисел, разделитель — скобки (не [\d\s.,], regex числа не склеивает).
+function digitBackground(n: number): string {
+  return Array.from({ length: n }, (_, i) => `единиц (${(i + 1) * 1000})`).join(", ") + ".";
+}
+
+// Инвариант уникальных чисел: блок с единственными вхождениями цифр нельзя вырезать целиком,
+// даже если потеря по символам-цифрам мала (большой бандл размывает процент).
+// Чтобы сработала именно эта проверка (а не ранняя по символам), в тексте много «фоновых»
+// цифр, которые остаются на месте: теряем 6 уникальных токенов из ~66 (>12%), при этом
+// символов-цифр теряется <12%. Фон — числа через буквы-разделители (не склеиваются regex-ом).
+test("checkGuard: вырезание блока с уникальными числами → fail (инвариант уникальных токенов)", () => {
+  const background = digitBackground(30);
+  const orig = `${background}\n\n## Фактура-донор [CASE_9999]\nДоход 50 001 руб за 9 месяцев, продал сайт за 600 001, вложил 70 001, получил 200 001, срок 8 месяцев, команда 12 человек.\n\n${background}`;
+  const cleaned = orig.replace("## Фактура-донор [CASE_9999]\nДоход 50 001 руб за 9 месяцев, продал сайт за 600 001, вложил 70 001, получил 200 001, срок 8 месяцев, команда 12 человек.\n\n", "");
+  const g = checkGuard(orig, cleaned, 0, 1);
+  assert.equal(g.ok, false);
+  assert.match(g.reason ?? "", /уникальных чисел/);
+});
+
+// Заголовок блока без тела — fail (пустышка хуже отсутствия блока).
+// Фон с цифрами держит обе процентные проверки ниже порогов — срабатывает именно проверка заголовков.
+// Заголовок с вычищенным телом должен быть ПОСЛЕДНИМ блоком, иначе тело «подхватится» следующим блоком.
+test("checkGuard: заголовок блока без тела → fail", () => {
+  const background = digitBackground(40);
+  const orig = `${background}\n\n## Фактура-донор [CASE_0008]\n${background}\n\n## Фактура-донор [CASE_0012]\nБлогер, 100 000 руб/мес, 42 клиента, 7 страхов.`;
+  const cleaned = orig.replace("Блогер, 100 000 руб/мес, 42 клиента, 7 страхов.", "");
+  const g = checkGuard(orig, cleaned, 0, 1);
+  assert.equal(g.ok, false);
+  assert.match(g.reason ?? "", /без тела/);
+});
+
+// Дубли одного и того же числа срезать можно: уникальный токен остаётся в тексте.
+// Фон с цифрами — чтобы ранняя проверка по символам не срабатывала на маленьком теле.
+test("checkGuard: срез дубля того же числа в другом блоке → ok", () => {
+  const background = digitBackground(20);
+  const orig = `${background}\n\n## Фактура-донор [CASE_0001]\nДоход 100 000 руб/мес, 42 клиента, 7 страхов.\n\n## Фактура-донор [CASE_0002]\nТоже доход 100 000 руб/мес, команда из 3 человек, срок 8 месяцев, 5 авторов.`;
+  const cleaned = orig.replace("Тоже доход 100 000 руб/мес, ", "Тоже доход, ");
+  const g = checkGuard(orig, cleaned, 0, 1);
+  assert.equal(g.ok, true);
 });
 
 test("extractBundleSectionBody: из assembled ровно тело 01", () => {
@@ -168,15 +218,35 @@ test("cleanPrompt: блок по статике не применяется (rej
   assert.equal(res.text, assembled);
 });
 
-test("cleanPrompt: NO_CHANGES → ok без правок", async () => {
+test("cleanPrompt: NO_CHANGES → ok без правок только при чистом eval", async () => {
   const chat: ChatFn = async () => ({ text: "NO_CHANGES", model: "m", fallback: false });
-  const res = await cleanPrompt("id", chat, evalContext, {
+  const cleanCtx: EvalContext = {
+    metrics: { coherence: 3, coverage: 3, legibility: 3, noise: 3, composite: 3 },
+    reasoning: { coherence: "c", coverage: "cov", legibility: "l", noise: "чисто" },
+  };
+  const res = await cleanPrompt("id", chat, cleanCtx, {
     loadPromptDraft: async () => assembled,
     loadCleanerPrompt: async () => ({ text: "micro", version: "v4" }),
   });
   assert.equal(res.ok, true);
   assert.equal(res.text, assembled);
   assert.equal(res.percent, 0);
+});
+
+test("cleanPrompt: NO_CHANGES при шуме eval → повтор, затем откат (ослабление)", async () => {
+  let calls = 0;
+  const chat: ChatFn = async () => {
+    calls += 1;
+    return { text: "NO_CHANGES", model: "m", fallback: false };
+  };
+  // evalContext по умолчанию: noise=1 → пустой diff не принимается как успех.
+  const res = await cleanPrompt("id", chat, evalContext, {
+    loadPromptDraft: async () => assembled,
+    loadCleanerPrompt: async () => ({ text: "micro", version: "v4" }),
+  });
+  assert.equal(calls, 3);
+  assert.equal(res.ok, false);
+  assert.equal(res.text, assembled);
 });
 
 test("cleanPrompt: исчерпание ретраев → откат (ok=false, текст = assembled)", async () => {

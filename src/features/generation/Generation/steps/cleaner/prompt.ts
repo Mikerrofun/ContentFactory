@@ -23,8 +23,8 @@ function formatEvalContext(ctx: EvalContext): string {
 
 export const buildCleanerMessages: BuildCleanerMessages = ({ bundleBody, evalContext, cleanerPrompt, error, lastDiff }) => {
   const retry = error
-    ? `Прошлая попытка не прошла guard: ${error}.\nПрошлый diff (не применять повторно, перепроверь бандл и дай новый):\n${lastDiff ?? ""}\nВерни только новые SEARCH/REPLACE блоки.`
-    : "Очисти этот бандл и верни только SEARCH/REPLACE блоки (или NO_CHANGES, если чистить нечего).";
+    ? `Прошлая попытка не прошла guard: ${error}.\nПрошлый diff (не применять повторно, перепроверь бандл и дай новый):\n${lastDiff ?? ""}\nВерни только новые SEARCH/REPLACE блоки. NO_CHANGES запрещён, если reasoning ниже указывает дубли/мусор.`
+    : "Очисти этот бандл и верни только SEARCH/REPLACE блоки. NO_CHANGES запрещён, если reasoning ниже указывает дубли, near-dup, мусор, off-topic или рекламу — в этом случае режь конкретные повторы из reasoning.";
 
   const user = [
     retry,

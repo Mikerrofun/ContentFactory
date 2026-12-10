@@ -48,3 +48,16 @@ test("nearDupSurvived: после дедупа ≈ 0", () => {
   const p = computeProxy(chunks);
   assert.equal(p.nearDupSurvived, 0);
 });
+
+// П.12: paragraphDupSurvived ловит общий абзац, который embedding-метрика пропускает.
+test("paragraphDupSurvived: общий абзац между чанками → 1; разные абзацы → 0", () => {
+  const shared = "Общий абзац про покупку сайтов и продажи готовых ресурсов целиком";
+  const a = chunk({ id: "a", type: "knowledge", text: `${shared}\n\nУникальный текст первого чанка про другое`, embedding: [1, 0, 0] });
+  const b = chunk({ id: "b", type: "knowledge", text: `${shared}\n\nСовершенно иной второй чанк`, embedding: [0, 1, 0] });
+  const p = computeProxy([a, b]);
+  assert.equal(p.nearDupSurvived, 0); // embedding-дубля нет
+  assert.equal(p.paragraphDupSurvived, 1); // но абзац общий
+
+  const c = chunk({ id: "c", type: "knowledge", text: "Другой текст без пересечений вообще", embedding: [0, 0, 1] });
+  assert.equal(computeProxy([a, c]).paragraphDupSurvived, 0);
+});

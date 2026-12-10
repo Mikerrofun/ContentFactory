@@ -2,7 +2,7 @@
 import type { Role } from "../../types/retrieval.types";
 
 export const SECTION_HEADERS: Record<Role, string> = {
-  anchor: "## Якорь (тема)",
+  anchor: "## ГЛАВНЫЙ ИСТОЧНИК — Якорь. Пост раскрывает якорь; всё ниже — вспомогательная фактура, не тема",
   donor: "## Фактура-донор",
   best: "## Эталон стиля (few-shot, копировать стиль и структуру, не содержание)",
   fact: "## Факты (number-guard)",

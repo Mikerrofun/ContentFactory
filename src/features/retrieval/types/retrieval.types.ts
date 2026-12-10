@@ -82,7 +82,9 @@ export type Composition = Record<ChunkType | "anchor", number>;
 // Детерминированный прокси (тюнинг, не judge): из финального бандла.
 export interface ProxyMetrics {
   typeCoverage: number; // число различных не-anchor типов в бандле
+  perType: Record<ChunkType, number>; // счётчики по каждому типу (не сатурируется, в отличие от typeCoverage)
   nearDupSurvived: number; // сколько пар > DEDUP_TAU осталось (после дедупа ≈ 0)
+  paragraphDupSurvived: number; // пары с общим абзацем (token-Jaccard > TEXT_DEDUP_TAU), пропущенным embedding-дедупом
 }
 
 // След воронки (v6 стадии).

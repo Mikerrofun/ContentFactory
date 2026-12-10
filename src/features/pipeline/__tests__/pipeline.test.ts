@@ -25,7 +25,12 @@ function bundle(topic: string | null, format: string | null): BundleResult {
     counters: { recallCore: 0, recallSpices: 0, union: 0, dedup: 0, gate: 0, mmr: 0, rerankOut: 0, context: 0 },
     truncated: false,
     anchor: { id: "A", profile: { id: "A", type: "knowledge", text: "t", topic, pillars: [], sScheme: null, closingType: null, format, fearClosed: [], markers: null, emotion: null, depletion: 0, embedding: null, factEmbeddings: null } },
-    proxy: { typeCoverage: 0, nearDupSurvived: 0 },
+    proxy: {
+      typeCoverage: 0,
+      perType: { knowledge: 0, case: 0, fact: 0, best: 0, swipe: 0, audience: 0 },
+      nearDupSurvived: 0,
+      paragraphDupSurvived: 0,
+    },
   };
 }
 

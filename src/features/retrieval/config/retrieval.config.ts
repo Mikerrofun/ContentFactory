@@ -21,9 +21,20 @@ export const MMR_TYPE_FLOOR = { best: 4, swipe: 1, fact: 3 } as const;
 // Мин. rel для floor-кандидата (запас над гейтом 0.5): слабый тип не форсируем — floor пропускаем.
 export const MMR_FLOOR_MIN = 0.5;
 
-// Шаг 7. Rerank ядра (knowledge/case) + best/swipe (slot-preserving). Degrade → MMR-порядок.
+// Шаг 7. Rerank ядра (knowledge/case): перестановка + вето. best/swipe в rerank НЕ участвуют:
+// их релевантность меряется как «как писать», а не «о чём» — запрос «текст якоря» для них
+// бессмыслен (все получали < порога, слой стиля ложился целиком), а перезапись score
+// стирала prior/fresh/бонус S-схемы. Отбор best/swipe — MMR + scoreSpice + caps в assemble.
+// Degrade → MMR-порядок.
 export const RERANK_ENABLED = true;
 export const RERANK_OUT = 50; // сколько reranked-кандидатов шлём в модель (по умолчанию все)
+// Право вето rerank (п.6): кандидаты ядра (knowledge/case) с relevanceScore ниже порога
+// выбрасываются. Без backfill: слоты не добираем, бандл может стать меньше.
+export const RERANK_MIN_SCORE = 0.25;
+// Мягкий плюс best за S-схему, совместимую с пилларом якоря по карте VOICE.md §7 (п.7).
+// Бонус меньше вклада fresh (до 0.15 при W_FRESH=0.15): прямой pillar уже в prior —
+// не дублируем сигнал, сильный по теме best не вылетает, лишь опускается ниже совместимых.
+export const BEST_SCHEME_BONUS = 0.05; // совместимая/несовместимая схема: ±BONUS, null — 0
 
 // Единый скоринг 0..1: score = W_REL·rel + W_PRIOR·prior + W_FRESH·fresh (ΣW = 1).
 // rel — семантика (ядро (chunkSim+factSim)/2; специи chunkSim; audience emotionMatch).
