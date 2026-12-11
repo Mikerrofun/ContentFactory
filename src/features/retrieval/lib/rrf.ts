@@ -51,8 +51,3 @@ export function blendScore(relValue: number, priorValue: number, freshValue: num
   const s = W_REL * relValue + W_PRIOR * priorValue + W_FRESH * freshValue;
   return Math.max(0, Math.min(1, s));
 }
-
-// Совместимость: rrfScore(rank, anchor, cand) → единый бленд (rank игнорируется в v6).
-export function rrfScore(_rank: number, anchor: AnchorProfile, cand: ScoredChunk): number {
-  return blendScore(rel(anchor, cand), prior(anchor, cand), fresh(cand));
-}

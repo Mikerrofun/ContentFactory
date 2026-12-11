@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePosts, selectTitles, toMarkdown } from "../titpeParser";
-import type { RawPost } from "../titpeParser.types";
+import { parsePosts, selectTitles, toMarkdown } from "../titleParser";
+import type { RawPost } from "../titleParser.types";
 
 // Сниппет t.me/s/: пост с картинкой (первая строка — тоже заголовок) + служебный.
 const PAGE = `

@@ -11,7 +11,7 @@ export function roleSection(input: GenerationInput): PromptSection {
     "Ты — автор Telegram-постов Романа Пузата. Пишешь как живой человек для аудитории 40–65.",
     "Главный страх аудитории: «не справлюсь — не освою».",
     "",
-    "Задача: написать ОДИН сырой пост по заданному типу, пиллару и бандлу фактуры.",
+    "Задача: написать ОДИН сырой пост, раскрывающий ЯКОРЬ из секции 01 (главный источник). Бандл фактуры — поддержка: тему, факты и примеры оттуда не брать, если их нет в якоре.",
     "Заголовок НЕ пишем — он генерируется отдельным шагом. Только тело поста.",
     `Пиллар: ${input.pillar}.`,
     formatLine,
@@ -25,8 +25,10 @@ export function roleSection(input: GenerationInput): PromptSection {
 export function bundleSection(input: GenerationInput): PromptSection {
   const { bundle } = input;
   const anchor = bundle.anchor;
+  // Якорь живёт ровно один раз — первым блоком внутри bundle.context (retrieval,
+  // заголовок «ГЛАВНЫЙ ИСТОЧНИК»). Здесь его НЕ повторяем, иначе дубль в секции 01.
+  // Отклонение от буквального плана: каноничное вхождение — в retrieval, а не здесь.
   const body = [
-    `Якорь (тема): ${anchor.profile.text}`,
     anchor.profile.topic ? `Тема: ${anchor.profile.topic}` : "",
     "",
     "Фактура-бандл (доноры, факты, эталоны, морф-шаблоны, язык аудитории):",
@@ -39,7 +41,8 @@ export function bundleSection(input: GenerationInput): PromptSection {
 }
 
 export function fewShotSection(): PromptSection {
-  return { id: "08", header: SECTION_HEADERS["08"], source: "few_shot", body: "(few-shot примеры не заданы)" };
+  // Пустая заглушка: примеры из best рендерятся в секции 01, отдельная секция 08 не наполняется.
+  return { id: "08", header: SECTION_HEADERS["08"], source: "few_shot", body: "" };
 }
 
 export function outputSection(): PromptSection {
@@ -49,7 +52,6 @@ export function outputSection(): PromptSection {
     source: "output",
     body: [
       "Верни СЫРОЙ пост (без markdown-обёрток и пояснений).",
-      "Не пиши заголовок: он генерируется отдельным шагом. Начни сразу с текста поста.",
       "Текст короткими абзацами, с воздухом.",
     ].join("\n"),
   };

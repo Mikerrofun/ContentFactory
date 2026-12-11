@@ -8,7 +8,7 @@ import type { GenerationInput } from "../types/generation.types";
 
 function bundle(): BundleResult {
   return {
-    context: "## Якорь (тема)\nanchor text",
+    context: "## ГЛАВНЫЙ ИСТОЧНИК — Якорь. Пост раскрывает якорь; всё ниже — вспомогательная фактура, не тема\n=== НАЧАЛО ЯКОРЯ ===\nanchor text\n=== КОНЕЦ ЯКОРЯ ===",
     chunks: [{ id: "c1", type: "knowledge", role: "donor", score: 0.9 }],
     composition: { anchor: 1, knowledge: 1, case: 0, fact: 0, best: 0, swipe: 0, audience: 0 },
     counters: {
@@ -16,7 +16,12 @@ function bundle(): BundleResult {
     },
     truncated: false,
     anchor: { id: "A", profile: { id: "A", type: "knowledge", text: "anchor text", topic: "сайты", pillars: [], sScheme: null, closingType: null, format: null, fearClosed: [], markers: null, emotion: null, depletion: 0, embedding: null, factEmbeddings: null } },
-    proxy: { typeCoverage: 1, nearDupSurvived: 0 },
+    proxy: {
+      typeCoverage: 1,
+      perType: { knowledge: 1, case: 0, fact: 0, best: 0, swipe: 0, audience: 0 },
+      nearDupSurvived: 0,
+      paragraphDupSurvived: 0,
+    },
   };
 }
 
@@ -66,6 +71,18 @@ test("buildSections: бандл (01) содержит контекст и яко
   const b = sections.find((s) => s.id === "01")!;
   assert.ok(b.body.includes("anchor text"));
   assert.ok(b.body.includes("Фактура-бандл"));
+});
+
+// П.5: якорь появляется ровно один раз — внутри bundle.context (retrieval).
+// generation НЕ должна добавлять второе вхождение из anchor.profile.text.
+test("buildSections: якорь не дублируется в секции 01 (п.5)", () => {
+  const sections = buildSections(fullFiles(), input());
+  const b = sections.find((s) => s.id === "01")!;
+  const occurrences = b.body.split("anchor text").length - 1;
+  assert.equal(occurrences, 1);
+  assert.ok(!b.body.includes("Якорь (тема):"));
+  assert.ok(b.body.includes("=== НАЧАЛО ЯКОРЯ ==="));
+  assert.ok(b.body.includes("=== КОНЕЦ ЯКОРЯ ==="));
 });
 
 test("assemblePrompt: XML-блоки с source-id, 00 обязателен", () => {

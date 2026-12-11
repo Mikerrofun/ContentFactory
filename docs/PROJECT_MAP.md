@@ -1,15 +1,15 @@
 # Карта документации проекта «Контент-завод»
 
-Единый навигационный индекс по `/docs` (перегенерирован 09.12.2026 под структуру
-`System/<часть>/{feature,plan,refactoring}`). Агент/разработчик: сначала найти часть системы ниже,
-затем открыть файл нужного типа. Сначала — canonical feature, планы — история решений,
-`_archive/` — заменённое (в шапке каждого файла указано, чем заменено).
+Единый навигационный индекс по `/docs` (структура `System/<часть>/{feature,plan,refactoring}`).
+Агент/разработчик: сначала найти часть системы ниже, затем открыть файл нужного типа.
+Сначала — canonical feature, планы — история решений, `_archive/` — заменённое
+(в шапке каждого файла указано, чем заменено).
 
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (аудит 09.12.2026): всего 124 `.md` в `docs/`; 20 автоотчётов `eval/report/` сгруппированы
-в §10, остальные 104 (включая этот файл, `runs/`, `_archive/README.md`) перечислены по точным путям в §2–§11.
+Покрытие (пересчёт 11.12.2026): 138 `.md` в `docs/`; 28 автоотчётов (27 `eval/report/`
++ 2 `Generation/runs/`) сгруппированы в §10, остальные перечислены по точным путям в §2–§11.
 
 ## 0. Легенда типов
 
@@ -24,6 +24,80 @@
 | **Артефакт** | `eval/report/`, `Generation/runs/` | Авто-/ручные снапшоты прогонов; генерируются кодом, пути захардкожены. |
 | **Архив** | `System/_archive/` | Superseded-доки с баннером «заменено …». Читать только для истории. |
 
+### Актуальность / реализация и «Что устарело» (аудит по коду, 10.12.2026)
+
+Статус ставится **только по коду**: файл существует, код/скрипт/сид его использует, ключевые
+утверждения документа (пути, константы, счётчики, модели, поток) совпадают с `src/**`,
+`prisma/**`, `package.json`, `data/chunks/**`. Конкретное расхождение — кратко в колонке
+«Что устарело» (там же — что именно не реализовано для планов); `—` = расхождений нет.
+
+Для документов-фич статус — про актуальность текста; для планов и рефакторинг-планов —
+про степень реализации (планы не называются «частично устаревшими»: что не сделано в коде,
+видно из статуса реализации и колонки «Что устарело»).
+
+| Статус | Смысл |
+|---|---|
+| ✅ **Актуально** / ✅ **Реализован** | Код соответствует документу / план выполнен полностью (мелочи, если есть, — в «Что устарело»). |
+| ⚠️ **Частично устарело** (фичи) | Ядро верно, часть утверждений разошлась с кодом — что именно, в колонке «Что устарело». |
+| ⚠️ **Частично реализован** (планы) | Часть плана в коде есть, часть нет или сделана иначе — что именно, в колонке «Что устарело». |
+| ❌ **Устарело** | Ключевые утверждения противоречат коду / заменены (для чтения — только как история). |
+| 📋 **План не реализован** | Плана/спеки есть, реализующего кода нет (проверено поиском по `src/**`). |
+| 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
+| 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
+
+Сводка аудита по строкам таблиц §2–§11 (110 строк, без служебного `.gitkeep`):
+✅ Актуально 5 · ✅ Реализован 5 · ⚠️ Частично устарело 27 · ⚠️ Частично реализован 15 ·
+❌ Устарело 6 · 📋 Не реализован 6 · 🗄 Архив 17 · 📦 28.
+
+### Как устроена карта и как сюда добавлять новое (инструкция агентам)
+
+Это единственный источник правды о документации: любой новый/перемещённый/удалённый документ
+обязан появиться здесь **в том же коммите**. Статус без сверки с кодом не ставится.
+
+**Устройство.**
+- Один раздел (§2–§11) = одна часть системы/область; внутри — таблицы по типам (`feature/`, `plan/`, `refactoring/`).
+- Одна строка = один файл по точному пути от `docs/`. Исключение — автоотчёты `eval/report/*` и `Generation/runs/*`: одна групповая строка в §10.
+- Колонки: `Файл` (точный путь) | `Тип` (только там, где таблица его несёт) | `Актуальность/реализация` | `Что устарело` | `Назначение` (в §11 последняя колонка — `Заменён`).
+- Колонка-предикат: для feature/документов статус = **актуальность текста**, для планов — **степень реализации**. Смешивать нельзя: план никогда не помечается «частично устарело», фича никогда — «частично реализован».
+- `Что устарело` — кратко факты по коду (число/путь/константа/отсутствующий код/нереализованный пункт плана); расхождений нет → `—`. Длинные объяснения живут в самом документе, не в карте.
+- Сводка счётчиков выше и «Покрытие» в шапке — производные: пересчитываются при любом добавлении/удалении строки и изменении статуса. Не пересчитал = карта врёт.
+
+**Как выбрать статус (по порядку вопросов).**
+
+1. Файл в `_archive/` или исторический снапшот прогона? → 🗄 **Архив**.
+2. Сырьё/промпт? Проверь поиском по `src/`: его реально читает чанкер или он в сид-списке (`seed-prompt-files.ts`)? Да → 📦 (в «Назначении» укажи читателя/сид). Нет → ⚠️, в «Что устарело»: «не читается/не сидится кодом».
+3. Документ в `plan/` или `*Plan.md` (в т.ч. `*RefactoringPlan.md`, планы в корне части)? → степень реализации: кода нет → 📋 **План не реализован**; в коде часть пунктов → ⚠️ **Частично реализован**; выполнен полностью → ✅ **Реализован**. ❌ — только если план целиком заменён/отменён.
+   Исключение: разборы и карты в `plan/` (напр. `*SourceAnalysis.md`, `LlmContentFieldMap.md`) — у них нет реализации, им ставится статус актуальности текста по п.4.
+4. Остальное (feature, отчёты о рефакторинге, служебное): текст совпадает с кодом → ✅ **Актуально**; ядро верно, есть расхождения → ⚠️ **Частично устарело**; противоречит коду/заменено → ❌ **Устарело**.
+
+**Куда класть новый документ.**
+
+| Что создаём | Куда | Имя файла |
+|---|---|---|
+| Описание реализованной фичи | `System/<часть>/feature/` | `<Name>Feature.md` |
+| План/спека | `System/<часть>/plan/` | `<Name>Plan.md` |
+| Рефакторинг | пара в `System/<часть>/refactoring/` | `<Name>RefactoringPlan.md` + `<Name>RefactoringFeature.md` (отчёт — после реализации) |
+| Новая часть системы | `System/<новая часть>/{feature,plan,refactoring}/` (пустые папки — с `.gitkeep`) | по типам выше |
+| Сырьё чанкинга | `Facts:Case:Best/` | как принято у типа (напр. `CASE.md`) |
+| Промпт/правила | `Info_ForGeneration/` | — (сразу проверь сид-список: без сида файл мёртв для рантайма) |
+| Заменённый документ | `System/_archive/<часть>/` + баннер в шапке «заменено …» | прежнее имя |
+
+**Чек-лист добавления/обновления (всё в одном коммите с документом или кодом).**
+
+1. Создай файл в правильной папке (таблица выше). Для рефакторинга план без отчёта — ок, у отчёта своя строка позже.
+2. Добавь строку в нужный раздел: точный путь, тип, статус по дереву вопросов выше (сверь с кодом поиском по `src/`; для 📦 укажи читателя/сид), `Что устарело` кратко или `—`, `Назначение` — 1–3 предложения: что это и где код.
+3. Пересчитай сводку счётчиков в этом разделе и «Покрытие» в шапке карты.
+4. Новая часть системы или новая подпапка → обнови дерево §1 и список пустых подпапок в §1. «Быстрые маршруты» ведут на canonical-документ части — новый файл не должен плодить второй канон.
+5. Реализовал план/часть плана кодом → обнови статус здесь в том же коммите: 📋 → ⚠️ Частично реализован → ✅ Реализован; недоделанное перечисли в «Что устарело», а не прячь в «частично устарело». Код разошёлся с фичей → ✅ → ⚠️/❌ с конкретикой в «Что устарело». Документ заменён → перенеси в `_archive/` (§11, статус 🗄), в шапке файла укажи, чем заменён.
+
+**Примеры корректных строк (сокращённо).**
+
+| Файл | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|
+| `System/Retrieval/feature/RetrievalV6Feature.md` | ⚠️ Частично устарело | cap best 4→6 в коде; `factCoverage` нет | Канон retrieval v6: стадии, RRF, MMR, бюджет; код — `src/features/retrieval/` |
+| `System/Generation/plan/cleaner/CleanerAgentPlan.md` | ⚠️ Частично реализован | токены 15000→45000→25000; модель не Qwen primary | План cleaner-as-agent/diff (G2) |
+| `Facts:Case:Best/CASE.md` | 📦 Сырьё/промпт в коде | — | Сырьё `case`; читатель — `case/config.ts` |
+
 ## 1. Дерево
 
 ```
@@ -33,9 +107,8 @@ docs/
 ├── TZ/                         ← исходный бриф и оглавление ТЗ
 ├── System/                     ← системные доки: план, архитектура, этапы 1–6, frontend (Pipeline-Run, SSE), Shared (рефакторинги)
 ├── Facts:Case:Best/            ← базовый контент-сырьё (6 типов чанков)
-├── Features(steps)/            ← планы и фичи чанкинга по типам + retrieval/generation
 ├── Info_ForGeneration/         ← промпты, правила, маркеры, скиллы для генерации
-└── (eval/report, runs)         ← авто-генерируемые отчёты и прогоны (см. §8)
+└── (eval/report, runs)         ← авто-генерируемые отчёты и прогоны (см. §10)
 ```
 
 Пустые подпапки (только `.gitkeep` — заметок этого типа пока нет): `System/Architecture/feature`, `System/Architecture/refactoring`, `System/Retrieval/refactoring`, `System/Eval/refactoring`, `System/Pipeline/plan`, `System/Pipeline/refactoring`, `System/frontend/refactoring`, `System/Validation/feature`, `System/Validation/refactoring`, `System/Metrics/feature`, `System/Metrics/refactoring`, `System/Learning/feature`, `System/Learning/refactoring`, `System/Accounting/feature`, `System/Accounting/refactoring`, `System/Prompt/feature`, `System/Prompt/refactoring`. Полностью заполнены все три типа только у Chunking и Generation.
@@ -45,7 +118,7 @@ docs/
 - «Как нарезаются данные» → `System/Chunking/feature/*` (по типам), сырьё — `Facts:Case:Best/`.
 - «Как собирается контекст» → `System/Retrieval/feature/RetrievalV6Feature.md`.
 - «Как генерируется пост» → `System/Generation/feature/GenerationFeature.md` (КАНОН, включая judge/cleaner).
-- «Заголовки» → `System/Generation/feature/TitleGenerationFeature.md`, парсер — `TitleParserFeature.md`.
+- «Заголовки» → `System/Generation/feature/TitleGenerationFeature.md`, парсер — `System/Generation/feature/TitleParserFeature.md`.
 - «Цены прогона» → `System/Pipeline/feature/PipelineCostsFeature.md`.
 - «Фронт/SSE» → `System/frontend/feature/FrontendPipelineFeature.md`.
 - «Качество/стиль/правила» → `System/Metrics/plan/MetricsPlan.md` (план), тексты — `Info_ForGeneration/` + `Facts:Case:Best/{PILLARS,VOICE,STANDARD,GUARDRAILS}.md`.
@@ -54,64 +127,65 @@ docs/
 
 ## 2. Architecture (сквозное; кода-фичи нет)
 
-| Файл | Тип | Назначение |
-|---|---|---|
-| `System/Architecture/plan/MainPlan.md` | Plan (исторический зонт) | Главный план 6 этапов + хвост старого v3. По зонам заменён планами/фичами ниже; читать как контекст. |
-| `System/Architecture/plan/ArchitecturePlan.md` | Plan (частично устарел) | Стек (Next.js 16, React 19, Prisma 7 + Neon + pgvector, grammY, AI SDK + OpenRouter, Zod, tsx), FSD-обещания, цепочка индексации. Список «6 фич» не совпадает с кодом: chunking — скрипты, validation/learning/accounting/bot — план-only/заглушки. |
+| Файл | Тип | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|---|
+| `System/Architecture/plan/MainPlan.md` | Plan (исторический зонт) | ❌ Устарело | ссылки на соседние доки битые; `voice`→`best`; этапы 2–5 в коде нет | Главный план 6 этапов + хвост старого v3; баннер «ИСТОРИЧЕСКИЙ ЗОНТ» честен. Ссылки на `Chunks/chunks.md`, `Validation/validation.md` и т.д. битые, тип `voice` (ныне `best`), хвост v3 (`chunker.py`) отсутствует. |
+| `System/Architecture/plan/ArchitecturePlan.md` | Plan (частично реализован) | ⚠️ Частично реализован | «6 фич» FSD в коде нет; бот→cron — заглушки TODO; AI SDK не импортируется (прямой fetch) | Стек (Next.js 16, React 19, Prisma 7 + Neon + pgvector, grammY, AI SDK + OpenRouter, Zod, tsx) в основном верен (`package.json`), но «6 фич» FSD не совпадает с кодом (`src/features/`: только generation/retrieval/pipeline/pipeline-run; chunking — скрипты), цепочка бот→cron не реализована (заглушки TODO), импортов AI SDK в `src` нет — прямой fetch на OpenRouter. |
 
 ## 3. Chunking (Этап 1; код — `src/scripts/chunking/`, `npm run chunk`)
 
 Общий вход: `chunk.ts` диспетчит `fact|case|best|audience|swipe|knowledge|knowledge2`; специализированные энерго-проходы — `llm:validate`.
+На диске `data/chunks/` (10.12.2026): fact 98 + case 68 + best 64 + swipe 56 + audience 118 + knowledge 6 = **410** чанков.
 
 ### feature/
 
-| Файл | Назначение |
-|---|---|
-| `System/Chunking/feature/KnowledgeFeature.md` | knowledge: окно 300–600 (цель 500), перекрытие 12%, KNOW-####, LLM facts 3–7 + topic, pillar/format=null |
-| `System/Chunking/feature/CaseFeature.md` | case: `CaseChunk` CASE_####, SINGLE_LINE-защита, валидация V1–V9, depletion/cooldown |
-| `System/Chunking/feature/CaseFactsFeature.md` | case.facts: 5 фактов LLM-проходом + векторы фактов, очередь по `facts===null` |
-| `System/Chunking/feature/FactsFeature.md` | fact (эталон per-type): общий `lib/` + `withRetry`, 71 FACTS + 27 PRODUCT_FACTS → 98 чанков, `canPublish` |
-| `System/Chunking/feature/BestFeature.md` | best (бывш. voice): BEST-####, pillar/format из метаданных, 65 постов |
-| `System/Chunking/feature/SwipeFeature.md` | swipe: SW-####, 5 секций → поля (whyItWorks/structure/…), Json через `Prisma.JsonNull` |
-| `System/Chunking/feature/AudienceFeature.md` | audience: PHRASES_PER_CHUNK=3, emotion детерминированно, fearType 1–7 (LLM), 118 чанков |
-| `System/Chunking/feature/EmbeddingsFeature.md` | Векторы pgvector для 624 чанков: `vector(4096)`, qwen3-embedding-8b, батч 32, гейт `validate-embed.ts` |
-| `System/Chunking/feature/LlmContentFeature.md` | LLM-заполнение полей (167 чанков): `lib/llm/`, модели deepseek→glm, regex-маркеры |
-| `System/Chunking/feature/ChunkingDatabase.md` | Служебный снимок БД чанков (02.12.2026): заполненность по типам, где поле участвует (recall/fusion/MMR/rerank/assemble) |
+| Файл | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|
+| `System/Chunking/feature/KnowledgeFeature.md` | ⚠️ Частично устарело | facts 3–7→5–5; pillar null→LLM 1–3; путь `Knowledge/`; чанков KNOWLEDGE.md на диске нет | knowledge: окно 300–600 (цель 500), перекрытие 12%, KNOW-#### совпадают (`knowledge/config.ts`). Расхождения: LLM facts 5–5 (не 3–7), LLM пишет `pillars` 1–3 (не null), путь источника — `Knowledge/KNOWLEDGE.md`; чанки KNOWLEDGE.md на диске отсутствуют (остались 6 из KNOWLEDGE2). |
+| `System/Chunking/feature/CaseFeature.md` | ⚠️ Частично устарело | `fearClosed string[]`→`number[]`; depletion при create 1.0→0; валидаторов 2→6 типов | case: `CaseChunk` CASE_####, SINGLE_LINE-защита, валидация V1–V9, 68 чанков — верно. Расхождения: `fearClosed` — `number[]` (не `string[]`), `depletion` при create в БД = 0 (не 1.0; 1.0 только в JSON чанкера), раннеров валидации 6 (не 2). |
+| `System/Chunking/feature/CaseFactsFeature.md` | ✅ Актуально | — | case.facts: 5 фактов LLM-проходом + векторы фактов, очередь по `facts===null` (`case/llm-validating/`). |
+| `System/Chunking/feature/FactsFeature.md` | ⚠️ Частично устарело | `addedAt` в типе нет; дерево `lib/` в доке неполно | fact (эталон per-type): общий `lib/` + `withRetry`, 71 FACTS + 27 PRODUCT_FACTS → 98 чанков, `canPublish` — верно. Расхождения мелочи: дерево `lib/` в доке неполно (нет `embed/`,`llm/`,`markers/`), `addedAt` в типе отсутствует. |
+| `System/Chunking/feature/BestFeature.md` | ⚠️ Частично устарело | 65→64 поста; `pillar`→массив; sScheme/«null позже»→пишет LLM-проход | best (бывш. voice): BEST-####, pillar/format из метаданных — верно, но 64 поста на диске (не 65), `pillar` грузится массивом, `sScheme/closingType/markers` уже пишет LLM-проход (не «null позже»). |
+| `System/Chunking/feature/SwipeFeature.md` | ⚠️ Частично устарело | `addedAt` в сниппете нет; embedding «позже»→уже считается | swipe: SW-####, 5 секций → поля (whyItWorks/structure/…), Json через `Prisma.JsonNull`, 56 чанков — верно. Расхождения: сниппет типа с `addedAt` (поля нет), embedding уже считается `embed.ts` (не «позже»). |
+| `System/Chunking/feature/AudienceFeature.md` | ❌ Устарело | «1 фраза=1 чанк», 338 → код: 3 фразы, 118; emotion не детерминированно, а LLM | Описывает «1 фраза = 1 чанк», 338 JSON — перевёрнуто пере-нарезкой: код `PHRASES_PER_CHUNK=3`, 118 чанков, emotion+fearType пишет LLM. Актуальное описание — `AudienceRefactoringFeature.md`. |
+| `System/Chunking/feature/EmbeddingsFeature.md` | ⚠️ Частично устарело | 624→410 чанков на диске; retry 5/1500→3/1000 | Векторы pgvector: `vector(4096)`, qwen3-embedding-8b, батч 32, гейт `validate-embed.ts` — верно. Расхождение: «624 чанка» ≠ 410 на диске; retry-дефолты 3/1000 (не 5/1500). |
+| `System/Chunking/feature/LlmContentFeature.md` | ⚠️ Частично устарело | «167 чанков» исторично; фолбэк «без ретраев»→`withRetry`; константы→`RETRY_DEFAULTS` | LLM-заполнение полей: `lib/llm/`, модели deepseek→glm, regex-маркеры — верно. Расхождения: «167 чанков» — исторично (очереди-типы case/best/audience/knowledge), фолбэк с `withRetry`, константы повторов — shared `RETRY_DEFAULTS`. |
+| `System/Chunking/feature/ChunkingDatabase.md` | ⚠️ Частично устарело | knowledge 9→6 на диске; DB-% заполненности снимка 02.12 не верифицируются | Служебный снимок БД чанков (02.12.2026): схема полей и счётчики fact/case/best/swipe/audience совпадают с диском; knowledge «9 шт» ≠ 6 на диске, DB-проценты заполненности кодом/JSON не верифицируются (LLM-поля живут только в БД). |
 
 ### plan/
 
-| Файл | Назначение |
-|---|---|
-| `System/Chunking/plan/ChunkingPlanMain.md` | Главный план: clean→chunk→validate→load→embed→llm. ⚠️ Исторично: пишет `voice` (ныне `best`), «эмбеддинги не считаются» — неверно |
-| `System/Chunking/plan/KnowledgePlan.md` | План knowledge v2 (BLOCK/OVERLAP, `KNOWLEDGE_TOPICS`) |
-| `System/Chunking/plan/CasePlan.md` | План case (EXPECTED_CASE_COUNT=68, CASE_FIELDS, fearClosed) |
-| `System/Chunking/plan/CaseFactsPlan.md` | План: добавить facts/factEmbeddings к case |
-| `System/Chunking/plan/CaseSourceAnalysis.md` | Разбор структуры `CASE.md` (граница `## CASE_`, whitelist полей) |
-| `System/Chunking/plan/FactsSourceAnalysis.md` | Разбор чанкинга fact: два формата карточек F-0001–0024/F-0025–0071 (плана у fact не было — только этот разбор + feature) |
-| `System/Chunking/plan/BestPlan.md` | План best (EXPECTED_BEST_COUNT=65, V1–V9) |
-| `System/Chunking/plan/SwipePlan.md` | План swipe (граница `**ЕДИНАЯ КАРТОЧКА ПОСТА**`) |
-| `System/Chunking/plan/AudiencePlan.md` | План audience (`AudienceChunk` AUD-, 3 фразы) |
-| `System/Chunking/plan/EmbeddingsPlan.md` | План векторов (миграция `add_chunk_embedding`, skip-по-хэшу) |
-| `System/Chunking/plan/LlmContentPlan.md` | План LLM-заполнения per-type полей |
-| `System/Chunking/plan/LlmContentFieldMap.md` | Карта LLM-заполняемых полей → где участвуют (бандл/метрики/износ) |
-| `System/Chunking/plan/ChunkingArchitecturePlan.md` | Архитектура чанков: 2 изнашиваемых ядра (knowledge/case) + 4 эталонных пула; 5 слотов сборки, 3 поста/день одного типа |
+| Файл | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|
+| `System/Chunking/plan/ChunkingPlanMain.md` | ❌ Устарело | `voice`→`best`; «без эмбеддингов» неверно; `depletion @default(1.0)`; поля `heroBio/steps/…` дропнуты | Главный план: clean→chunk→validate→load→embed→llm. Пишет `voice` (ныне `best`, миграция переименования есть), «эмбеддинги не считаются» — неверно, `depletion @default(1.0)`, поля `heroBio/steps/…` дропнуты миграциями. |
+| `System/Chunking/plan/KnowledgePlan.md` | ⚠️ Частично реализован | facts 3–7→5–5; `pillar=null`→LLM-pillars 1–3; путь источника | План knowledge v2 (BLOCK/OVERLAP, `KNOWLEDGE_TOPICS`) реализован; расхождения как у KnowledgeFeature (facts 5–5, LLM-pillars, путь источника). |
+| `System/Chunking/plan/CasePlan.md` | ⚠️ Частично реализован | `fearClosed`→`number[]`; V10 `sourceUrl` не реализован; depletion при create →0 | План case (EXPECTED_CASE_COUNT=68, CASE_FIELDS, fearClosed) реализован; расхождения: `fearClosed number[]`, depletion при create = 0, V10 `sourceUrl` в валидаторе нет, embedding теперь заполняется. |
+| `System/Chunking/plan/CaseFactsPlan.md` | ✅ Реализован | §0-ссылки на `Features(steps)/…` битые (реализация полная) | План: добавить facts/factEmbeddings к case — реализован (5 фактов, очередь по null, embedBatch). §0-ссылки на `Features(steps)/…` битые. |
+| `System/Chunking/plan/CaseSourceAnalysis.md` | ⚠️ Частично устарело | счётчик 69→68; полей `hero/sourceUrl/addedAt` в типе нет | Разбор структуры `CASE.md` (граница `## CASE_`, whitelist полей) верен; счётчик «69» ≠ 68, полей `hero/resultHeadline/sourceUrl/addedAt` в `CaseChunk` нет. |
+| `System/Chunking/plan/FactsSourceAnalysis.md` | ⚠️ Частично устарело | PRODUCT_FACTS ~25→27; `addedAt` нет; пути `fact.ts`/`lib/parse.ts` отсутствуют | Разбор чанкинга fact: два формата карточек F-0001–0024/F-0025–0071 верны (плана у fact не было — только этот разбор + feature); PRODUCT_FACTS 27 (не ~25), `addedAt` нет, старые пути (`fact.ts`, `lib/parse.ts`) отсутствуют. |
+| `System/Chunking/plan/BestPlan.md` | ⚠️ Частично реализован | `EXPECTED_BEST_COUNT=65`→64 в коде; §0-ссылки битые | План best реализован (voice→best, BEST-####); `EXPECTED_BEST_COUNT=65` ≠ 64 в коде/на диске, §0-ссылки битые. |
+| `System/Chunking/plan/SwipePlan.md` | ✅ Реализован | `addedAt` нет; §0-ссылки битые | План swipe реализован (56, граница `**ЕДИНАЯ КАРТОЧКА ПОСТА**`); `addedAt` нет, §0-ссылки битые, embedding закрыт `embed.ts`. |
+| `System/Chunking/plan/AudiencePlan.md` | ❌ Устарело | принцип перевёрнут рефакторингом: 3 фразы/чанк, 118; `FEAR_EMOTIONS` (не `FEAR_SECTIONS`) | План audience «1 фраза = 1 чанк» перевёрнут рефакторингом (3 фразы/чанк, 118); `FEAR_SECTIONS` ≠ `FEAR_EMOTIONS` в коде, LLM пишет emotion+fearType. |
+| `System/Chunking/plan/EmbeddingsPlan.md` | ⚠️ Частично реализован | батч 64→32; 624/338→410/118; типов 5→6; модель→qwen (не text-embedding-3-small) | План векторов реализован (миграция `add_chunk_embedding`, skip-по-хэшу, 4096); батч 32 (не 64), «624/audience 338» ≠ 410/118, типов 6 (не 5), скрипт — `embed:validate`. |
+| `System/Chunking/plan/LlmContentPlan.md` | ⚠️ Частично реализован | фолбэк без ретраев→с ретраями; concurrency «до 5»→3; knowledge facts→5–5 | План LLM-заполнения per-type полей реализован (deepseek→glm, `llm-validating/` у 4 типов); фолбэк с ретраями, concurrency 3 (не «до 5»), knowledge facts 5–5. |
+| `System/Chunking/plan/LlmContentFieldMap.md` | ⚠️ Частично устарело | «LLM не трогает emotion» неверно (audience); knowledge-pillars на карте нет | Карта LLM-заполняемых полей → где участвуют (бандл/метрики/износ): поля в схеме есть; «LLM не трогает emotion» неверно для audience, knowledge-pillars на карте нет, 17 метрик/5 слотов в чанкинг-коде нет. |
+| `System/Chunking/plan/ChunkingArchitecturePlan.md` | ❌ Устарело | `voice`, числа 69/67/112; окно 300–500; поля `steps/result/hero_bio` дропнуты | Архитектура чанков: 2 изнашиваемых ядра (knowledge/case) + 4 эталонных пула — идея жива, но числа (`voice`, CASE 69, BEST 67, SWIPES 112), окно knowledge «300–500» и поля `steps/result/hero_bio/…` противоречат коду; «3 поста/день» в чанкинг-коде отсутствует. |
 
 ### refactoring/
 
-| Файл | Назначение |
-|---|---|
-| `System/Chunking/refactoring/AudienceRefactoringPlan.md` | Пере-нарезка audience «1 фраза = 1 чанк» → «1 чанк ≈ 3 фразы» (бывш. `src/scripts/chunking/audience/audienceRefactroring.md`) |
-| `System/Chunking/refactoring/AudienceRefactoringFeature.md` | Отчёт о той же пере-нарезке (338→чанки по 3 фразы, повторный `llm:validate`) |
+| Файл | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|
+| `System/Chunking/refactoring/AudienceRefactoringPlan.md` | ✅ Реализован | ссылка `database.md` битая; `chunkIntoGroups`→`groupPhrases` в коде | Пере-нарезка audience «1 фраза = 1 чанк» → «1 чанк ≈ 3 фразы» реализована; ссылка на `database.md` битая (есть `feature/ChunkingDatabase.md`), имя функции в коде — `groupPhrases`. |
+| `System/Chunking/refactoring/AudienceRefactoringFeature.md` | ✅ Актуально | — | Отчёт о той же пере-нарезке (338→118 чанков по 3 фразы, повторный `llm:validate`); сниппеты совпадают с кодом. |
 
 ## 4. Retrieval (код — `src/features/retrieval/index.ts:35` `retrieveBundle()`)
 
 Порядок стадий по коду: profile→recallCore→spices→union→dedup→depletion→гейт→MMR→rerank→assemble.
 
-| Файл | Тип | Назначение |
-|---|---|---|
-| `System/Retrieval/feature/RetrievalV6Feature.md` | Feature (канон) | Реализация v6: `lib/rrf.ts` (RRF_K=60, PRIOR_K, FRESH_ALPHA), recall 0.55, depletion ≤0.7, MMR λ=0.7, rerank ядро+best/swipe, cap'ы (best 3/swipe 2/fact 10/audience 5), бюджет 50k, `retrieveBundle → BundleResult`, CLI `npm run retrieve` |
-| `System/Retrieval/plan/RetrievalV6FullPlan.md` | Plan (реализован) | Полный план v6. Баннер в файле: ссылки на `steps/fusion/*`, `spices/caseProof.ts` — несуществующие модули, состав шагов брать из feature |
-| `System/Retrieval/refactoring/.gitkeep` | — | Рефакторингов пока нет |
+| Файл | Тип | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|---|
+| `System/Retrieval/feature/RetrievalV6Feature.md` | Feature (канон) | ⚠️ Частично устарело | `SPICE_CAPS.best` 4→6 в коде; `factCoverage` в коде отсутствует; recall параллельный | Реализация v6: `lib/rrf.ts`, recall, depletion ≤0.7, MMR λ=0.7, бюджет 50k, `retrieveBundle → BundleResult`, CLI `npm run retrieve` — ядро верно (`config/retrieval.config.ts`). Расхождения: cap'ы по коду `SPICE_CAPS = best 6/swipe 2/fact 10/audience 3` (в доке best 4); `ProxyMetrics.factCoverage` в коде отсутствует; recall — параллельный `Promise.all`. |
+| `System/Retrieval/plan/RetrievalV6FullPlan.md` | Plan (частично реализован) | ⚠️ Частично реализован | `DEDUP_TAU` 0.9→0.85 + TEXT-канал; добавлен MMR-floor; `PRIOR_K` удалён; ссылки `fusion/caseProof` битые | Полный план v6 реализован с изменениями: предтюнинговые значения не дошли до кода (`DEDUP_TAU` 0.85, 3 канала дедупа, MMR-floor, без `PRIOR_K`, параллельный recall). Ссылки на `steps/fusion/*`, `spices/caseProof.ts` — несуществующие модули, состав шагов брать из feature. |
+| `System/Retrieval/refactoring/.gitkeep` | — | — | — | Рефакторингов пока нет |
 
 Архив retrieval (v2-план, короткий v6-план, старая копия фичи 30.11, презентация, flowState) — §11.
 
@@ -119,289 +193,163 @@ docs/
 
 ### feature/
 
-| Файл | Назначение |
-|---|---|
-| `System/Generation/feature/GenerationFeature.md` | **КАНОН.** Слияние базы G1–G7 + judge/cleaner-дельты, сверено с кодом 09.12.2026: слепой судья (без t/угла), пул `DRAFT_ANGLES` (6 углов ×2 пиллара, фильтр по пиллару + seed=`generatedPostId`, t=0.8/0.95/1.1), cleaner diff-агент SEARCH/REPLACE (guard длина≤30%/цифры≤12%, секции 01 кодом не защищает), json-парсинг судьи, G7 пишет реальную модель победителя, цены шагов → `PipelineRun.costs` |
-| `System/Generation/feature/TitleGenerationFeature.md` | Title-шаг G6: секции 00–05, ≤60 без обрезки, 3 попытки → throw, `TitleOutput{title,model,fallback,files,cost}` |
-| `System/Generation/feature/TitleParserFeature.md` | Мини-парсер заголовков канала `webpuzat` (отчёт-стиль): код — `title/titpeParser/` (орфография в коде), CLI `npm run parse:titles`, выход `title-examples.md` |
+| Файл | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|
+| `System/Generation/feature/GenerationFeature.md` | ⚠️ Частично устарело | §4.4 описывает cleaner по всему assembled — актуально по `feature/cleaner/CleanerFeature.md` (G2 v3: только секция 01 + EvalContext); retry судьи 2→3 (дефолт) | **КАНОН.** Слияние базы G1–G7 + judge/cleaner-дельты: слепой судья (без t/угла), пул `DRAFT_ANGLES` (6 углов ×2 пиллара, фильтр по пиллару + seed=`generatedPostId`, t=0.8/0.95/1.1), cleaner diff-агент SEARCH/REPLACE (guard длина≤30%/цифры≤12% по телу 01), json-парсинг судьи, G7 пишет реальную модель победителя, цены шагов → `PipelineRun.costs` — верно. Расхождения: §4.4 — исторический контракт cleaner по всему assembled (актуальная механика G2 v3 — `feature/cleaner/CleanerFeature.md`); retry судьи — дефолт 3 (не 2). |
+| `System/Generation/feature/cleaner/CleanerFeature.md` | ✅ Актуально | — | Техническая заметка G2 v3: cleaner получает только тело секции 01 + `EvalContext` (метрики+reasoning EvalKit), извлечение/сплайс 01 в `promptDraft`, applicator/guard только по 01, `CLEANER_MAX_TOKENS=25000`, `percent` floor по 01, fail-fast без eval в pipeline/generation/cleaner. Код — `Generation/steps/cleaner/*`, проброс — `pipeline/{index,types}.ts`. |
+| `System/Generation/feature/TitleGenerationFeature.md` | ⚠️ Частично устарело | константы `TITLE_MAX_ATTEMPTS` нет; backoff 1500→1000; поток не через `BodyGeneration/pipeline.ts` | Title-шаг G6: секции 00–05, ≤60 без обрезки, 3 попытки → throw, `TitleOutput{title,model,fallback,files,cost}` — верно. Расхождения: попыток — `RETRY_DEFAULTS.validateAttempts` (константы `TITLE_MAX_ATTEMPTS` в коде нет), backoff 1000 (не 1500), поток — через `runGeneration` (не `BodyGeneration/pipeline.ts`). |
+| `System/Generation/feature/TitleParserFeature.md` | ⚠️ Частично устарело | выход парсера `Skills/title-examples.md` (файла нет) ≠ сид `Info_ForGeneration/title-examples.md` | Мини-парсер заголовков канала `webpuzat`: код — `title/titleParser/`, CLI `npm run parse:titles` — верно. Расхождение: парсер по умолчанию пишет в `Skills/title-examples.md` (файла нет), а сид читает `Info_ForGeneration/title-examples.md` — цепочка парсер→БД разорвана, копирование вручную. |
 
 ### plan/
 
-| Файл | Назначение |
-|---|---|
-| `System/Generation/plan/GenerationImprovePlan.md` | План улучшения G1..G7 (FSD-подпапки на шаг, `DraftJudge`, машина статусов). Реализован → см. канон |
-| `System/Generation/plan/CleanerAgentPlan.md` | План cleaner-as-agent/diff (G2). Реализован частично: в файле баннер (токены 45000, GLM→Qwen, без защиты секции 01 в коде) |
-| `System/Generation/plan/TitleGenerationPlan.md` | План title-шага (реализован; тело частично исторично — баннер в файле) |
-| `System/Generation/plan/TitleParserPlan.md` | План парсера заголовков (реализован; фото-фильтр плана в коде отсутствует) |
+| Файл | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|
+| `System/Generation/plan/GenerationImprovePlan.md` | ⚠️ Частично реализован | t 0.7/0.9/1.1→0.8/0.95/1.1; судья в коде слепой; cleaner diff-SEARCH/REPLACE (не весь промпт) | План улучшения G1..G7 реализован с изменениями: в коде t=0.8/0.95/1.1 + углы, судья слепой, cleaner — SEARCH/REPLACE (в плане t=0.7/0.9/1.1, судья видит t, cleaner возвращает весь промпт). См. канон. |
+| `System/Generation/plan/cleaner/CleanerAgentPlan.md` | ⚠️ Частично реализован | Qwen primary→GLM→Qwen; токены 15000→45000→25000 (G2 v3, рабочее дерево); цифры 15%→12% | План cleaner-as-agent/diff (G2) реализован частично (баннер в файле честен): раскладка `cleaner/` есть, guard есть; расхождения — модель GLM→Qwen (не Qwen primary), токены 45000→25000 в G2 v3 (не 15000), порог цифр 12% (не 15%). |
+| `System/Generation/plan/cleaner/CleanerRefactoringPlan.md` | ✅ Реализован | — (актуальное описание — `feature/cleaner/CleanerFeature.md`) | План рефакторинга G2 выполнен: cleaner только по секции 01 + смысловая часть EvalKit (`metrics`+`reasoning`), fail-fast без eval, guard/`percent` по 01 (floor), `CLEANER_MAX_TOKENS` 45000→25000; статика вычищена и пересидена, микропромпт — БД v5. Реализация: `steps/cleaner/` + проброс `pipeline → runGeneration → cleanPrompt`. |
+| `System/Generation/plan/TitleGenerationPlan.md` | ⚠️ Частично реализован | §8 clamp ≤60 и body-fallback отменены: >60→повтор, после 3 попыток throw | План title-шага реализован; тело §8 (clamp ≤60, fallback на первую строку) исторично — в коде >60 → следующая попытка, после 3 попыток throw. Баннер в файле актуализирует корректно. |
+| `System/Generation/plan/TitleParserPlan.md` | ⚠️ Частично реализован | фото-фильтр не реализован; путь `scripts/telegram/`→`title/titleParser/` | План парсера заголовков реализован с отступлением: путь в коде `title/titleParser/` (не `src/scripts/telegram/`), фото-фильтр плана в коде отсутствует; проблема пути выхода — как у TitleParserFeature. |
 
 ### refactoring/
 
-| Файл | Назначение |
-|---|---|
-| `System/Generation/refactoring/GenerationImproveRefactoringPlan.md` | План рефакторинга generation по блокам: честные model/fallback, fallback с контекстом + `withRetry`, title без body-fallback → throw, `loadRules` файлом целиком. Все пункты реализованы (бывш. опечатка `Generaton…` исправлена при переносе) |
-| `System/Generation/refactoring/GenerationImproveRefactoringFeature.md` | Отчёт о реализации тех блоков (+`#refactoring`) |
+| Файл | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|
+| `System/Generation/refactoring/GenerationImproveRefactoringPlan.md` | ✅ Реализован | — | План рефакторинга generation по блокам реализован: честные model/fallback, fallback с контекстом + `withRetry`, title без body-fallback → throw, `loadRules` файлом целиком. |
+| `System/Generation/refactoring/GenerationImproveRefactoringFeature.md` | ⚠️ Частично устарело | сниппеты: backoff 1500→1000; `withRetry` вокруг `chatTemp` ≠ код (retry внутри fallback) | Отчёт о реализации тех блоков (+`#refactoring`) — ядро верно; сниппеты с `backoffMs: 1500` и обёрткой `withRetry` вокруг `chatTemp` не совпадают с текущим кодом (backoff 1000, retry внутри `chatWithFallback`). |
 
 ## 6. Eval (код — `src/features/retrieval/eval/index.ts:13` `evalRetrieve()`; отчёты пишет в `System/Retrieval/eval/report/`)
 
-| Файл | Тип | Назначение |
-|---|---|---|
-| `System/Eval/feature/EvalKitFeature.md` | Feature (канон) | 1 прогон = 1 строка `EvalRun` + файл-отчёт; judge+zod, `evalChatJSONWithFallback`, `force`/`pipelineRunId`, trace 8 стадий, 4 шкалы 0–3 |
-| `System/Eval/plan/EvalKitPlan.md` | Plan (реализован) | План Retrieval Eval Kit (`eval/`, ключ `OPENROUTER_API_KEY_EVALKIT`) |
+| Файл | Тип | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|---|
+| `System/Eval/feature/EvalKitFeature.md` | Feature (канон) | ⚠️ Частично устарело | констант `JUDGE_ATTEMPTS/BACKOFF` нет (дефолты shared); в тексте «trace 5 стадий» (код: 8) | 1 прогон = 1 строка `EvalRun` + файл-отчёт; judge+zod, `evalChatJSONWithFallback`, `force`/`pipelineRunId`, trace 8 стадий, 4 шкалы 0–3 — верно. Расхождения: константы `JUDGE_ATTEMPTS/BACKOFF` удалены (дефолты shared 3/1000/3), в тексте встречается «trace по 5 стадиям». |
+| `System/Eval/plan/EvalKitPlan.md` | Plan (частично реализован) | ⚠️ Частично реализован | `tracker/final` отменены→единый `EvalRun`; trace 5→8; `RETRIEVE_TRACE` нет | План Retrieval Eval Kit реализован с изменениями: вместо отдельных `tracker/final` — единый отчёт + `EvalRun` всегда; trace 8 стадий (не 5), `RETRIEVE_TRACE` в `env.ts` отсутствует (trace — от `EVAL_KIT_ENABLED`). |
 
 ## 7. Pipeline (код — `src/features/pipeline/index.ts:17` `runPipeline()`)
 
-| Файл | Тип | Назначение |
-|---|---|---|
-| `System/Pipeline/feature/PipelineFeature.md` | Feature | Оркестратор 5 шагов: pick→retrieve→eval→generate→save; EvalRun всегда (`force`) |
-| `System/Pipeline/feature/PipelineRunFeature.md` | Feature | Корень прогона в БД: `PipelineRun`/`RetrievalBundle`, артефакты (`pipelineRunId`) |
-| `System/Pipeline/feature/PipelineCostsFeature.md` | Feature | Цены по шагам в БД: `PipelineRun.costs` Json (миграция `add_pipeline_run_costs`), `recordPipelineRunCost`, tracked-учёт + частичная цена упавших шагов, `GET /api/pipeline/run?id=` → `{costs}`, итог считает фронт (`sumStepCosts`) |
+| Файл | Тип | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|---|
+| `System/Pipeline/feature/PipelineFeature.md` | Feature | ⚠️ Частично устарело | `pillar`→`type` в схеме; флоу без `createPipelineRun/saveBundle/recordCost` | Оркестратор 5 шагов: pick→retrieve→eval→generate→save; EvalRun всегда (`force`) — порядок верен. Расхождения: поле `pillar` → в схеме `type`, флоу опускает `createPipelineRun`/`saveBundle`/`recordCost`. |
+| `System/Pipeline/feature/PipelineRunFeature.md` | Feature | ⚠️ Частично устарело | `pillar`→`type`; DI-список ≠ `PipelineDeps`; SQL snake_case ≠ camelCase | Корень прогона в БД: `PipelineRun`/`RetrievalBundle`, артефакты (`pipelineRunId`), `costs` Json — верно. Расхождения: `pillar` → `type` в схеме, DI-список в доке отсутствует в `PipelineDeps`, SQL со snake_case против camelCase колонок. |
+| `System/Pipeline/feature/PipelineCostsFeature.md` | Feature | ⚠️ Частично устарело | «eval параллельно» неверно (код ждёт eval); поля `evalResult` не существует | Цены по шагам в БД: `PipelineRun.costs` Json (миграция `add_pipeline_run_costs`), `recordPipelineRunCost`, tracked-учёт + частичная цена упавших шагов, `GET /api/pipeline/run?id=` → `{costs}`, итог считает фронт (`sumStepCosts`) — верно. Расхождения: eval НЕ параллелен (код ждёт eval до генерации), поля `evalResult` не существует. |
+| `System/Pipeline/feature/RefactoringPipelineFeature.md` | Feature | ✅ Актуально | — | Техническая заметка рефакторинга pipeline (п.5 якорь одним главным источником с маркерами и нормализацией, п.6 rerank-вето 0.25 без backfill, п.7 мягкий модификатор схемы best ±0.05 < fresh, п.12 proxy perType+paragraphDup; factCoverage удалён). Код — retrieval шаги assemble/rerank/spices/eval-proxy, generation `bundleSection`, cleaner v7 (ослаблен: NO_CHANGES запрещён при шуме eval). |
+| `System/Pipeline/PipelineImprovementPlan.md` | Plan | ✅ Реализован | — | План улучшений пайплайна по итогам аудита прогонов — выполнен полностью: п.1 (cleaner→только 01+eval), п.2–4 (данные), п.9 (few-shot), п.5 (дубль якоря в сборке убран, cleaner v7 ослаблен), п.6 (rerank 0.25 без backfill), п.7 (мягкий плюс схеме < fresh), п.12 (proxy perType/paragraphDup; factCoverage удалён по решению владельца) — см. `System/Pipeline/feature/RefactoringPipelineFeature.md`. Сверху scope: п.8 оставлен как есть по решению владельца, п.11 снят владельцем, п.13 SQL без подтверждения не делается, п.14 — параллельная итерация, §15/бывш. п.16 отложен. |
+| `System/Pipeline/PipelineImprovePresentation.md` | Презентация | ✅ Актуально | — | Короткая версия того же плана для собственника: что починили простыми словами и что это даёт финальному посту. Детали и основания — в `PipelineImprovementPlan.md` и `feature/RefactoringPipelineFeature.md`. |
+
+### Shared
+
+| Файл | Тип | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|---|
+| `System/Shared/Refactoring/RetryDefaultsRefactoring.md` | Рефакторинг | ✅ Актуально | — | Единый дефолт ретрая (`RETRY_DEFAULTS` 3/1000/3 в `shared/lib/net/with-retry.ts`), локальных retry-констант не осталось, параллельный recall, строгий eval→generation, дедлайны шагов — совпадает с кодом. *(Добавлено аудитом 10.12.2026 — в прежней карте отсутствовало.)* |
 
 ## 8. Frontend / Pipeline-Run (код — `src/features/pipeline-run/`, API в `src/app/api/`)
 
-| Файл | Тип | Назначение |
-|---|---|---|
-| `System/frontend/feature/FrontendPipelineFeature.md` | Feature (канон) | SSE-контракт, `emit`+цены, cleaner v2, angleId/pillars, judge cost/version, роуты `/api/anchors` + `/api/pipeline/run` (POST SSE + GET costs + DELETE) + `/api/summarize`, стор (localStorage), UI, копирование блока/карточки, скачивание HTML-снапшота, дедлайны без зависаний |
-| `System/frontend/plan/FrontendPipelinePlan.md` | Plan (реализован) | Полный план фичи: контракт SSE, поля, UI-структура, FSD-раскладка (имя файла при переносе: `fronten…` → `Frontend…`) |
+| Файл | Тип | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|---|
+| `System/frontend/feature/FrontendPipelineFeature.md` | Feature (канон) | ⚠️ Частично устарело | дедлайны 15/5/25→20/10/5 мин, кап 30 мин; backoff 1500→1000 | SSE-контракт без цены в событиях, роуты `/api/anchors` + `/api/pipeline/run` (POST SSE + GET costs + DELETE) + `/api/summarize`, стор (localStorage), UI, копирование, скачивание HTML-снапшота — верно. Расхождение: дедлайны в коде — root 20 мин, шаги 10/10/10/5 мин, кап стрима 30 мин (в доке 15/5/25). |
+| `System/frontend/plan/FrontendPipelinePlan.md` | Plan (частично реализован) | ⚠️ Частично реализован | «в БД ничего не пишем»→пишется `PipelineRun.costs`; `cost` убран из SSE; cleaner-токены 45000 | Полный план фичи реализован с изменениями: в плане «в БД ничего не пишем» и события с `cost/totalCost` — в коде цена пишется в `PipelineRun.costs` и читается GET'ом, из SSE-событий убрана; cleaner-токены 45000 (не 15000). |
 
 ## 9. Plan-only зоны и Prompt (кода нет — только спеки, в каждой шапка-баннер)
 
-| Файл | Назначение |
-|---|---|
-| `System/Validation/plan/ValidationPlan.md` | 5 тактов (черновик→self-check→исправление→повтор→финал) + 17 метрик, гейт `gate.ts`. НЕ РЕАЛИЗОВАНО |
-| `System/Validation/plan/ValidationPresentation.md` | Презентация валидации (дубль простым языком) |
-| `System/Metrics/plan/MetricsPlan.md` | 17 метрик: формулы/пороги/веса (1–4 детерм, 5 LLM, 6–10 детерм, 11–17 LLM-ранжирование). НЕ РЕАЛИЗОВАНО как система |
-| `System/Learning/plan/LearningPlan.md` | 3 слоя (правила/веса/эпизоды), жизненный цикл правила. НЕ РЕАЛИЗОВАНО (только Prisma-модели) |
-| `System/Learning/plan/LearningPresentation.md` | Презентация обучения |
-| `System/Accounting/plan/AccountingPlan.md` | Учёт после человека + 3 поста/день, износ knowledge/case. НЕ РЕАЛИЗОВАНО |
-| `System/Prompt/plan/PromptPlan.md` | Промпт-бук 00..09 (ранняя спека). ЧАСТИЧНО: секции материализовались в generation assemble; самокритика/17 метрик — нет |
+| Файл | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|
+| `System/Validation/plan/ValidationPlan.md` | 📋 План не реализован | `gate.ts`, такты и 17 метрик в `src/` отсутствуют | 5 тактов (черновик→self-check→исправление→повтор→финал) + 17 метрик, гейт `gate.ts`. `gate.ts` и тактов в `src/` нет. |
+| `System/Validation/plan/ValidationPresentation.md` | 📋 План не реализован | описанное в коде отсутствует полностью | Презентация валидации (дубль простым языком); в коде отсутствует всё описываемое. |
+| `System/Metrics/plan/MetricsPlan.md` | 📋 План не реализован | 17 метрик в коде нет (только eval-шкалы 0–3) | 17 метрик: формулы/пороги/веса. В коде только retrieval-eval (4 шкалы 0–3); имён метрик спеки в `src/` нет. |
+| `System/Learning/plan/LearningPlan.md` | 📋 План не реализован | `prisma.rule/weight/episode` в коде не используются (0 обращений) | 3 слоя (правила/веса/эпизоды), жизненный цикл правила. Модели `Rule/Weight/Episode` в Prisma есть, обращений `prisma.rule/weight/episode` в коде — 0. |
+| `System/Learning/plan/LearningPresentation.md` | 📋 План не реализован | кодом не поддержана | Презентация обучения; кодом не поддержана. |
+| `System/Accounting/plan/AccountingPlan.md` | 📋 План не реализован | учёта нет; `depletion` только читается, не инкрементится | Учёт после человека + 3 поста/день, износ knowledge/case. Учёта нет (`accounting` в `src/` — 0, `depletion` только читается/инициализируется). |
+| `System/Prompt/plan/PromptPlan.md` | ⚠️ Частично реализован | самокритика и 17 метрик не реализованы (секции 00..09 есть) | Промпт-бук 00..09 (ранняя спека). Секции материализовались в generation assemble (`SECTION_ORDER 00..09`), самокритика/17 метрик — нет; `src/prompts/index.ts` — заглушка. |
 
 ## 10. Корень, сырьё и артефакты
 
 ### Служебное / ТЗ
 
-| Файл | Тип | Назначение |
-|---|---|---|
-| `models.md` | Служебное | Реестр OpenRouter per-case: `chunking`/`retrieve` DeepSeek→GLM; `generation`/`title` GLM→DeepSeek→Qwen2; `cleaner` GLM→Qwen. Все с прибитым провайдером. Источник в коде — `src/config/model-registry.ts` |
-| `TZ/brief.md` | План/TЗ | Исходный бриф разработчику (26 строк): продукт Роман Пузат/Пузат.ру, 6 этапов, деплой, OpenRouter-only |
-| `TZ/README.md` | Служебное | Стартовый README (Python/contentgen-шаблон); его внутренние ссылки (`rag-guide.md`, `extras/…`) в репозитории отсутствуют — досуществующий битый набор |
+| Файл | Тип | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|---|
+| `models.md` | Служебное | ⚠️ Частично устарело | опущен `fallback2` у generation/title; текст про cleaner инвертирует основной/запасной | Реестр OpenRouter per-case: `chunking`/`retrieve` DeepSeek→GLM; `generation`/`title` GLM→DeepSeek→Qwen2; `cleaner` GLM→Qwen; все с прибитым провайдером; источник в коде — `src/config/model-registry.ts`. Расхождения: опущен `fallback2` у generation/title, текст про cleaner инвертирует основной/запасной vs таблицу и код. |
+| `TZ/brief.md` | План/TЗ | ⚠️ Частично устарело | обучение по правкам/отмена правила не реализованы (Learning — plan-only) | Задание разработчику: рабочее место копирайтера, обучение по правкам, отмена правила. Как спецификация частично не реализована (Learning — plan-only, см. §9). |
+| `TZ/README.md` | Служебное | ❌ Устарело | Python-шаблон и ссылки `rag-guide.md`/`extras/…` — файлов нет | Стартовый README (Python/contentgen-шаблон, `uv sync`, Anthropic) — против фактического TS-стека; внутренние ссылки (`rag-guide.md`, `extras/…`, `materials/sources.json`) в репозитории отсутствуют. |
 
 ### Сырьё чанкинга — `Facts:Case:Best/` (пути читают чанкеры; без изменений)
 
-| Файл | Тип | Куда нарезается |
-|---|---|---|
-| `Facts:Case:Best/Knowledge/KNOWLEDGE.md` | Контент | `knowledge` (окно 300–600, перекрытие ~12%) |
-| `Facts:Case:Best/Knowledge/KNOWLEDGE2.md` | Контент | `knowledge` (второй источник, multi-label pillar 1–3) |
-| `Facts:Case:Best/CASE.md` | Контент | `case` (CASE_0001…0069, полный износ + cooldown) |
-| `Facts:Case:Best/FACTS.md` | Контент | `fact` (F-0001…0071) |
-| `Facts:Case:Best/BEST.md` | Контент | `best` (64–67 эталонов, бывш. voice) |
-| `Facts:Case:Best/SWIPES.md` | Контент | `swipe` (56 шаблонов) |
-| `Facts:Case:Best/AUDIENCE.md` | Контент | `audience` (банк языка 40–65, 7 страхов) |
-| `Facts:Case:Best/TOPICS.md` | Контент | Справочник тем для `knowledge.topic` (также сидится в промпты) |
-| `Facts:Case:Best/PILLARS.md` | Промпт/правила | 4 пиллара + типы A–M (сидится в промпты) |
-| `Facts:Case:Best/VOICE.md` | Промпт/правила | Голос автора + S-схемы S1–S15 (чанкинг-энричмент + сид) |
-| `Facts:Case:Best/STANDARD.md` | Промпт/правила | Стандарты оформления (сидится) |
-| `Facts:Case:Best/GUARDRAILS.md` | Промпт/правила | Жёсткие запреты (сидится) |
+| Файл | Тип | Актуальность/реализация | Что устарело | Куда нарезается |
+|---|---|---|---|---|
+| `Facts:Case:Best/Knowledge/KNOWLEDGE.md` | Контент | 📦 Сырьё/промпт в коде | чанки KNOWLEDGE.md на диске отсутствуют (затёрты прогоном knowledge2) | `knowledge` (окно 300–600, перекрытие ~12%; читатель — `knowledge/config.ts` KNOWLEDGE_PATH). На диске сейчас только чанки из KNOWLEDGE2 (прогон knowledge2 затирает KNOW-####). |
+| `Facts:Case:Best/Knowledge/KNOWLEDGE2.md` | Контент | 📦 Сырьё/промпт в коде | — | `knowledge` (второй источник, multi-label pillar 1–3; диспетчер `knowledge2`). |
+| `Facts:Case:Best/CASE.md` | Контент | 📦 Сырьё/промпт в коде | — | `case` (68 чанков на диске, полный износ + cooldown; читатель — `case/config.ts`). |
+| `Facts:Case:Best/FACTS.md` | Контент | 📦 Сырьё/промпт в коде | — | `fact` (F-0001…0071; читатель — `fact/chunk.ts`). |
+| `Facts:Case:Best/BEST.md` | Контент | 📦 Сырьё/промпт в коде | — | `best` (64 эталона на диске, бывш. voice; читатель — `best/config.ts`). |
+| `Facts:Case:Best/SWIPES.md` | Контент | 📦 Сырьё/промпт в коде | — | `swipe` (56 шаблонов; читатель — `swipe/config.ts`). |
+| `Facts:Case:Best/AUDIENCE.md` | Контент | 📦 Сырьё/промпт в коде | — | `audience` (банк языка 40–65, 7 страхов; читатель — `audience/config.ts`). |
+| `Facts:Case:Best/TOPICS.md` | Контент | 📦 Сырьё/промпт в коде | — | Справочник тем для `knowledge.topic` (`knowledge/config.ts` TOPIC_REFERENCE_PATH); также сидится в промпты. |
+| `Facts:Case:Best/PILLARS.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | 4 пиллара + типы A–M; сидится в промпты (`seed-prompt-files.ts`), чанкер не читает. |
+| `Facts:Case:Best/VOICE.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | Голос автора + S-схемы S1–S15; сид + чанкинг-энричмент best (`best/llm-validating/config.ts`). |
+| `Facts:Case:Best/STANDARD.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | Стандарты оформления; сидится (`seed-prompt-files.ts`). |
+| `Facts:Case:Best/GUARDRAILS.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | Жёсткие запреты; сидится (`seed-prompt-files.ts`). |
 
 ### Промпты/правила — `Info_ForGeneration/` (сидятся в БД; без изменений)
 
-| Файл | Тип | Сидится |
-|---|---|---|
-| `Info_ForGeneration/CONTENT_LEVELS.md` | Промпт | да (L1–L4 Ханта) |
-| `Info_ForGeneration/LESSONS.md` | Промпт | да (правила L1–L10) |
-| `Info_ForGeneration/VOICE_FINGERPRINT.md` | Промпт | да (голос, 21 правило) |
-| `Info_ForGeneration/STYLE_TRANSLATION.md` | Промпт | да (словарь AI→Пузат) |
-| `Info_ForGeneration/PRODUCT_FACTS.md` | Контент | да; также источник чанкинга fact |
-| `Info_ForGeneration/title-examples.md` | Контент | да (выход парсера заголовков; ⚠️ парсер по умолчанию пишет в `Skills/title-examples.md` — копирование вручную) |
-| `Info_ForGeneration/Generation_Judge_Rules.md` | Промпт | да (судья G5: 10 правил) |
-| `Info_ForGeneration/Generation_Cleaner_Prompt.md` | Промпт | да (cleaner G2: SEARCH/REPLACE) |
-| `Info_ForGeneration/Markers/biomarkers.md` | Промпт | да (био-маркеры: возраст/семья/профессии/здоровье; также словарь regex-маркеров) |
-| `Info_ForGeneration/Markers/emotional_markers.md` | Промпт | да (эмоциональные маркеры; словарь regex-маркеров) |
-| `Info_ForGeneration/Markers/fear_markers.md` | Промпт | да (маркеры закрытия 7 страхов → `case.fearClosed`/`audience.fearType`; словарь regex) |
-| `Info_ForGeneration/Markers/anti_markers.md` | Промпт | да (анти-маркеры, −adaptability для L1–L2; словарь regex; также статика title) |
-| `Info_ForGeneration/Skills/SKILL.md` | Промпт | да (Humanizer v4) |
-| `Info_ForGeneration/Skills/copy-writing-principles.md` | Промпт | да |
-| `Info_ForGeneration/Skills/SKILL(Title_generation).md` | Промпт | да (title-скилл) |
-| `Info_ForGeneration/Skills/SKILL(copy-writing).md` | Промпт (агентный) | нет — кодом не используется |
-| `Info_ForGeneration/Skills/SKILL(copy-editing).md` | Промпт (агентный) | нет — кодом не используется |
-| `Info_ForGeneration/Skills/SKILL(angel-finder).md` | Промпт (агентный) | нет — кодом не используется (имя: `angel` = Angle Finder) |
-| `Info_ForGeneration/Skills/SKILL(complience-checker).md` | Промпт (агентный) | нет — кодом не используется (опечатка `complience` в имени сохранена) |
+Сид-список — `src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts` (20 файлов).
+
+| Файл | Тип | Актуальность/реализация | Что устарело | Сидится |
+|---|---|---|---|---|
+| `Info_ForGeneration/CONTENT_LEVELS.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (L1–L4 Ханта) |
+| `Info_ForGeneration/LESSONS.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (правила L1–L10) |
+| `Info_ForGeneration/VOICE_FINGERPRINT.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (голос, 21 правило) |
+| `Info_ForGeneration/STYLE_TRANSLATION.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (словарь AI→Пузат) |
+| `Info_ForGeneration/PRODUCT_FACTS.md` | Контент | 📦 Сырьё/промпт в коде | — | да; также источник чанкинга fact |
+| `Info_ForGeneration/title-examples.md` | Контент | 📦 Сырьё/промпт в коде | парсер пишет в `Skills/title-examples.md` (файла нет), сид читает эту версию | да (⚠️ парсер по умолчанию пишет в `Skills/title-examples.md` — копирование вручную) |
+| `Info_ForGeneration/Generation_Judge_Rules.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (судья G5: 10 правил) |
+| `Info_ForGeneration/Generation_Cleaner_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (cleaner G2: SEARCH/REPLACE) |
+| `Info_ForGeneration/Markers/biomarkers.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (био-маркеры; также словарь regex-маркеров) |
+| `Info_ForGeneration/Markers/emotional_markers.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (эмоциональные маркеры; словарь regex-маркеров) |
+| `Info_ForGeneration/Markers/fear_markers.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (маркеры закрытия 7 страхов → `case.fearClosed`/`audience.fearType`; словарь regex) |
+| `Info_ForGeneration/Markers/anti_markers.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (анти-маркеры; словарь regex; также статика title) |
+| `Info_ForGeneration/Skills/SKILL.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (Humanizer v4) |
+| `Info_ForGeneration/Skills/copy-writing-principles.md` | Промпт | 📦 Сырьё/промпт в коде | — | да |
+| `Info_ForGeneration/Skills/SKILL(Title_generation).md` | Промпт | 📦 Сырьё/промпт в коде | — | да (title-скилл) |
+| `Info_ForGeneration/Skills/SKILL(copy-writing).md` | Промпт (агентный) | ⚠️ Частично устарело | не сидится и не читается кодом (сидится `copy-writing-principles.md`) | нет — не в seed-списке, кодом не используется (сидится другой файл — `copy-writing-principles.md`) |
+| `Info_ForGeneration/Skills/SKILL(copy-editing).md` | Промпт (агентный) | ⚠️ Частично устарело | не сидится и не читается кодом | нет — не в seed-списке, кодом не используется |
+| `Info_ForGeneration/Skills/SKILL(angel-finder).md` | Промпт (агентный) | ⚠️ Частично устарело | не сидится и не читается кодом | нет — не в seed-списке, кодом не используется (имя: `angel` = Angle Finder) |
+| `Info_ForGeneration/Skills/SKILL(complience-checker).md` | Промпт (агентный) | ⚠️ Частично устарело | не сидится и не читается кодом | нет — не в seed-списке, кодом не используется (опечатка `complience` в имени сохранена) |
+
+### Данные для ручной чистки промптов
+
+| Файл | Тип | Актуальность/реализация | Что устарело | Назначение |
+|---|---|---|---|---|
+| `System/Generation/data/CleanedPromptsData.md` | Данные | 📦 Сырьё/промпт в коде | — | Unified-диффы всех правок cleaner (G1 assembled → G2 cleaned) по якорям CASE_0042/CASE_0053/KNOW-0006 — материал для однократной ручной чистки статических промпт-файлов (секции 02–07 из `PromptGenerationsFiles`); пути кода в шапке верны, сам файл — снимок данных, не норматив. |
 
 ### Артефакты (не доки; не перемещать — пути в коде)
 
-| Группа | Что это |
-|---|---|
-| `System/Retrieval/eval/report/*.md` | Отчёты retrieval-eval судьи по кейсам; путь захардкожен в `src/features/retrieval/eval/config.ts` |
-| `System/Generation/runs/generation-path-3.md` | Полный снапшот шагов 3 прогонов (33 842 строки) — историческая выборка, не норматив |
-| `System/Generation/runs/audit/audit.md` | Ручной аудит 11 якорей (старый vs новый путь) — входной материал канона generation |
-| `System/Generation/run.md` | Снапшот 4 постов со старой моделью вне реестра — историческая выборка |
+| Группа | Актуальность/реализация | Что устарело | Что это |
+|---|---|---|---|
+| `System/Retrieval/eval/report/*.md` (24 файла) | ✅ Актуально | — | Отчёты retrieval-eval судьи; формат совпадает с текущим `eval/report.ts`, путь захардкожен в `src/features/retrieval/eval/config.ts`. |
+| `System/Generation/runs/generation-path-3.md` | 🗄 Архив | модели в логе старше текущего реестра; углы без фильтра по пиллару | Полный снапшот шагов 3 прогонов (33 842 строки) — историческая выборка, не норматив (модели в логе старше текущего реестра). |
+| `System/Generation/runs/audit/audit.md` | 🗄 Архив | t=0.7/0.9/1.1 устарели; ссылки `old-cycle.md`/`new-cycle.md` отсутствуют | Ручной аудит 11 якорей (старый vs новый путь) — входной материал канона generation; температуры t=0.7/0.9/1.1 устарели. |
+| `System/Generation/run.md` | 🗄 Архив | модель прогона вне текущего реестра | Снапшот 4 постов со старой моделью вне реестра — историческая выборка. |
 
 ## 11. Архив `_archive/` (superseded; в шапке файла — чем заменён)
 
-| Файл | Заменён |
-|---|---|
-| `System/_archive/README.md` | — (индекс архива) |
-| `System/_archive/generation/featureGenerationImprove.md` | `Generation/feature/GenerationFeature.md` |
-| `System/_archive/generation/GenerationJudge_Cleaner_ImproveFeature.md` | `Generation/feature/GenerationFeature.md` (влита дельта) |
-| `System/_archive/generation/FeatureGeneration.md` | `Generation/feature/GenerationFeature.md` (v1) |
-| `System/_archive/generation/generationFeature.md` | `Generation/feature/GenerationFeature.md` (v1 дубль) |
-| `System/_archive/generation/GenerationPlan.md` | `Generation/feature/GenerationFeature.md` + `Generation/plan/GenerationImprovePlan.md` (v1 план) |
-| `System/_archive/generation/TitleSpec.md` | `Generation/feature/TitleGenerationFeature.md` |
-| `System/_archive/eval/EvalDBPlan.md` | `Eval/feature/EvalKitFeature.md` (`EvalRun`) |
-| `System/_archive/retrieval/RetrievalPlan.md` | `Retrieval/feature/RetrievalV6Feature.md` (ранний план v2) |
-| `System/_archive/retrieval/RetrievalVersion6Plan.md` | `Retrieval/plan/RetrievalV6FullPlan.md` (короткий дубль) |
-| `System/_archive/retrieval/RetrieveFeature.md` | `Retrieval/feature/RetrievalV6Feature.md` (копия от 30.11.2026) |
-| `System/_archive/retrieval/PresentationRetrieve.md` | `Retrieval/feature/RetrievalV6Feature.md` (презентация) |
-| `System/_archive/retrieval/flowState.md` | `Retrieval/feature/RetrievalV6Feature.md` (устаревшие стадии) |
-| `System/_archive/chunking/chunkPresentation.md` | `Chunking/plan/ChunkingArchitecturePlan.md` |
-
-### 3.9. Eval / Pipeline
-
-| Файл | Тип | Назначение и ключевые пункты |
-|---|---|---|
-| `System/Eval/EvalPlan.md` | План/TЗ | Retrieval Eval Kit: модуль `eval/`, 4 шкалы 0–3 (coherence/coverage/legibility/noise), composite=среднее, trace 8 стадий, ключ `OPENROUTER_API_KEY_EVALKIT`. |
-| `System/Eval/EvalDBPlan.md` | План/TЗ | Ранний план записи eval в БД (таблица `RetrieveTracking`, tracker/final) — **заменён** единой таблицей `EvalRun` (см. `Feature_EvalKit.md`). |
-| `System/Eval/Feature_EvalKit.md` | Фича-описание | Реализация EvalKit: 1 прогон = 1 строка `EvalRun` + файл-отчёт; judge+zod (v2), `evalChatJSONWithFallback` (deepseek→glm, fallback с ретраями), `force`/`pipelineRunId`, trace 8 стадий, `proxy`. |
-| `System/Pipeline/featurePipeline.md` | Фича-описание | Оркестратор 5 шагов: pick→retrieve→eval→generate→save. `src/features/pipeline/`, `pickAnchorByPillar`, EvalRun всегда (force). |
-| `System/Pipeline/PipelineRun.md` | Служебное | Запуск pipeline: `npm run pipeline -- PROOF [topic] [format]`; DI, поток 5 шагов, `pipelineRunId`. |
-| `System/Pipeline/features/FeaturePipelineCosts.md` | Фича-описание | Реализация цены по шагам в системе: `PipelineRun.costs` Json (миграция `add_pipeline_run_costs`), `recordPipelineRunCost`/`recordCost` в pipeline→Generation, tracked-учёт всех попыток + частичная цена упавших шагов из накопленных `partialCosts` (`recordCostOnce` идемпотентен; eval — через `err.cost`), `cost` убран из SSE-событий, чтение `GET /api/pipeline/run?id=` → `{costs}`, итог считает фронт (`sumStepCosts`). |
-
-### 3.9.1 Shared (рефакторинги)
-
-| Файл | Тип | Назначение и ключевые пункты |
-|---|---|---|
-| `System/Shared/Refactoring/RetryDefaultsRefactoring.md` | Рефакторинг | Единый дефолт ретрая на весь репозиторий (`RETRY_DEFAULTS` в `shared/lib/net/with-retry.ts`: attempts/backoff/validateAttempts), отмена HTTP-запросов через существующие корневые/шаговые `AbortController` без per-request таймаута, ускорение пайплайна (retrieval recall параллельно, eval параллельно со сборкой промпта, cleaner ждёт промис). Структура папки: `Feature/` (описания фич shared), `Refactoring/` (заметки рефакторингов), `Plan/` (планы). |
-
-### 3.10 Frontend / Pipeline-Run (дашборд, SSE)
-
-| Файл | Тип | Назначение и ключевые пункты |
-|---|---|---|
-| `System/frontend/frontendPipeline/frontenPipeline_Plan.md` | План/TЗ | Полный план фичи: контракт SSE-событий, поля, UI-структура, FSD-раскладка. |
-| `System/frontend/frontendPipeline/feature.md` | Фича-описание | Реализация: SSE-контракт, `emit`+`totalCost`, cost/usage, cleaner v2, angleId/pillars, judge cost/version, роуты `/api/anchors` + `/api/pipeline/run` (POST SSE + DELETE) + `/api/summarize` (stateless микро-summary, хардкод GLM), стор (localStorage), UI, копирование данных блока и всей карточки (в т.ч. в статичном снапшоте), скачивание HTML-снапшота, дедлайны без зависаний (gen 15 мин + по шагам, eval 5 мин, route 25 мин), карта файлов/env. |
+| Файл | Актуальность/реализация | Что устарело | Заменён |
+|---|---|---|---|
+| `System/_archive/README.md` | 🗄 Архив | — | — (индекс архива) |
+| `System/_archive/generation/featureGenerationImprove.md` | 🗄 Архив | — | `System/Generation/feature/GenerationFeature.md` |
+| `System/_archive/generation/GenerationJudge_Cleaner_ImproveFeature.md` | 🗄 Архив | — | `System/Generation/feature/GenerationFeature.md` (влита дельта) |
+| `System/_archive/generation/FeatureGeneration.md` | 🗄 Архив | — | `System/Generation/feature/GenerationFeature.md` (v1) |
+| `System/_archive/generation/generationFeature.md` | 🗄 Архив | — | `System/Generation/feature/GenerationFeature.md` (v1 дубль) |
+| `System/_archive/generation/GenerationPlan.md` | 🗄 Архив | — | `System/Generation/feature/GenerationFeature.md` + `System/Generation/plan/GenerationImprovePlan.md` (v1 план) |
+| `System/_archive/generation/TitleSpec.md` | 🗄 Архив | — | `System/Generation/feature/TitleGenerationFeature.md` |
+| `System/_archive/eval/EvalDBPlan.md` | 🗄 Архив | — | `System/Eval/feature/EvalKitFeature.md` (`EvalRun`) |
+| `System/_archive/retrieval/RetrievalPlan.md` | 🗄 Архив | — | `System/Retrieval/feature/RetrievalV6Feature.md` (ранний план v2) |
+| `System/_archive/retrieval/RetrievalVersion6Plan.md` | 🗄 Архив | — | `System/Retrieval/plan/RetrievalV6FullPlan.md` (короткий дубль) |
+| `System/_archive/retrieval/RetrieveFeature.md` | 🗄 Архив | — | `System/Retrieval/feature/RetrievalV6Feature.md` (копия от 30.11.2026) |
+| `System/_archive/retrieval/PresentationRetrieve.md` | 🗄 Архив | — | `System/Retrieval/feature/RetrievalV6Feature.md` (презентация) |
+| `System/_archive/retrieval/flowState.md` | 🗄 Архив | — | `System/Retrieval/feature/RetrievalV6Feature.md` (устаревшие стадии) |
+| `System/_archive/chunking/chunkPresentation.md` | 🗄 Архив | — | `System/Chunking/plan/ChunkingArchitecturePlan.md` |
 
 ---
 
-## 4. Блок `Facts:Case:Best/` — базовый контент-сырьё
-
-| Файл | Тип | Назначение и ключевые пункты |
-|---|---|---|
-| `Facts:Case:Best/Knowledge/KNOWLEDGE.md` | Контент/данные | Прозаическое ядро (биография/путь/бизнес Романа, ~1109 слов) → `knowledge`. Нарезка окном 300–600 слов (перекрытие ~12%). LLM извлекает facts 3–7 + topic; pillar/format=null. depletion=0. |
-| `Facts:Case:Best/Knowledge/KNOWLEDGE2.md` | Контент/данные | Второй источник ядра (`chunk knowledge2`, id с KNOW-0004). Multi-label pillar 1–3, режим `--pillars-only`. Матчинг по пересечению pillar. |
-| `Facts:Case:Best/CASE.md` | Контент/данные | 68–69 кейсов учеников (CASE_0001…0069) → `case`. Поля source/proof/date/topic/pillar(PROOF)/START/GOAL/ACTIONS/RESULT/INSIGHT/STEP; fearClosed 1–7; depletion/cooldown. Полный износ. |
-| `Facts:Case:Best/FACTS.md` | Контент/данные | 71 карточка-история про автора (F-0001…0071) → `fact`. Два формата карточек. Поля Период/Сцена/Контекст/Что произошло/Вывод/Эмоция/Можно публично/Запреты/Теги. canPublish yes/partial/no. |
-| `Facts:Case:Best/BEST.md` | Контент/данные | 64–67 эталонных «золотых» постов → `best` (бывш. voice). Поле Пиллар (HUMAN/METHOD/PROOF/TRUST), Формат A–M, S-схемы S1–S15, типы финалов, маркеры. Эталон стиля для few-shot. |
-| `Facts:Case:Best/SWIPES.md` | Контент/данные | 56 карточек-шаблонов чужих постов (5 секций) → `swipe`. META/КЛАССИФИКАЦИЯ/ТЕГИ/TEXT/РАЗБОР (whyItWorks/structure/patternsToBorrow/doNotCopy/adaptation). pillar HUMAN 42/METHOD 13/PROOF 1. |
-| `Facts:Case:Best/AUDIENCE.md` | Контент/данные | Банк живого языка аудитории 40–65 → `audience`. 7 страхов, фразы-узнавание дословно. 1 чанк ≈ 3 фразы. Основа `adaptability` и слота «узнавание». |
-| `Facts:Case:Best/TOPICS.md` | Контент/данные | Справочник тем/ниш для `knowledge.topic`. 8 базовых тем (контентные сайты, монетизация, обучение, трафик, делегирование, предпринимательство, реинвестирование, личный бренд). |
-| `Facts:Case:Best/PILLARS.md` | Промпт/правила | 4 пиллара (PROOF/METHOD/TRUST/HUMAN) + типы постов A–M. Ортогонально CONTENT_LEVELS и LESSONS. pillar: у best/swipe/case один, у knowledge 1–3. |
-| `Facts:Case:Best/VOICE.md` | Промпт/правила | Описание голоса/стиля Романа + каталог S-схем S1–S15 и типов финалов. Спокойная уверенность наставника, анти-иллюзии + маршрут. |
-| `Facts:Case:Best/STANDARD.md` | Промпт/правила | Стандарты оформления постов: заголовок ≤60, одна мысль на абзац, короткие предложения 6–12 слов, один финальный приём, без перебора оформления. |
-| `Facts:Case:Best/GUARDRAILS.md` | Промпт/правила | Жёсткие гарды: нельзя «гарантированно/100%/без усилий», выдуманные цифры/кейсы/регалии. Если факта нет — гипотеза/пример/вопрос/принцип. Безопасный микро-шаг = 10–30 мин с телефона. |
-
----
-
-## 5. Блок `Features(steps)/` — планы и фичи чанкинга
-
-### 5.1. Общий план чанкинга
-
-| Файл | Тип | Назначение и ключевые пункты |
-|---|---|---|
-| `Features(steps)/Chunking/ChunkingPlanMain.md` | План/TЗ | Главный план: пайплайн clean→chunk→validate→load→embed→llm, 6 типов. Per-type чанкер + общий `lib/` + `withRetry`. Весь контент в `text` (он же в вектор). Износ: knowledge по фактам, case полный, эталоны почти нет. |
-
-### 5.2. Чанкинг по типам
-
-| Файл | Тип | Назначение и ключевые пункты |
-|---|---|---|
-| `Features(steps)/Chunking/knowledge/knowledgePlan.md` | План/TЗ | План knowledge v2: BLOCK 300/600/500, OVERLAP 0.12, `KNOWLEDGE_TOPICS`, счётчик динамический, depletion=0. facts/factEmbeddings — LLM-проход. |
-| `Features(steps)/Chunking/knowledge/KnowledgeFeature.md` | Фича-описание | Реализация knowledge: окно 300–600 (цель 500), перекрытие 12%, KNOW-####. LLM facts 3–7 + topic + векторы. pillar/format=null. |
-| `Features(steps)/Chunking/case/case.md` | План/TЗ | Разбор структуры CASE.md: шапка отсекается, граница `## CASE_`, whitelist полей, text=6 секций. fearClosed/embedding=null. |
-| `Features(steps)/Chunking/case/casePlan.md` | План/TЗ | План case: EXPECTED_CASE_COUNT=68, CASE_FIELDS, TEXT_ORDER, fearClosed (7 страхов, заполнит LLM), load без canPublish, depletion=1.0. |
-| `Features(steps)/Chunking/case/CaseFeature.md` | Фича-описание | Реализация case: `CaseChunk` (id CASE_####, text, topic, pillar, fearClosed, depletion, cooldownUntil), SINGLE_LINE-защита, валидация V1–V9. |
-| `Features(steps)/Chunking/case/CaseFactsPlan.md` | План/TЗ | План добавления facts/factEmbeddings к case: 5 фактов, расширить `case/llm-validating`, `getChunksMissing` по facts===null. |
-| `Features(steps)/Chunking/case/CaseFactsFeature.md` | Фича-описание | Реализация case.facts: FACTS_MIN=MAX=5, LLM-проход + векторы фактов (ключ `OPENROUTER_API_KEY_EMBEDING`), очередь по facts===null. |
-| `Features(steps)/Chunking/facts/facts.md` | План/TЗ | Разбор чанкинга fact: два формата карточек (F-0001–0024 / F-0025–0071), canPublish yes/partial/no, PRODUCT_FACTS id=PF-0001. |
-| `Features(steps)/Chunking/facts/FactsFeature.md` | Фича-описание | Реализация fact (эталон per-type): общий `lib/` + `withRetry` (3 попытки), 71 FACTS + 27 PRODUCT_FACTS → 98 чанков, миграция `add_canpublish`. |
-| `Features(steps)/Chunking/best/bestPlan.md` | План/TЗ | План best: EXPECTED_BEST_COUNT=65, BEST_FIELDS, PILLAR_VALUES, валидация V1–V9, load upsert `{type:"best",...}`. |
-| `Features(steps)/Chunking/best/BestFeature.md` | Фича-описание | Реализация best (voice→best): id BEST-####, pillar/format из метаданных, sScheme/closingType/markers/embedding=null (LLM позже), 65 постов. |
-| `Features(steps)/Chunking/swipe/swipePlan.md` | План/TЗ | План swipe: EXPECTED_SWIPE_COUNT=56, граница `**ЕДИНАЯ КАРТОЧКА ПОСТА**`, SWIPE_FIELDS, секция 5 → 4 массива. |
-| `Features(steps)/Chunking/swipe/SwipeFeature.md` | Фича-описание | Реализация swipe: `SwipeChunk` (id SW-####, text, pillar, format, whyItWorks/structure/patternsToBorrow/doNotCopy), Json через `Prisma.JsonNull`. |
-| `Features(steps)/Chunking/audience/audiencePlan.md` | План/TЗ | План audience: `AudienceChunk` (id AUD-, text 3 фразы, emotion, fearType, phrases), fearType 1..7\|null, вектор — позже. |
-| `Features(steps)/Chunking/audience/AudienceFeature.md` | Фича-описание | Реализация audience: PHRASES_PER_CHUNK=3, emotion детерминированно, fearType 1–7 (LLM), 118 чанков, без вектора. |
-| `Features(steps)/Chunking/embeddings/embeddingPlan.md` | План/TЗ | План векторов: 624 чанка, размерность 4096, модель qwen, миграция `add_chunk_embedding`, `lib/embed/` skip-по-хэшу. |
-| `Features(steps)/Chunking/embeddings/EmbeddingsFeature.md` | Фича-описание | Универсальные эмбеддинги (pgvector) для 624 чанков: `chunkEmbedding vector(4096)`, модель `qwen/qwen3-embedding-8b`, батч 32, гейт `validate-embed.ts`. |
-| `Features(steps)/Chunking/llm-content/llmContent.md` | Промпт/правила | Карта LLM-заполняемых полей: case.fearClosed, best.sScheme/closingType/markers, audience.fearType, knowledge.facts/topic + как встроены в бандл/метрики/износ. |
-| `Features(steps)/Chunking/llm-content/llmContentPlan.md` | План/TЗ | План LLM-заполнения: общий клиент OpenRouter с фоллбэком, per-type валидация полей, запись одного поля по id, 3 повтора → null+failed. |
-| `Features(steps)/Chunking/llm-content/llmContentFeature.md` | Фича-описание | Реализация LLM-заполнения (167 чанков): `lib/llm/` (openrouter/with-fallback/concurrency), модели deepseek-v4.1-flash-1017→glm-5.3-flash, regex-маркеры 355 правил. |
-
-### 5.3. Retrieval / Generation (фичи)
-
-| Файл | Тип | Назначение и ключевые пункты |
-|---|---|---|
-| `Features(steps)/Retrieval/RetrieveFeature.md` | Фича-описание | Retrieval v2/v6: роли anchor/donor/case_proof/best/swipe/fact/audience, recall ≥0.55 K=120, `lib/rrf.ts`, depletion ≤0.7, MMR λ=0.7, rerank ядро+best/swipe, cap'ы, бюджет 50k. |
-| `Features(steps)/Generation/generationFeature.md` | Фича-описание | Генерация сырого поста из `BundleResult` + оркестратор pipeline. Промпт 10 секций `00..09`, `generateTitle` ≤60, `pickAnchorByPillar` `(1−depletion)^α`, EvalRun всегда. |
-
----
-
-## 6. Блок `Info_ForGeneration/` — промпты и правила
-
-### 6.1. Правила и уровни
-
-| Файл | Тип | Назначение и ключевые пункты |
-|---|---|---|
-| `Info_ForGeneration/CONTENT_LEVELS.md` | Промпт/правила | Уровни глубины L1–L4 (лестница Ханта): L1 40–50%, L2 30–35%, L3 10–15%, L4 5–10%. Серия 2–3 поста L1–L2; 3 L4 подряд запрещено. Уровень = угол подачи. |
-| `Info_ForGeneration/LESSONS.md` | Промпт/правила | Канонические правила L1–L10 из правок Романа. L2 заголовок ≤60, L7 простая лексика 40+, L9 подача цифр, L10 матрица роли кейса (cooldown 180/60/30). |
-| `Info_ForGeneration/VOICE_FINGERPRINT.md` | Промпт/правила | 21 структурное правило голоса Пузата: именуй сцену, договаривай референт, короткие предложения 6–12 слов, «вы» не «ты», один closing-приём. |
-| `Info_ForGeneration/STYLE_TRANSLATION.md` | Промпт/правила | Словарь «AI говорит → Пузат говорит»: корпоративное→разговорное, абстракция→конкретный страх, сложно→проще, бренд-термины. |
-| `Info_ForGeneration/Generation_Judge_Rules.md` | Промпт/правила | 10 правил судьи драфтов: живой язык 6–12 слов, без AI-паттернов, голос автора, без обещаний, целостность/финал, польза «И что», близость. |
-| `Info_ForGeneration/Generation_Cleaner_Prompt.md` | Промпт/правила | Микропромпт чистильщика промпта: ничего не теряем (числа/имена/даты ровно раз), секцию 01 не трогать, порядок 00..09 сохранять. |
-| `Info_ForGeneration/PRODUCT_FACTS.md` | Контент/данные | Паспорт проверенных продуктовых/числовых фактов (number-guard): цены/сроки/обороты; чего НЕ обещаем; TODO(Роман). |
-| `Info_ForGeneration/title-examples.md` | Контент/данные | Примеры заголовков (webpuzat/BEST/SWIPE) с разбором приёмов (образ/цифра/вопрос/контраст/признание). |
-
-### 6.2. Маркеры
-
-| Файл | Тип | Назначение и ключевые пункты |
-|---|---|---|
-| `Info_ForGeneration/Markers/biomarkers.md` | Промпт/правила | Био-маркеры (+ к human_factor): возраст 30–80, семья, профессии 40–65 (исключены айти/маркетолог/дизайнер), здоровье, география. |
-| `Info_ForGeneration/Markers/emotional_markers.md` | Промпт/правила | Эмоциональные маркеры (+ к human_factor): страхи, выгорание, сомнения, перелом/катарсис, радость без пафоса, семейный контекст. |
-| `Info_ForGeneration/Markers/fear_markers.md` | Промпт/правила | Маркеры закрытия 7 страхов (индексация case.fearClosed/audience.fearType). Каждый закрытый страх → + к adaptability. |
-| `Info_ForGeneration/Markers/anti_markers.md` | Промпт/правила | Анти-маркеры (− к adaptability для L1–L2): тех-жаргон, бизнес-абстракции, пенальти за доход >500к/мес. |
-
-### 6.3. Скиллы
-
-| Файл | Тип | Назначение и ключевые пункты |
-|---|---|---|
-| `Info_ForGeneration/Skills/SKILL.md` | Промпт/правила | Humanizer v4 — убрать паттерны ИИ-письма (§1–§22): постановка/ритм/раздувание/форматирование/остатки чата. |
-| `Info_ForGeneration/Skills/SKILL(copy-writing).md` | Промпт/правила | Написание конверсионных текстов с нуля: диагностика A/B/C, гейт 3 вопроса, принципы, No AI Tells, CTA-формулы. |
-| `Info_ForGeneration/Skills/copy-writing-principles.md` | Промпт/правила | Вырезка принципов copy-writing для постов (без лендинг-фреймворка): ясность/выгоды/конкретность/язык клиента, punch 1–2. |
-| `Info_ForGeneration/Skills/SKILL(copy-editing).md` | Промпт/правила | Редактирование текста через 7 проходов (Clarity/Voice/So What/Prove It/Concreteness/Emotion/Zero Risk), режимы A/B/C, экспертная панель. |
-| `Info_ForGeneration/Skills/SKILL(Title_generation).md` | Промпт/правила | Генерация одного заголовка ≤60 без кликбейта: главная мысль → 3–5 вариантов → лучший; 6 антипаттернов. |
-| `Info_ForGeneration/Skills/SKILL(angel-finder).md` | Промпт/правила | Angle Finder: генерация свежих углов/хуков (Direct/Translocate), 7 шагов, 20–26 карточек, топ-3. |
-| `Info_ForGeneration/Skills/SKILL(complience-checker).md` | Промпт/правила | Проверка direct-response на комплаенс (Meta/Google/TikTok/YouTube/ClickBank): классификация, 7 грехов FB, оценка X/10. |
-
----
-
-## 7. Блок `Features/` (пустой маркер)
-
-| Файл | Тип | Назначение и ключевые пункты |
-|---|---|---|
-| `Features/` | — | Папка-маркер без собственных .md (основное содержимое фич — в `Features(steps)/` и `System/`). |
-
----
-
-## 8. Служебные авто-отчёты (группы, без построчного описания)
-
-Эти файлы генерируются автоматически и пересоздаются при прогонах. Агентам обычно не нужно читать
-их целиком — достаточно знать, что они существуют и где.
-
-| Группа | Тип | Что это |
-|---|---|---|
-| `System/Retrieval/eval/report/*.md` | Служебное | Отчёты LLM-судьи retrieval по кейсам (CASE_00xx / KNOW-000x + дата). Прогон = файл. |
-| `System/Retrieval/runs/*.md` | Служебное | Снапшоты/бандлы прогонов retrieval (`KNOW-0001.bundle(version retrieve N)`, `new`) для сравнения версий. |
-| `System/Generation/runs/*.md` | Служебное | Прогоны генерации по кейсам (CASE_0033/0045, KNOW-0002). |
-| `**/.DS_Store` | Служебное | Метаданные macOS, игнорировать. |
-
----
-
-## 9. Сквозные сущности (глоссарий)
+## 12. Сквозные сущности (глоссарий)
 
 - **6 типов чанков:** `knowledge`, `case` (изнашиваемые ядра) + `fact`, `best` (бывш. voice), `swipe`, `audience` (эталоны).
 - **5 типов постов / 4 пиллара:** HUMAN / PROOF / METHOD / TRUST (+PROOF-«мой путь»); типы A–M.

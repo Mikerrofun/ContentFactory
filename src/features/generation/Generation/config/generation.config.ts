@@ -45,14 +45,16 @@ export const JUDGE_RULES_FILE = "Generation_Judge_Rules";
 // Имя микропромпта чистильщика в PromptGenerationsFiles (G2).
 export const CLEANER_PROMPT_FILE = "Generation_Cleaner_Prompt";
 
-// Вывод cleaner увеличен под большие SEARCH/REPLACE диффы (G2 v2).
-export const CLEANER_MAX_TOKENS = 45000;
+// Вывод cleaner под SEARCH/REPLACE диффы только по секции 01 (G2 v3).
+export const CLEANER_MAX_TOKENS = 25000;
 
-// Доля потери длины при чистке (0..1). Формула — здесь (G2 v2, для UI «что поменял + %»).
+// Доля потери длины при чистке (0..1), округлённая ВНИЗ до целого процента (G2 v3).
+// Floor — здесь, чтобы UI-formatPercent (round) не двоил округление.
 export function cleanerLossRatio(original: string, cleaned: string): number {
   if (original.length === 0) return 0;
   const drop = (original.length - cleaned.length) / original.length;
-  return Math.max(0, Math.min(1, drop));
+  const clamped = Math.max(0, Math.min(1, drop));
+  return Math.floor(clamped * 100) / 100;
 }
 
 // Вывод судьи (G5): обоснование по 10 правилам + JSON. С запасом, чтобы JSON не обрезался

@@ -4,7 +4,9 @@ import { CORE_TOP_K, RECALL_K } from "../../config/retrieval.config";
 import { prisma } from "../../lib/prisma";
 import { blendScore, fresh, prior } from "../../lib/rrf";
 import { cosine } from "../../lib/matching";
-import type { AnchorProfile, BestMarkers, CanPublish, ScoredChunk } from "../../types/retrieval.types";
+import { asMarkers } from "../../lib/markers";
+import { asStringArray, numArray, parseFactEmbeddings, parseVector, strArray } from "@/shared/lib/parse";
+import type { AnchorProfile, CanPublish, ScoredChunk } from "../../types/retrieval.types";
 
 interface RecallRow {
   id: string;
@@ -33,54 +35,8 @@ interface RecallRow {
   score: number;
 }
 
-function strArray(value: unknown): string[] | null {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : null;
-}
-
-function asStringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
-}
-
-function numArray(value: unknown): number[] | null {
-  return Array.isArray(value) ? value.filter((v): v is number => typeof v === "number") : null;
-}
-
-function markers(value: unknown): BestMarkers | null {
-  if (!value || typeof value !== "object") return null;
-  const m = value as Record<string, unknown>;
-  const arr = (k: string) => (Array.isArray(m[k]) ? (m[k] as unknown[]).filter((x): x is string => typeof x === "string") : []);
-  return { fear: arr("fear"), bio: arr("bio"), emotional: arr("emotional"), anti: arr("anti") };
-}
-
-function parseVector(text: string | null): number[] | null {
-  if (!text) return null;
-  try {
-    const parsed = JSON.parse(text) as unknown;
-    return Array.isArray(parsed) ? (parsed as number[]) : null;
-  } catch {
-    return null;
-  }
-}
-
-function parseFactEmbeddings(value: unknown): number[][] {
-  let raw = value;
-  if (typeof raw === "string") {
-    try {
-      raw = JSON.parse(raw);
-    } catch {
-      return [];
-    }
-  }
-  if (!Array.isArray(raw)) return [];
-  const out: number[][] = [];
-  for (const v of raw) {
-    if (Array.isArray(v)) out.push(v.filter((x): x is number => typeof x === "number"));
-  }
-  return out;
-}
-
 function toChunk(row: RecallRow): ScoredChunk {
-  const factVecs = parseFactEmbeddings(row.factEmbeddings);
+  const factVecs = parseFactEmbeddings(row.factEmbeddings) ?? [];
   return {
     id: row.id,
     type: row.type as ScoredChunk["type"],
@@ -91,7 +47,7 @@ function toChunk(row: RecallRow): ScoredChunk {
     closingType: row.closingType,
     format: row.format,
     fearClosed: numArray(row.fearClosed),
-    markers: markers(row.markers),
+    markers: asMarkers(row.markers),
     emotion: row.emotion,
     depletion: row.depletion,
     embedding: parseVector(row.embedding),

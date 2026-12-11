@@ -71,8 +71,44 @@ function renderFact(c: ScoredChunk): string {
   return lines.join("\n");
 }
 
+// Нормализация текста якоря (п.5): склеить дословно повторяющиеся абзацы внутри
+// самого якоря и обрезать обрывки предложений с краёв. Без переписывания и без
+// потери уникальной фактуры: абзац выкидываем только при точном повторе.
+export function normalizeAnchorText(text: string): string {
+  const seen = new Set<string>();
+  const kept: string[] = [];
+  for (const raw of text.split(/\n\s*\n/)) {
+    const p = raw.trim();
+    if (!p) continue;
+    const key = p.replace(/\s+/g, " ").toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(p);
+  }
+  let out = kept.join("\n\n");
+  // Обрывки с краёв: начало/конец, обрезанные посреди предложения (строчная буква
+  // на стыке с краем) — срезаем до первого/последнего завершённого предложения.
+  // Если завершённых предложений нет — текст не трогаем.
+  const firstSentenceEnd = out.search(/[.!?…]\s/);
+  if (firstSentenceEnd > 0 && /^[a-zа-яё]/.test(out)) {
+    out = out.slice(firstSentenceEnd + 2).trim();
+  }
+  const lastSentenceEnd = Math.max(out.lastIndexOf(". "), out.lastIndexOf("! "), out.lastIndexOf("? "));
+  if (lastSentenceEnd > 0 && /[a-zа-яё]$/.test(out.trim())) {
+    out = out.slice(0, lastSentenceEnd + 1).trim();
+  }
+  return out;
+}
+
 function renderUnit(unit: Unit, profile: AnchorProfile): string {
-  if (unit.role === "anchor") return `${SECTION_HEADERS.anchor}\n${profile.text}`;
+  if (unit.role === "anchor") {
+    return [
+      SECTION_HEADERS.anchor,
+      "=== НАЧАЛО ЯКОРЯ ===",
+      normalizeAnchorText(profile.text),
+      "=== КОНЕЦ ЯКОРЯ ===",
+    ].join("\n");
+  }
   const c = unit.chunk;
   if (!c) return "";
   switch (unit.role) {

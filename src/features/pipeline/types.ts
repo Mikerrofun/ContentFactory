@@ -3,7 +3,16 @@ import type { BundleResult, Trace } from "@/features/retrieval";
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
 import type { GeneratedPostMeta, GenerationResult, Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 import type { RunGenerationInput, RunGenerationOutput } from "@/features/generation/Generation";
+import type { EvalContext } from "@/features/generation/Generation/steps/cleaner/types";
+import type { EvalResult } from "@/features/retrieval/eval/types";
 import type { CostStep, PipelineObserver, RunMode } from "./events";
+
+// Из ответа EvalKit в cleaner уходит только смысловая часть: метрики + reasoning.
+// Модель/cost/reportPath/error — служебные, cleaner-у не нужны.
+export function toEvalContext(result: EvalResult | null): EvalContext | null {
+  if (!result?.ok || !result.metrics || !result.reasoning) return null;
+  return { metrics: result.metrics, reasoning: result.reasoning };
+}
 
 export type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 export type { CostStep, PipelineEvent, PipelineObserver, RunMode, RunStep } from "./events";
@@ -15,7 +24,7 @@ export interface PipelineDeps {
   onEvent?: PipelineObserver;
   pickAnchor?: (pillar: Pillar) => Promise<string>;
   retrieve?: (input: { anchorId: string; trace?: boolean }) => Promise<BundleResult>;
-  eval?: (result: BundleResult, trace: Trace | null, pipelineRunId?: string | null) => Promise<unknown>;
+  eval?: (result: BundleResult, trace: Trace | null, pipelineRunId?: string | null) => Promise<EvalResult | null>;
   createRun?: (meta: { pillar: Pillar; anchorId: string }) => Promise<string>;
   updateRun?: (
     id: string,

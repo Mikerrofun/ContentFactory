@@ -1,5 +1,5 @@
 // Оркестратор retrieval (v6): profile → recallCore → recallSpices → union → dedup →
-// depletion → gate → mmr(+audience) → rerank(core+best/swipe) → assemble.
+// depletion → gate → mmr(+audience) → rerank(core) → assemble.
 // Знает порядок шагов; шаги друг друга не импортируют. Считает ProxyMetrics → BundleResult.proxy.
 import { RECALL_GATE } from "./config/retrieval.config";
 import { rel } from "./lib/rrf";
@@ -52,7 +52,7 @@ export async function retrieveBundle(input: BundleInput, deps: RetrieveDeps = {}
   const afterGate = [...gated, ...survived.filter((c) => c.type === "audience")];
   // 6. MMR (по embedding-пулу; audience добавляется после MMR внутри шага).
   const mmr = (deps.selectMMR ?? selectMMR)(afterGate, profile);
-  // 7. RERANK (core + best/swipe, slot-preserving).
+  // 7. RERANK (только ядро knowledge/case; best/swipe — без rerank, см. rerank.ts).
   const reranked = await (deps.rerankCore ?? rerankCore)(profile.text, mmr);
 
   // 8. CAP → ASSEMBLE. Ядро/специи берём из ВЫЖИВШЕГО пула (после всех фильтров),

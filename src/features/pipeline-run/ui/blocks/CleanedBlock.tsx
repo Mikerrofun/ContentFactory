@@ -15,7 +15,7 @@ export function CleanedBlock({ data }: { data: CleanedData }) {
         {data.ok ? <Badge tone="blue">потеря {formatPercent(data.percent)}</Badge> : null}
         <span className="text-[11px] text-slate-600">«чисти смело»</span>
       </div>
-      <DiffView blocks={data.blocks} />
+      <DiffView blocks={data.blocks} ok={data.ok} />
       <div className="px-4 text-[11px] text-slate-600">Полный промпт не показываем — только изменения + метаданные.</div>
     </div>
   );

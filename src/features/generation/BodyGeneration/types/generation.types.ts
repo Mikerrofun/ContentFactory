@@ -53,10 +53,7 @@ export interface GenerationResult {
   format: string | null;
   model: string;
   fallback: boolean;
-  promptVersion: string;
   prompt?: AssembledPrompt;
-  // Какие промпт-файлы (имя + версия) использовались при генерации (body + title).
-  promptFiles: PromptFileRef[];
 }
 
 // DI-зависимости генерации тела.

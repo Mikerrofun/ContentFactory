@@ -1,5 +1,21 @@
 // Контракты cleaner-шага (G2): diff-блоки, применение, guard, зависимости.
+import type { EvalMetrics, JudgeScores } from "@/features/retrieval/eval/types";
 import type { ChatFn, ChatMessage } from "../../../BodyGeneration/lib/chat-types";
+
+// Смысловая часть ответа EvalKit по бандлу: метрики + reasoning судьи по шкалам.
+// Модель/cost/reportPath/error cleaner-у не передаются — это не про чистку бандла.
+export interface EvalContext {
+  metrics: EvalMetrics;
+  reasoning: Record<keyof JudgeScores, string>;
+}
+
+// Fail-fast без EvalKit: контекст отсутствует или метрики/reasoning пустые → явный throw
+// до первого LLM-вызова (cleaner «вслепую» не чистит).
+export function assertEvalContext(ctx: EvalContext | null | undefined): asserts ctx is EvalContext {
+  if (!ctx || !ctx.metrics || !ctx.reasoning) {
+    throw new Error("cleaner: отсутствует EvalKit-контекст (метрики/reasoning) — генерация невозможна без eval");
+  }
+}
 
 // Один SEARCH/REPLACE блок (формат Aider).
 export interface DiffBlock {
@@ -20,12 +36,13 @@ export interface GuardResult {
 }
 
 // Результат cleaner: ok=false → откат (prompt не пишем, cleanPrompt = assembled).
-// v2: блоки правок + доля потери + версия промпт-файла + maxTokens (для UI, не в БД).
+// v3: блоки правок + доля потери по секции 01 (floor до целого %, см. cleanerLossRatio)
+// + версия промпт-файла + maxTokens (для UI, не в БД).
 export interface CleanerResult {
   text: string;
   ok: boolean;
   blocks?: DiffBlock[]; // применённые SEARCH/REPLACE блоки (что поменял)
-  percent?: number; // доля потери длины (0..1); только при ok
+  percent?: number; // доля потери длины секции 01 (0..1, floor до %); только при ok
   version?: string; // fileVersion микропромпта cleaner
   maxTokens?: number; // лимит вывода cleaner
 }
@@ -37,10 +54,16 @@ export interface CleanerDeps {
   chat: ChatFn;
 }
 
-export type CleanerFn = (generatedPostId: string, chat: ChatFn, deps?: Partial<CleanerDeps>) => Promise<CleanerResult>;
+export type CleanerFn = (
+  generatedPostId: string,
+  chat: ChatFn,
+  evalContext: EvalContext,
+  deps?: Partial<CleanerDeps>,
+) => Promise<CleanerResult>;
 
 export interface CleanerMessageInput {
-  assembled: string;
+  bundleBody: string; // только тело секции 01
+  evalContext: EvalContext;
   cleanerPrompt: string;
   error: string | null;
   lastDiff: string | null;

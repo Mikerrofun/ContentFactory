@@ -6,6 +6,7 @@ import { collectUsedPromptFiles } from "../lib/prompt-file-usage";
 import { persistPrompts } from "../lib/persist-prompts";
 import { assembleStep } from "./steps/assemble";
 import { cleanPrompt } from "./steps/cleaner";
+import { assertEvalContext } from "./steps/cleaner/types";
 import { buildDraftLegend, generateDrafts } from "./steps/multi";
 import { judgeDrafts } from "./steps/judge";
 import {
@@ -50,6 +51,9 @@ async function withStepDeadline<T>(
 }
 
 export async function runGeneration(input: RunGenerationInput, deps: GenerationDeps = {}): Promise<RunGenerationOutput> {
+  // Страховка без EvalKit: падаем до G1/G2, а не чистим бандл «вслепую» (первичная проверка — в pipeline).
+  assertEvalContext(input.evalContext);
+
   // Корневой дедлайн всех LLM-вызовов прогона.
   const runAbort = new AbortController();
   const timer = setTimeout(() => runAbort.abort(), GEN_RUN_TIMEOUT_MS);
@@ -137,7 +141,7 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
         trackCost("cleaned")(r.cost ?? 0);
         return r;
       };
-      return doClean(flow.generatedPostId!, tracked);
+      return doClean(flow.generatedPostId!, tracked, input.evalContext);
     });
     flow.cleanPrompt = cleaned.text;
     if (cleaned.ok) {

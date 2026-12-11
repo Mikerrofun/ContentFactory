@@ -23,7 +23,12 @@ function bundle(): BundleResult {
         emotion: null, depletion: 0, embedding: null, factEmbeddings: null,
       },
     },
-    proxy: { typeCoverage: 0, nearDupSurvived: 0 },
+    proxy: {
+      typeCoverage: 0,
+      perType: { knowledge: 0, case: 0, fact: 0, best: 0, swipe: 0, audience: 0 },
+      nearDupSurvived: 0,
+      paragraphDupSurvived: 0,
+    },
   };
 }
 

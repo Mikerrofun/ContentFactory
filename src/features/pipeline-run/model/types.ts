@@ -49,7 +49,12 @@ export interface BundleData {
   chunks: ContextChunkView[];
   composition: Record<string, number>;
   counters: Record<string, number>;
-  proxy: { typeCoverage: number; nearDupSurvived: number };
+  proxy: {
+    typeCoverage: number;
+    perType: Record<string, number>;
+    nearDupSurvived: number;
+    paragraphDupSurvived: number;
+  };
   truncated: boolean;
   trace: TraceStage[] | null;
 }

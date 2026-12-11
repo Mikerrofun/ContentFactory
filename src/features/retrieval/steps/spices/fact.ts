@@ -2,7 +2,8 @@
 // Контент-фильтрацию (что можно/нельзя писать) НЕ делаем — это дело промпта/генерации.
 import { prisma } from "../../lib/prisma";
 import type { AnchorProfile, CanPublish, ScoredChunk } from "../../types/retrieval.types";
-import { asStringArray, makeChunk, parseVector, scoreSpice, strArray } from "./common";
+import { asStringArray, parseVector, strArray } from "@/shared/lib/parse";
+import { makeChunk, scoreSpice } from "./common";
 
 interface FactRow {
   id: string;

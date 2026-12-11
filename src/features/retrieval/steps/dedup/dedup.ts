@@ -5,6 +5,7 @@
 // Пары > τ → оставляем одну (высший score). audience — вне дедупа (нет вектора).
 import { DEDUP_TAU, TEXT_DEDUP_TAU } from "../../config/retrieval.config";
 import { cosine } from "../../lib/matching";
+import { tokens } from "@/shared/lib/parse";
 import type { ScoredChunk } from "../../types/retrieval.types";
 
 function isAudience(c: ScoredChunk): boolean {
@@ -26,11 +27,6 @@ function factDup(a: ScoredChunk, b: ScoredChunk): boolean {
   let best = 0;
   for (const x of fa) for (const y of fb) best = Math.max(best, cosine(x, y));
   return best > DEDUP_TAU;
-}
-
-// Токены текста (unicode-буквы/цифры, lower).
-function tokens(text: string): Set<string> {
-  return new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
 }
 
 // Канал 3: token-Jaccard (вербатим-абзацы). audience пропускаем.

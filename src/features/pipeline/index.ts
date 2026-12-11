@@ -7,6 +7,7 @@ import { runGeneration } from "@/features/generation/Generation";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
 import { createPipelineRun, recordPipelineRunCost, updatePipelineRun } from "./lib/pipeline-run";
 import { saveRetrievalBundle } from "./lib/persist-bundle";
+import { toEvalContext } from "./types";
 import type { PipelineDeps, PipelineOutput, Pillar } from "./types";
 import type { GenerationResult } from "@/features/generation/BodyGeneration/types/generation.types";
 import type { PipelineEvent, RunStep } from "./events";
@@ -59,15 +60,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
 
     // Строго по шагам: eval завершается (событие/цена/статус) до старта генерации.
     lastStep = "eval";
-    type Evaluation = {
-      ok?: boolean;
-      metrics?: { coherence: number; coverage: number; legibility: number; noise: number; composite: number } | null;
-      reasoning?: Record<string, string> | null;
-      judgeModel?: string | null;
-      error?: string | null;
-      cost?: number;
-    } | null;
-    const evaluation = (await runEval(bundle, bundle.trace ?? null, runId)) as Evaluation;
+    const evaluation = await runEval(bundle, bundle.trace ?? null, runId);
     if (typeof evaluation?.cost === "number") await recordCost(runId, "eval", evaluation.cost);
     emit({
       type: "eval",
@@ -83,6 +76,13 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
     });
     await updateRun(runId, { status: "evaluated" });
 
+    // Fail-fast без EvalKit: cleaner чистит бандл по заключению eval — без него генерация
+    // не стартует (цена eval уже записана выше, run упадёт в failed существующим catch).
+    const evalContext = toEvalContext(evaluation);
+    if (!evalContext) {
+      throw new Error(`eval: нет EvalKit-контекста для cleaner (ok=${evaluation?.ok ?? "null"}, error=${evaluation?.error ?? "—"})`);
+    }
+
     const gen = await makeGeneration(
       {
         pipelineRunId: runId,
@@ -93,6 +93,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
         description: topic ?? "",
         bundle,
         trace,
+        evalContext,
       },
       { chat: deps.chat, onEvent: emit, recordCost: (step, cost) => recordCost(runId, step, cost) },
     );
@@ -106,8 +107,6 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       format: format ?? null,
       model: gen.model,
       fallback: gen.fallback,
-      promptVersion: "",
-      promptFiles: [],
     };
 
     emit({
@@ -152,7 +151,6 @@ async function main() {
   console.log(JSON.stringify({
     model: out.result.model,
     fallback: out.result.fallback,
-    promptVersion: out.result.promptVersion,
   }, null, 2));
 }
 

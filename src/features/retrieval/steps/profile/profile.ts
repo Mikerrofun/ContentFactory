@@ -1,6 +1,8 @@
 // Шаг 0. Профиль якоря — «запрос» для обоих трактов. Вектор якоря читаем из БД (не считаем).
 import { prisma } from "../../lib/prisma";
-import type { AnchorProfile, BestMarkers, CoreType } from "../../types/retrieval.types";
+import { asMarkers } from "../../lib/markers";
+import { asStringArray, numArray, parseFactEmbeddings, parseVector } from "@/shared/lib/parse";
+import type { AnchorProfile, CoreType } from "../../types/retrieval.types";
 
 interface ProfileRow {
   id: string;
@@ -17,49 +19,6 @@ interface ProfileRow {
   depletion: number;
   embedding: string | null;
   factEmbeddings: unknown;
-}
-
-function asNumberArray(value: unknown): number[] {
-  return Array.isArray(value) ? value.filter((v): v is number => typeof v === "number") : [];
-}
-
-function asStringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
-}
-
-function asMarkers(value: unknown): BestMarkers | null {
-  if (!value || typeof value !== "object") return null;
-  const m = value as Record<string, unknown>;
-  const arr = (k: string) => (Array.isArray(m[k]) ? (m[k] as unknown[]).filter((x): x is string => typeof x === "string") : []);
-  return { fear: arr("fear"), bio: arr("bio"), emotional: arr("emotional"), anti: arr("anti") };
-}
-
-function parseVector(text: string | null): number[] | null {
-  if (!text) return null;
-  try {
-    const parsed = JSON.parse(text) as unknown;
-    return Array.isArray(parsed) ? (parsed as number[]) : null;
-  } catch {
-    return null;
-  }
-}
-
-// factEmbeddings — Json (массив векторов) или строка. Приводим к number[][] | null.
-function parseFactEmbeddings(value: unknown): number[][] | null {
-  let raw = value;
-  if (typeof raw === "string") {
-    try {
-      raw = JSON.parse(raw);
-    } catch {
-      return null;
-    }
-  }
-  if (!Array.isArray(raw)) return null;
-  const out: number[][] = [];
-  for (const v of raw) {
-    if (Array.isArray(v)) out.push(v.filter((x): x is number => typeof x === "number"));
-  }
-  return out.length > 0 ? out : null;
 }
 
 export async function buildProfile(anchorId: string): Promise<AnchorProfile> {
@@ -86,7 +45,7 @@ export async function buildProfile(anchorId: string): Promise<AnchorProfile> {
     sScheme: row.sScheme,
     closingType: row.closingType,
     format: row.format,
-    fearClosed: asNumberArray(row.fearClosed),
+    fearClosed: numArray(row.fearClosed) ?? [],
     markers: asMarkers(row.markers),
     emotion: row.emotion,
     depletion: row.depletion,

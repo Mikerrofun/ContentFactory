@@ -1,7 +1,9 @@
 // Специя best (эталон стиля): recall → chunkSim → единый score (без sem-гейта/капа/rerank).
 import { prisma } from "../../lib/prisma";
 import type { AnchorProfile, ScoredChunk } from "../../types/retrieval.types";
-import { asMarkers, asStringArray, makeChunk, parseVector, scoreSpice } from "./common";
+import { asMarkers } from "../../lib/markers";
+import { asStringArray, parseVector } from "@/shared/lib/parse";
+import { makeChunk, scoreSpice } from "./common";
 
 interface BestRow {
   id: string;

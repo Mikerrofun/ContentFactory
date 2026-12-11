@@ -59,7 +59,7 @@ src/features/generation/
 │     ├─ cleaner/ index.ts, input.ts, prompt.ts, diff.ts, applicator.ts, guard.ts, types.ts ← G2 diff-агент
 │     ├─ multi/   index.ts, types.ts ← G3: 3 параллельных драфта (слот = только t+метка, инструкция — из пула углов)
 │     └─ judge/   index.ts, step.ts, draft-judge.ts, types.ts ← G4 (DraftJudge) + G5 (2 парных шага)
-├─ title/                           ← соседний подмодуль (НЕ steps/title): G6 вызывает ../title; парсер — title/titpeParser/
+├─ title/                           ← соседний подмодуль (НЕ steps/title): G6 вызывает ../title; парсер — title/titleParser/
 ├─ lib/persist-prompts.ts, prompt-file-usage.ts
 └─ BodyGeneration/                  (фундамент + legacy single-shot CLI без записи в БД)
 ```
