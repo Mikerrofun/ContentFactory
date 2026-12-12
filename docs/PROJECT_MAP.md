@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 11.12.2026): 138 `.md` в `docs/`; 28 автоотчётов (27 `eval/report/`
+Покрытие (пересчёт 12.12.2026): 140 `.md` в `docs/`; 28 автоотчётов (27 `eval/report/`
 + 2 `Generation/runs/`) сгруппированы в §10, остальные перечислены по точным путям в §2–§11.
 
 ## 0. Легенда типов
@@ -45,8 +45,8 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (110 строк, без служебного `.gitkeep`):
-✅ Актуально 5 · ✅ Реализован 5 · ⚠️ Частично устарело 27 · ⚠️ Частично реализован 15 ·
+Сводка аудита по строкам таблиц §2–§11 (112 строк, без служебного `.gitkeep`):
+✅ Актуально 6 · ✅ Реализован 6 · ⚠️ Частично устарело 27 · ⚠️ Частично реализован 15 ·
 ❌ Устарело 6 · 📋 Не реализован 6 · 🗄 Архив 17 · 📦 28.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
@@ -197,6 +197,7 @@ docs/
 |---|---|---|---|
 | `System/Generation/feature/GenerationFeature.md` | ⚠️ Частично устарело | §4.4 описывает cleaner по всему assembled — актуально по `feature/cleaner/CleanerFeature.md` (G2 v3: только секция 01 + EvalContext); retry судьи 2→3 (дефолт) | **КАНОН.** Слияние базы G1–G7 + judge/cleaner-дельты: слепой судья (без t/угла), пул `DRAFT_ANGLES` (6 углов ×2 пиллара, фильтр по пиллару + seed=`generatedPostId`, t=0.8/0.95/1.1), cleaner diff-агент SEARCH/REPLACE (guard длина≤30%/цифры≤12% по телу 01), json-парсинг судьи, G7 пишет реальную модель победителя, цены шагов → `PipelineRun.costs` — верно. Расхождения: §4.4 — исторический контракт cleaner по всему assembled (актуальная механика G2 v3 — `feature/cleaner/CleanerFeature.md`); retry судьи — дефолт 3 (не 2). |
 | `System/Generation/feature/cleaner/CleanerFeature.md` | ✅ Актуально | — | Техническая заметка G2: cleaner получает `EvalContext`, read-only `anchorContext` и редактируемую часть секции 01 (`splitBundleBody` → `editableBundle`); `applyDiffBlocks` и `checkGuard` не видят якорь; в `guard.ts` защита маркеров якоря, фильтр URL/`[ID]` в цифрах и `BLOCK_HEADER` по `[ID]`; `CLEANER_MAX_TOKENS=25000`, `percent` floor по 01, fail-fast без eval. Код — `Generation/steps/cleaner/*`, проброс — `pipeline/{index,types}.ts` и `Generation/index.ts`. |
+| `System/Generation/feature/StyleDiversityFeature.md` | ✅ Актуально | — | Разнообразие подачи постов: в `PILLARS.md` удалены буквенные форматы, оставлены 4 абстракции стиля на пиллар; в `VOICE.md` удалены линейные S-схемы/шаблонные CTA; `roleSection` приглашает выбрать направление подачи без `input.format`; антипаттерны финалов/форматов — в `anti_markers.md`; тексты пересижены в `PromptGenerationsFiles` (+1 версия). Код — `BodyGeneration/prompt/base/sections.ts`, сид — `seed-prompt-files.ts`. |
 | `System/Generation/feature/TitleGenerationFeature.md` | ⚠️ Частично устарело | константы `TITLE_MAX_ATTEMPTS` нет; backoff 1500→1000; поток не через `BodyGeneration/pipeline.ts` | Title-шаг G6: секции 00–05, ≤60 без обрезки, 3 попытки → throw, `TitleOutput{title,model,fallback,files,cost}` — верно. Расхождения: попыток — `RETRY_DEFAULTS.validateAttempts` (константы `TITLE_MAX_ATTEMPTS` в коде нет), backoff 1000 (не 1500), поток — через `runGeneration` (не `BodyGeneration/pipeline.ts`). |
 | `System/Generation/feature/TitleParserFeature.md` | ⚠️ Частично устарело | выход парсера `Skills/title-examples.md` (файла нет) ≠ сид `Info_ForGeneration/title-examples.md` | Мини-парсер заголовков канала `webpuzat`: код — `title/titleParser/`, CLI `npm run parse:titles` — верно. Расхождение: парсер по умолчанию пишет в `Skills/title-examples.md` (файла нет), а сид читает `Info_ForGeneration/title-examples.md` — цепочка парсер→БД разорвана, копирование вручную. |
 
@@ -209,6 +210,7 @@ docs/
 | `System/Generation/plan/cleaner/CleanerRefactoringPlan.md` | ✅ Реализован | — (актуальное описание — `feature/cleaner/CleanerFeature.md`) | План рефакторинга G2 выполнен: cleaner только по секции 01 + смысловая часть EvalKit (`metrics`+`reasoning`), fail-fast без eval, guard/`percent` по 01 (floor), `CLEANER_MAX_TOKENS` 45000→25000; статика вычищена и пересидена, микропромпт — БД v5. Реализация: `steps/cleaner/` + проброс `pipeline → runGeneration → cleanPrompt`. |
 | `System/Generation/plan/TitleGenerationPlan.md` | ⚠️ Частично реализован | §8 clamp ≤60 и body-fallback отменены: >60→повтор, после 3 попыток throw | План title-шага реализован; тело §8 (clamp ≤60, fallback на первую строку) исторично — в коде >60 → следующая попытка, после 3 попыток throw. Баннер в файле актуализирует корректно. |
 | `System/Generation/plan/TitleParserPlan.md` | ⚠️ Частично реализован | фото-фильтр не реализован; путь `scripts/telegram/`→`title/titleParser/` | План парсера заголовков реализован с отступлением: путь в коде `title/titleParser/` (не `src/scripts/telegram/`), фото-фильтр плана в коде отсутствует; проблема пути выхода — как у TitleParserFeature. |
+| `System/Generation/plan/StyleDiversityPlan.md` | ✅ Реализован | контрольный прогон генерации (шаг §4.3 плана) не запускался — проверка ограничена тестами сборки, typecheck и сверкой БД по хешу | План устранения однотипности постов: 4 мягких примера стиля на каждый пиллар в `PILLARS.md` (на базе `best`-чанков и `DRAFT_ANGLES`), чистка жёстких рамок в `VOICE.md`/`STANDARD.md`, обновление `roleSection` в `sections.ts` и пересид БД. Реализовано: в `PILLARS.md` старые буквенные форматы удалены полностью, оставлены только примеры стиля как абстракции подачи; в `VOICE.md` удалены линейные S-схемы/шаблонные CTA-финалы, остались голос и ориентиры; смягчения в `STANDARD.md`, антипаттерны финалов/форматов вынесены в `anti_markers.md`; `roleSection` (`sections.ts`) приглашает выбрать направление подачи без буквенных форматов + тест; пересид выполнен точечно по 4 обновлённым файлам (+1 версия). |
 
 ### refactoring/
 
@@ -282,8 +284,8 @@ docs/
 | `Facts:Case:Best/SWIPES.md` | Контент | 📦 Сырьё/промпт в коде | — | `swipe` (56 шаблонов; читатель — `swipe/config.ts`). |
 | `Facts:Case:Best/AUDIENCE.md` | Контент | 📦 Сырьё/промпт в коде | — | `audience` (банк языка 40–65, 7 страхов; читатель — `audience/config.ts`). |
 | `Facts:Case:Best/TOPICS.md` | Контент | 📦 Сырьё/промпт в коде | — | Справочник тем для `knowledge.topic` (`knowledge/config.ts` TOPIC_REFERENCE_PATH); также сидится в промпты. |
-| `Facts:Case:Best/PILLARS.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | 4 пиллара + типы A–M; сидится в промпты (`seed-prompt-files.ts`), чанкер не читает. |
-| `Facts:Case:Best/VOICE.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | Голос автора + S-схемы S1–S15; сид + чанкинг-энричмент best (`best/llm-validating/config.ts`). |
+| `Facts:Case:Best/PILLARS.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | 4 пиллара + примеры стиля (абстракции подачи, без буквенных форматов); сидится в промпты (`seed-prompt-files.ts`), чанкер не читает. |
+| `Facts:Case:Best/VOICE.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | Голос автора и ориентиры подачи (без линейных S-схем); сид + чанкинг-энричмент best (`best/llm-validating/config.ts`). |
 | `Facts:Case:Best/STANDARD.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | Стандарты оформления; сидится (`seed-prompt-files.ts`). |
 | `Facts:Case:Best/GUARDRAILS.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | Жёсткие запреты; сидится (`seed-prompt-files.ts`). |
 
@@ -352,7 +354,7 @@ docs/
 ## 12. Сквозные сущности (глоссарий)
 
 - **6 типов чанков:** `knowledge`, `case` (изнашиваемые ядра) + `fact`, `best` (бывш. voice), `swipe`, `audience` (эталоны).
-- **5 типов постов / 4 пиллара:** HUMAN / PROOF / METHOD / TRUST (+PROOF-«мой путь»); типы A–M.
+- **5 типов постов / 4 пиллара:** HUMAN / PROOF / METHOD / TRUST (+PROOF-«мой путь»); подача — примеры стиля по пилларам.
 - **17 метрик / 5 тактов:** спеки Этапов 2–4 (plan-only; в коде — только retrieval-eval шкалы 0–3).
 - **Retrieval v6:** recall → rrf → depletion → mmr → rerank → assemble; бюджет 50k токенов.
 - **Generation G1–G7:** assemble → cleaner(diff) → multi×3 → judge×2 → title → persist; статусы `assembled→cleaned→drafted→judged→titled→done/failed`.

@@ -100,6 +100,15 @@ test("assemblePrompt: пустые файлы не ломают сборку", (
   assert.ok(prompt.sections.some((s) => s.id === "01"));
 });
 
+test("roleSection (00): примеры стиля без буквенных форматов", () => {
+  const withFormat = buildSections(fullFiles(), input({ format: "A" })).find((s) => s.id === "00")!;
+  assert.ok(withFormat.body.includes("примеры стиля"));
+  assert.ok(!withFormat.body.includes("Формат-подсказка:"));
+  assert.ok(!withFormat.body.includes("выбери сам из A–M"));
+  const noFormat = buildSections(fullFiles(), input({ format: null })).find((s) => s.id === "00")!;
+  assert.ok(noFormat.body.includes("примеры стиля"));
+});
+
 test("assemblePrompt: без подсчёта токенов и обрезки (секции не теряются)", () => {
   const files = fullFiles();
   for (const name of [...files.keys()]) files.set(name, "x".repeat(5000));

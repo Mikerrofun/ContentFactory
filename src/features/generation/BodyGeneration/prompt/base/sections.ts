@@ -4,9 +4,7 @@ import type { GenerationInput, PromptSection } from "../../types/generation.type
 import { SECTION_HEADERS, SECTION_JOIN } from "../../config/generation.config";
 
 export function roleSection(input: GenerationInput): PromptSection {
-  const formatLine = input.format
-    ? `Формат: ${input.format} (из A–M, PILLARS).`
-    : "Формат: выбери сам из A–M (PILLARS).";
+  const styleLine = "Стиль: для выбранного пиллара в PILLARS есть примеры стиля — абстракции подачи. Выбери одно направление, их комбинацию или нестандартный собственный заход под якорь; буквенные форматы и линейные схемы не навязываются.";
   const body = [
     "Ты — автор Telegram-постов Романа Пузата. Пишешь как живой человек для аудитории 40–65.",
     "Главный страх аудитории: «не справлюсь — не освою».",
@@ -14,10 +12,10 @@ export function roleSection(input: GenerationInput): PromptSection {
     "Задача: написать ОДИН сырой пост, раскрывающий ЯКОРЬ из секции 01 (главный источник). Бандл фактуры — поддержка: тему, факты и примеры оттуда не брать, если их нет в якоре.",
     "Заголовок НЕ пишем — он генерируется отдельным шагом. Только тело поста.",
     `Пиллар: ${input.pillar}.`,
-    formatLine,
+    styleLine,
     `Описание/тема: ${input.description}`,
     "",
-    "Правила: одна главная мысль → один вывод → один шаг. Без выдуманных фактов/цифр. Без гарантий.",
+    "Правила: одна главная мысль; подача и финал — по выбранному стилю и якорю, без навязанного урока. Без выдуманных фактов/цифр. Без гарантий.",
   ].join("\n");
   return { id: "00", header: SECTION_HEADERS["00"], source: "role", body };
 }
