@@ -1,16 +1,12 @@
-// Загрузка входов cleaner (G2): promptDraft из БД + микропромпт чистильщика.
 import { prisma } from "@/db/prisma";
 import { CLEANER_PROMPT_FILE } from "../../config/generation.config";
 
-// Теги секции 01 — каноничный рендер `renderSection` (BodyGeneration/prompt/assemble.ts).
+// Теги секции 01
 const SECTION_01_OPEN = '<section id="01" source="bundle">';
 const SECTION_01_CLOSE = "</section>";
 
-// Чистая функция: assembled → тело секции 01 дословно (между `\n` после открывающего тега
-// и `\n` перед закрывающим). Нет секции/пустое тело → явная ошибка (не no-op).
-// Детерминированно: берётся ПЕРВОЕ закрытие `</section>` после открытия 01; если данные
-// бандла сами содержат `</section>`, тело обрежется на нём — это поведение зафиксировано,
-// секция 01 собирается кодом из чанков и такие теги в данные не кладутся.
+// Чистая функция: извлекает тело секции 01 (без крайних `\n`) до первого `</section>` (в данных его нет).
+// Отсутствие секции или пустое тело → ошибка.
 export function extractBundleSectionBody(assembled: string): string {
   const openIdx = assembled.indexOf(SECTION_01_OPEN);
   if (openIdx < 0) throw new Error("cleaner: секция 01 не найдена в promptDraft");
