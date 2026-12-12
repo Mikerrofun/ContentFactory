@@ -83,6 +83,8 @@ model Chunk {
   llmModel         String?
   llmPromptVersion String?
 
+  bestPassport BestPassport?
+
   @@index([type])
   @@index([pillar])
 }
@@ -232,9 +234,10 @@ model PipelineRun {
   updatedAt DateTime  @updatedAt
 
   // Дочерние артефакты (FK на детях: pipelineRunId → PipelineRun, ON DELETE CASCADE).
-  bundle RetrievalBundle?
-  eval   EvalRun?
-  post   GeneratedPost?
+  bundle     RetrievalBundle?
+  eval       EvalRun?
+  post       GeneratedPost?
+  validation ValidationRun?
 
   @@index([type, createdAt])
   @@index([anchorId])
@@ -333,6 +336,7 @@ model GeneratedPost {
 
   promptFiles PromptFileUsage[]
   draftJudge  DraftJudge?
+  validation  ValidationRun?
   run         PipelineRun?      @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
 
   @@index([type, createdAt])
@@ -381,4 +385,61 @@ model PromptFileUsage {
   post GeneratedPost @relation(fields: [generatedPostId], references: [id], onDelete: Cascade)
 
   @@index([generatedPostId])
+}
+
+// ─────────────────────── ВАЛИДАЦИЯ (Этап 2) ───────────────────────
+
+// Один прогон валидации текста после сквозной генерации (G1–G7).
+// Исходный текст приходит из GeneratedPost (снапшот inputText в момент валидации);
+// анализ — паспорт главного аналитика (analysis, внутри — кодовые метрики),
+// заключения субагентов (checks, у каждого своя метрика score), сборка последним
+// агентом (summary). Метрик отдельными колонками нет: всё внутри JSON (schema.md §2.1).
+// Отходит от GeneratedPost/PipelineRun (FK, Cascade); generatedPostId @unique —
+// один прогон валидации на один сгенерированный пост (human_final — позже, без FK).
+model ValidationRun {
+  id              String   @id @default(cuid())
+  generatedPostId String?  @unique
+  pipelineRunId   String?  @unique
+  // Происхождение текста: generated (из G7) | human_final (финал копирайтера).
+  targetKind      String   @default("generated")
+  inputText       String
+  inputHash       String
+  type            PostType
+  // Паспорт главного аналитика по inputText, по раундам; внутри паспорта — блок metrics (код).
+  analysis        Json
+  // Заключения всех субагентов одним полем, по раундам (у каждого своя метрика score).
+  checks          Json
+  // Сборка всех заключений последним агентом (синтезатором).
+  summary         Json?
+  editorText      String?
+  editorDiff      Json?
+  // Что сделали с правкой редактора: accepted | rolled_back | not_needed.
+  decision        String?
+  // Итоговый вердикт считает код (не среднее): fail < 0.3 ≤ warn < 0.7 ≤ pass.
+  verdict         Verdict?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  generatedPost GeneratedPost? @relation(fields: [generatedPostId], references: [id], onDelete: Cascade)
+  run           PipelineRun?   @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
+
+  @@index([type, createdAt])
+  @@index([pipelineRunId])
+  @@index([createdAt])
+}
+
+// Паспорт главного аналитика от эталонного чанка BEST (1:1, пишется батч-прогоном
+// до калибровки — ValidationPlan §2.1). inputHash: изменился текст чанка — паспорт
+// протух, пересчитываем. Профили по пилларам — производные из passports, не таблица.
+model BestPassport {
+  chunkId          String   @id
+  inputHash        String
+  passports        Json
+  llmModel         String?
+  llmPromptVersion String?
+  llmProcessedAt   DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  chunk Chunk @relation(fields: [chunkId], references: [id], onDelete: Cascade)
 }
