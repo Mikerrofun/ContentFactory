@@ -36,7 +36,7 @@ DI-поверхность `PipelineDeps`/`GenerationDeps` **не ломал**, �
 ```ts
 // src/features/pipeline/events.ts
 export type RunMode = "exact" | "random" | "batch";
-export type RunStep = "bundle" | "eval" | "assembled" | "cleaned" | "drafts" | "judge" | "title" | "endToEndGeneration";
+export type RunStep = "bundle" | "eval" | "assembled" | "cleaned" | "drafts" | "judge" | "title" | "final";
 
 export type PipelineEvent =
   | { type: "run_start"; runId: string; mode: RunMode; pillar: Pillar; anchorId: string }
@@ -208,7 +208,7 @@ page.tsx (app)
    └─ RunGrid (ui/RunGrid.tsx)              ← до 3 карточек
       └─ RunCard (ui/RunCard.tsx)           ← шапка (runId/режим/пиллар/якорь/totalCost/«копировать карточку»/✕) + лента
          └─ StepBlock ×8 (ui/StepBlock.tsx) ← статус + пошаговый collapse + стоимость + «копировать данные»
-            └─ blocks/*                     ← Bundle/Eval/Assembled/Cleaned/Drafts/Judge/Title/EndToEndGeneration
+            └─ blocks/*                     ← Bundle/Eval/Assembled/Cleaned/Drafts/Judge/Title/Final
                └─ common/*                  ← Badge/Card/DiffView/KVTable/Legend/CopyButton
 ```
 
@@ -273,7 +273,7 @@ const handleRemove = (runId: string) => {
 - **Drafts** — Legend (пиллар→углы) + 3 карточки (draft N, t, угол angleId, 2 пиллара, instruction в details, модель/fallback, текст).
 - **Judge** — «судья слепой», версия правил; **разделён на 2 сравнения** (карточки «сравнение 1/2»); метки только `draft N` (t/инструкция — в Drafts); победитель зелёный, проигравший красный; justification: краткий **summary** (микро-модель через `/api/summarize`) + очищенный полный текст в `details`.
 - **Title** — 1 заголовок + модель + файлы (имя + версия).
-- **End-to-end generation** — статус, модель/fallback, заголовок, тело.
+- **Final** — статус, модель/fallback, заголовок, тело.
 
 ### 4.6 StepBlock — статусы и раскрытие
 

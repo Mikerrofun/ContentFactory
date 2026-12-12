@@ -23,7 +23,7 @@ export type RunStep =
   | "drafts"
   | "judge"
   | "title"
-  | "endToEndGeneration";
+  | "final";
 
 export type CostStep = "eval" | "cleaned" | "drafts" | "judge" | "title";
 

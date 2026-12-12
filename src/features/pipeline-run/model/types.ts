@@ -9,7 +9,7 @@ export type StepId =
   | "drafts"
   | "judge"
   | "title"
-  | "endToEndGeneration";
+  | "final";
 
 export type StepStatus = "pending" | "active" | "done" | "error";
 export type RunStatus = "running" | "done" | "error";
@@ -119,7 +119,7 @@ export interface TitleData {
   files: PromptFileRef[];
 }
 
-export interface EndToEndGenerationData {
+export interface FinalData {
   title: string;
   body: string;
   model: string;
@@ -137,7 +137,7 @@ export type StepDataMap = {
   drafts: DraftsData;
   judge: JudgeData;
   title: TitleData;
-  endToEndGeneration: EndToEndGenerationData;
+  final: FinalData;
 };
 
 export interface RunState {
@@ -170,7 +170,7 @@ export type SSEEvent =
   | ({ type: "drafts"; runId: string } & DraftsData)
   | ({ type: "judge"; runId: string } & JudgeData)
   | ({ type: "title"; runId: string } & TitleData)
-  | ({ type: "done"; runId: string } & EndToEndGenerationData)
+  | ({ type: "done"; runId: string } & FinalData)
   | { type: "error"; runId: string; step: string; message: string };
 
 

@@ -11,7 +11,7 @@ const STEP_ATTR = "data-step";
 const SUBTITLE_ATTR = "data-snapshot-subtitle";
 
 // Шаги, раскрытые в снапшоте по умолчанию (остальные — по клику).
-const OPEN_STEPS = new Set(["endToEndGeneration"]);
+const OPEN_STEPS = new Set(["final"]);
 
 const FONT_URL_RE = /url\((['"]?)([^'")]+\.(woff2|woff|ttf|otf))\1\)/gi;
 const FONT_MIME: Record<string, string> = {

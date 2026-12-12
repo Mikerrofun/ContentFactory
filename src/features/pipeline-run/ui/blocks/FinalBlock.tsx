@@ -1,8 +1,8 @@
-// Блок 8: End-to-end generation (G7). title + body + модель/fallback + статус.
-import type { EndToEndGenerationData } from "../../model/types";
+// Блок 8: Final (G7). title + body + модель/fallback + статус.
+import type { FinalData } from "../../model/types";
 import { Badge } from "../common/Badge";
 
-export function EndToEndGenerationBlock({ data }: { data: EndToEndGenerationData }) {
+export function FinalBlock({ data }: { data: FinalData }) {
   return (
     <div className="space-y-3 py-3">
       <div className="flex flex-wrap items-center gap-2 px-4">

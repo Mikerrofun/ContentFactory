@@ -18,7 +18,7 @@ const emptyStatuses = (): Record<StepId, StepStatus> => ({
   drafts: "pending",
   judge: "pending",
   title: "pending",
-  endToEndGeneration: "pending",
+  final: "pending",
 });
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -179,11 +179,11 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
     case "title":
       return { ...run, steps: { ...run.steps, title: evt }, stepStatus: advance(run.stepStatus, "title") };
     case "done": {
-      const statuses = advance(run.stepStatus, "endToEndGeneration");
+      const statuses = advance(run.stepStatus, "final");
       return {
         ...run,
         status: "done",
-        steps: { ...run.steps, endToEndGeneration: evt },
+        steps: { ...run.steps, final: evt },
         stepStatus: statuses,
       };
     }
