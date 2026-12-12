@@ -21,23 +21,41 @@ function formatEvalContext(ctx: EvalContext): string {
   return lines.join("\n");
 }
 
-export const buildCleanerMessages: BuildCleanerMessages = ({ bundleBody, evalContext, cleanerPrompt, error, lastDiff }) => {
+export const buildCleanerMessages: BuildCleanerMessages = ({
+  anchorContext,
+  bundleBody,
+  evalContext,
+  cleanerPrompt,
+  error,
+  lastDiff,
+}) => {
   const retry = error
     ? `Прошлая попытка не прошла guard: ${error}.\nПрошлый diff (не применять повторно, перепроверь бандл и дай новый):\n${lastDiff ?? ""}\nВерни только новые SEARCH/REPLACE блоки. NO_CHANGES запрещён, если reasoning ниже указывает дубли/мусор.`
     : "Очисти этот бандл и верни только SEARCH/REPLACE блоки. NO_CHANGES запрещён, если reasoning ниже указывает дубли, near-dup, мусор, off-topic или рекламу — в этом случае режь конкретные повторы из reasoning.";
 
-  const user = [
+  const parts = [
     retry,
     "",
     "Заключение EvalKit по бандлу:",
     formatEvalContext(evalContext),
+  ];
+
+  if (anchorContext?.trim()) {
+    parts.push(
+      "",
+      "Якорь (главный источник — ТОЛЬКО КОНТЕКСТ, РЕДАКТИРОВАТЬ ЗАПРЕЩЕНО):",
+      anchorContext.trim(),
+    );
+  }
+
+  parts.push(
     "",
-    "Бандл (тело секции 01):",
+    "Бандл фактуры (чистить можно ТОЛЬКО этот блок):",
     bundleBody,
-  ].join("\n");
+  );
 
   return [
     { role: "system", content: cleanerPrompt },
-    { role: "user", content: user },
+    { role: "user", content: parts.join("\n") },
   ];
 };

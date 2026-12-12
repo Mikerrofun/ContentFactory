@@ -48,11 +48,12 @@ Generation
 | `toEvalContext` | Выделяет из `EvalResult` только `metrics` и `reasoning` | `EvalResult \| null` → `EvalContext \| null` | Используется `runPipeline` |
 | `assertEvalContext` | Fail-fast без EvalKit-контекста | `EvalContext \| null \| undefined` → `asserts EvalContext` | Вызывается в `runGeneration` и `cleanPrompt` |
 | `runPipeline` | Выполняет eval, записывает цену/статус, при неуспехе останавливает прогон | `Pillar`, DI → `PipelineOutput` | `evalRetrieve`, затем `runGeneration(..., evalContext)` |
-| `runGeneration` | Оркестрирует G1–G7, передаёт `EvalContext` в G2 | `RunGenerationInput` → `RunGenerationOutput` | `assembleStep`, `cleanPrompt`, G3–G7 |
-| `cleanPrompt` | Цикл чистки: загрузка, сообщения, LLM, diff, applicator, guard, ретраи, пересборка | `generatedPostId`, `ChatFn`, `EvalContext` → `CleanerResult` | `loadPromptDraft`, `loadCleanerPrompt`, `buildCleanerMessages`, `parseDiffBlocks`, `applyDiffBlocks`, `checkGuard` |
+| `runGeneration` | Оркестрирует G1–G7, передаёт `EvalContext` и read-only `anchorContext` в G2 | `RunGenerationInput` → `RunGenerationOutput` | `assembleStep`, `cleanPrompt`, G3–G7 |
+| `cleanPrompt` | Цикл чистки: загрузка, отделение якоря, сообщения, LLM, diff, applicator, guard, ретраи, пересборка | `generatedPostId`, `ChatFn`, `EvalContext`, `anchorContext?` → `CleanerResult` | `loadPromptDraft`, `loadCleanerPrompt`, `splitBundleBody`, `buildCleanerMessages`, `parseDiffBlocks`, `applyDiffBlocks`, `checkGuard` |
 | `extractBundleSectionBody` | Извлекает тело секции 01 из собранного промпта | `string` → тело 01 | Используется `cleanPrompt` |
+| `splitBundleBody` | Отделяет неизменяемый `anchorPrefix` (до `=== КОНЕЦ ЯКОРЯ ===`) от `editableBundle` | `string` → `{ anchorPrefix, editableBundle }` | Используется `cleanPrompt` |
 | `spliceBundleSectionBody` | Вставляет очищенное тело 01 обратно в исходный `promptDraft` | `assembled`, `newBody` → собранный промпт | Используется при успехе |
-| `buildCleanerMessages` | Собирает сообщения из микропромпта, EvalKit-контекста и тела 01 | `CleanerMessageInput` → `ChatMessage[]` | Вызывается на каждой попытке |
+| `buildCleanerMessages` | Собирает сообщения из микропромпта, EvalKit-контекста, read-only якоря и `editableBundle` | `CleanerMessageInput` → `ChatMessage[]` | Вызывается на каждой попытке |
 | `parseDiffBlocks` | Преобразует ответ модели в блоки | `string` → `DiffBlock[]` | Цикл cleaner |
 | `applyDiffBlocks` | Применяет блоки к телу 01 | `original`, `DiffBlock[]` → `{ text, rejected }` | Цикл cleaner |
 | `checkGuard` | Проверяет потери длины/цифр и инвариант уникальных числовых токенов относительно исходного тела 01 | `original`, `cleaned`, `rejected`, `total` → `GuardResult` | При провале — retry |
@@ -125,8 +126,8 @@ export function extractBundleSectionBody(assembled: string): string {
 
 `buildCleanerMessages` формирует два сообщения:
 
-- `system` — микропромпт `Generation_Cleaner_Prompt` из БД (v5);
-- `user` — инструкция попытки, блок «Заключение EvalKit по бандлу» (5 метрик + reasoning по 4 шкалам), затем «Бандл (тело секции 01)» и само тело.
+- `system` — микропромпт `Generation_Cleaner_Prompt` из БД (v9);
+- `user` — инструкция попытки, блок «Заключение EvalKit по бандлу» (5 метрик + reasoning по 4 шкалам), затем при наличии — «Якорь (главный источник — ТОЛЬКО КОНТЕКСТ, РЕДАКТИРОВАТЬ ЗАПРЕЩЕНО)» (read-only контекст из `input.bundle.anchor` / `anchorPrefix`), и наконец «Бандл фактуры (чистить можно ТОЛЬКО этот блок)» (`editableBundle`).
 
 На retry-попытке в user дополнительно попадают ошибка guard и прошлый сырой diff. Формат выхода не меняется: только SEARCH/REPLACE-блоки или `NO_CHANGES`.
 
@@ -139,10 +140,11 @@ export async function cleanPrompt(
   chat: CleanerDeps["chat"],
   evalContext: EvalContext,
   deps: Partial<CleanerDeps> = {},
+  anchorContext?: string,
 ): Promise<CleanerResult>
 ```
 
-Порядок: `assertEvalContext` → параллельная загрузка `promptDraft` и микропромпта → извлечение тела 01 → цикл попыток (`buildCleanerMessages` → `chat` → `parseDiffBlocks` → `applyDiffBlocks` только по телу → `checkGuard` по паре тел 01). При успехе тело сплайсится в исходный `promptDraft`, `percent` считается по телу 01. При провале guard ошибка и прошлый diff уходят в следующую попытку. LLM-исключение внутри попытки не роняет цикл: ошибка сохраняется и попытка повторяется. После исчерпания попыток возвращается `{ text: assembled, ok: false }` — откат.
+Порядок: `assertEvalContext` → параллельная загрузка `promptDraft` и микропромпта → извлечение тела 01 (`extractBundleSectionBody`) и отделение неизменяемого префикса с якорем (`splitBundleBody` → `anchorPrefix` + `editableBundle`) → цикл попыток (`buildCleanerMessages` → `chat` → `parseDiffBlocks` → `applyDiffBlocks` только по `editableBundle` → `checkGuard` по паре `editableBundle`/`cleanedBundle`). Якорь в `applyDiffBlocks` не подаётся и физически не может быть изменён. При успехе `anchorPrefix + cleanedBundle` сплайсится в исходный `promptDraft`, `percent` считается по полному телу секции 01. При провале guard ошибка и прошлый diff уходят в следующую попытку. LLM-исключение внутри попытки не роняет цикл: ошибка сохраняется и попытка повторяется. После исчерпания попыток возвращается `{ text: assembled, ok: false }` — откат.
 
 При `ok: true` результат — пересобранный промпт; при `ok: false` — исходный `promptDraft` без изменений:
 
@@ -172,11 +174,14 @@ export interface CleanerResult {
 
 ### 4.6. Guard и percent
 
-`checkGuard` сравнивает исходное тело 01 с очищенным телом 01:
+`checkGuard` сравнивает исходный `editableBundle` с очищенным (а при прямых вызовах с маркерами якоря — проверяет и его сохранность):
 
+- **неприкосновенность якоря** — если в `original` присутствуют маркеры `=== НАЧАЛО ЯКОРЯ ===` и `=== КОНЕЦ ЯКОРЯ ===`, оба маркера и текст между ними в `cleaned` должны совпадать с `original` байт-в-байт;
 - потеря длины больше `CLEANER_MAX_LEN_DROP = 0.3` — попытка неуспешна;
 - потеря цифр больше `CLEANER_MAX_DIGIT_DROP = 0.12` — попытка неуспешна;
 - **потеря уникальных числовых токенов > 12% — попытка неуспешна** (v2-guard): проверка по символам-цифрам пропускала вырезание целых блоков («100 000» — 6 символов из сотен, а факт потерян полностью); теперь различные числа исходника нормируются (пробелы-разделители тысяч убираются), и потеря >12% различных токенов валит попытку. Дубли одного и того же числа срезать можно — токен остаётся в тексте;
+- **фильтрация URL и `[ID]`-тегов перед подсчётом `digits` и `numberTokens`**: ссылки (`https?://...`, `vk.com/...`, `t.me/...` и др.) и идентификаторы блоков (`[CASE_0016]`, `[BEST-0029]`, `[SW-0012]`, `[F-0006]`, `[PF-0013]`, `[AUD-0005]`) вырезаются из проверяемой копии, чтобы удаление рекламных ссылок с длинными ID не провоцировало ложный откат по цифрам;
+- **точные границы блоков по `[ID]`**: `BLOCK_HEADER` матчит только заголовки вида `## ... [ID]` (`/^## .+\[[A-Z]+[-_]\d+\]\s*$/gm`), поэтому обычные markdown-подзаголовки `## ...` без `[ID]` внутри текста не считаются границей блока и не дают ложный «пустой заголовок»;
 - **заголовок блока роли без тела — попытка неуспешна** («пустышка» вместо блока хуже его отсутствия);
 - все блоки отклонены и длина неизменна — успешный no-op.
 
@@ -210,16 +215,17 @@ runGeneration({ ..., bundle, evalContext })
     ↓ assertEvalContext
 assembleStep → promptDraft → createGeneratedPost(promptDraft)
     ↓
-cleanPrompt(generatedPostId, trackedChat, evalContext)
+cleanPrompt(generatedPostId, trackedChat, evalContext, {}, anchorContext)
     ├── loadPromptDraft → assembled
-    ├── loadCleanerPrompt → { text, version }        (БД, v5)
+    ├── loadCleanerPrompt → { text, version }        (БД, v9)
     ├── extractBundleSectionBody(assembled) → bundleBody
-    ├── buildCleanerMessages(bundleBody, evalContext, microPrompt)
+    ├── splitBundleBody(bundleBody) → { anchorPrefix, editableBundle }
+    ├── buildCleanerMessages(anchorContext, editableBundle, evalContext, microPrompt)
     ├── chat(messages) → raw diff | NO_CHANGES
     ├── parseDiffBlocks(raw) → DiffBlock[]
-    ├── applyDiffBlocks(bundleBody, blocks) → cleanedBody
-    ├── checkGuard(bundleBody, cleanedBody, rejected, blocks.length)
-    └── spliceBundleSectionBody(assembled, cleanedBody) → rebuilt prompt
+    ├── applyDiffBlocks(editableBundle, blocks) → cleanedBundle
+    ├── checkGuard(editableBundle, cleanedBundle, rejected, blocks.length)
+    └── spliceBundleSectionBody(assembled, anchorPrefix + cleanedBundle) → rebuilt prompt
     ↓
 persistPrompts({ prompt, status: "cleaned" }) при ok   ·   только status при откате
     ↓ recordCost("cleaned") → emit cleaned

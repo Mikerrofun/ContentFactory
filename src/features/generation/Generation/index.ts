@@ -113,7 +113,7 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
   const createPost = deps.createGeneratedPost ?? createGeneratedPost;
   const writePrompts = deps.persistPrompts ?? persistPrompts;
   const doAssemble = deps.assemble ?? assembleStep;
-  const doClean = deps.cleanPrompt ?? cleanPrompt;
+  const doClean = deps.cleanPrompt ?? ((id, c, ctx, anchor) => cleanPrompt(id, c, ctx, {}, anchor));
   const doDrafts = deps.generateDrafts ?? generateDrafts;
   const doJudge = deps.judge ?? ((drafts, c) => judgeDrafts(flow.generatedPostId!, drafts, c));
   const makeTitle = deps.generateTitle ?? generateTitle;
@@ -141,7 +141,11 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
         trackCost("cleaned")(r.cost ?? 0);
         return r;
       };
-      return doClean(flow.generatedPostId!, tracked, input.evalContext);
+      const anchorProfile = input.bundle.anchor.profile;
+      const anchorContext = [anchorProfile.topic ? `Тема: ${anchorProfile.topic}` : "", anchorProfile.text]
+        .filter(Boolean)
+        .join("\n");
+      return doClean(flow.generatedPostId!, tracked, input.evalContext, anchorContext);
     });
     flow.cleanPrompt = cleaned.text;
     if (cleaned.ok) {

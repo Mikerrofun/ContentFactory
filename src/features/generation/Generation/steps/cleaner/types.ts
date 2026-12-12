@@ -59,10 +59,18 @@ export type CleanerFn = (
   chat: ChatFn,
   evalContext: EvalContext,
   deps?: Partial<CleanerDeps>,
+  anchorContext?: string,
 ) => Promise<CleanerResult>;
 
+// Разделение тела секции 01 на неизменяемый префикс с якорем и редактируемую часть бандла.
+export interface SplitBundleBody {
+  anchorPrefix: string; // от начала секции 01 до "=== КОНЕЦ ЯКОРЯ ===" включительно ("" если маркера нет)
+  editableBundle: string; // всё после маркера конца якоря (то, что можно чистить)
+}
+
 export interface CleanerMessageInput {
-  bundleBody: string; // только тело секции 01
+  anchorContext?: string; // read-only контекст якоря (тема + текст якоря)
+  bundleBody: string; // редактируемая часть бандла (без якоря)
   evalContext: EvalContext;
   cleanerPrompt: string;
   error: string | null;

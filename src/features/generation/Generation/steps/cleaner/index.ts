@@ -10,7 +10,13 @@ import { CLEANER_MAX_TOKENS, cleanerLossRatio } from "../../config/generation.co
 import { applyDiffBlocks } from "./applicator";
 import { parseDiffBlocks } from "./diff";
 import { checkGuard } from "./guard";
-import { extractBundleSectionBody, loadCleanerPrompt, loadPromptDraft, spliceBundleSectionBody } from "./input";
+import {
+  extractBundleSectionBody,
+  loadCleanerPrompt,
+  loadPromptDraft,
+  spliceBundleSectionBody,
+  splitBundleBody,
+} from "./input";
 import { buildCleanerMessages } from "./prompt";
 import { assertEvalContext } from "./types";
 import type { CleanerDeps, CleanerResult, EvalContext } from "./types";
@@ -20,6 +26,7 @@ export async function cleanPrompt(
   chat: CleanerDeps["chat"],
   evalContext: EvalContext,
   deps: Partial<CleanerDeps> = {},
+  anchorContext?: string,
 ): Promise<CleanerResult> {
   // Fail-fast без EvalKit — до загрузки и до первого LLM-вызова.
   assertEvalContext(evalContext);
@@ -31,12 +38,23 @@ export async function cleanPrompt(
   const cleanerPrompt = micro.text;
   const version = micro.version;
   const bundleBody = extractBundleSectionBody(assembled);
+  // Отделяем якорь от редактируемой части: applyDiffBlocks и checkGuard видят только editableBundle,
+  // чтобы текст якоря оставался физически неприкосновенным при любых ответах модели.
+  const { anchorPrefix, editableBundle } = splitBundleBody(bundleBody);
+  const readOnlyAnchor = anchorContext?.trim() || anchorPrefix.trim() || undefined;
 
   let lastError: string | null = null;
   let lastDiff: string | null = null;
 
   for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
-    const messages = buildCleanerMessages({ bundleBody, evalContext, cleanerPrompt, error: lastError, lastDiff });
+    const messages = buildCleanerMessages({
+      anchorContext: readOnlyAnchor,
+      bundleBody: editableBundle,
+      evalContext,
+      cleanerPrompt,
+      error: lastError,
+      lastDiff,
+    });
     let raw: string;
     try {
       const llm = await chat(messages);
@@ -50,8 +68,8 @@ export async function cleanPrompt(
     }
 
     const blocks = parseDiffBlocks(raw);
-    const { text: cleanedBody, rejected } = applyDiffBlocks(bundleBody, blocks);
-    const guard = checkGuard(bundleBody, cleanedBody, rejected, blocks.length);
+    const { text: cleanedBundle, rejected } = applyDiffBlocks(editableBundle, blocks);
+    const guard = checkGuard(editableBundle, cleanedBundle, rejected, blocks.length);
     console.log(
       `[cleaner] попытка ${attempt}: rawLen=${raw.length} blocks=${blocks.length} rejected=${rejected} guardOk=${guard.ok}${guard.reason ? ` reason=${guard.reason}` : ""}`,
     );
@@ -69,11 +87,12 @@ export async function cleanPrompt(
     }
 
     if (guard.ok) {
+      const fullCleanedBody = anchorPrefix + cleanedBundle;
       return {
-        text: spliceBundleSectionBody(assembled, cleanedBody),
+        text: spliceBundleSectionBody(assembled, fullCleanedBody),
         ok: true,
         blocks,
-        percent: cleanerLossRatio(bundleBody, cleanedBody),
+        percent: cleanerLossRatio(bundleBody, fullCleanedBody),
         version,
         maxTokens: CLEANER_MAX_TOKENS,
       };

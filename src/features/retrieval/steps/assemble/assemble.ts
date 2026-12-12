@@ -1,5 +1,6 @@
 // Шаг 8. Assemble — роли + мягкий per-type cap, атомарный бюджет 50k, слабые блоки отбрасываем целиком.
 import { encodingForModel } from "js-tiktoken";
+import { ANCHOR_MARKERS } from "@/shared/config/prompt-format.config";
 import { BUDGET_TOKENS, SPICE_CAPS, TOKENIZER_MODEL } from "../../config/retrieval.config";
 import { ROLE_PRIORITY } from "../../config/roles.config";
 import type {
@@ -104,9 +105,9 @@ function renderUnit(unit: Unit, profile: AnchorProfile): string {
   if (unit.role === "anchor") {
     return [
       SECTION_HEADERS.anchor,
-      "=== НАЧАЛО ЯКОРЯ ===",
+      ANCHOR_MARKERS.start,
       normalizeAnchorText(profile.text),
-      "=== КОНЕЦ ЯКОРЯ ===",
+      ANCHOR_MARKERS.end,
     ].join("\n");
   }
   const c = unit.chunk;

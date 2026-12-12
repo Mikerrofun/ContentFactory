@@ -1,4 +1,5 @@
 // Ассемблер: секции → порядок SECTION_ORDER → XML-блоки. Без подсчёта токенов и обрезки.
+import { SECTION_CLOSE, sectionOpenTag } from "@/shared/config/prompt-format.config";
 import {
   SECTION_ORDER,
   SECTION_SOURCES,
@@ -30,7 +31,7 @@ export function buildSections(files: Map<string, string>, input: GenerationInput
 }
 
 function renderSection(s: PromptSection): string {
-  return `<section id="${s.id}" source="${s.source}">\n${s.body}\n</section>`;
+  return `${sectionOpenTag(s.id, s.source)}\n${s.body}\n${SECTION_CLOSE}`;
 }
 
 export function assemblePrompt(sections: PromptSection[]): AssembledPrompt {
