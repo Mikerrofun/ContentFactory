@@ -20,21 +20,44 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
   const [mode, setMode] = useState<RunMode>("exact");
   const [pillar, setPillar] = useState<Pillar>("PROOF");
   const [anchors, setAnchors] = useState<AnchorsByPillar>({ PROOF: [], METHOD: [], TRUST: [], HUMAN: [] });
+  // Состояние загрузки якорей: раньше ошибка запроса молча превращалась в
+  // «пусто», теперь loading/error видны отдельно от действительно пустого списка.
+  const [anchorsStatus, setAnchorsStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [anchorsError, setAnchorsError] = useState<string | null>(null);
+  const [anchorsRetry, setAnchorsRetry] = useState(0);
   const [anchorId, setAnchorId] = useState<string>("");
   const [count, setCount] = useState(3);
   const handles = useRef<RunHandle[]>([]);
 
   useEffect(() => {
-    let alive = true;
+    const ctrl = new AbortController();
+    fetchAnchors({ signal: ctrl.signal })
+      .then((a) => {
+        if (ctrl.signal.aborted) return;
+        setAnchors(a);
+        setAnchorsStatus("ready");
+        setAnchorsError(null);
+      })
+      .catch((e: unknown) => {
+        if (ctrl.signal.aborted) return;
+        setAnchorsStatus("error");
+        setAnchorsError(e instanceof Error ? e.message : String(e));
+      });
+    return () => ctrl.abort();
+  }, [anchorsRetry]);
+
+  useEffect(() => {
     const ref = handles;
-    fetchAnchors().then((a) => {
-      if (alive) setAnchors(a);
-    });
     return () => {
-      alive = false;
       ref.current.forEach((h) => h.abort());
     };
   }, []);
+
+  const retryAnchors = () => {
+    setAnchorsStatus("loading");
+    setAnchorsError(null);
+    setAnchorsRetry((n) => n + 1);
+  };
 
   const list = anchors[pillar] ?? [];
 
@@ -108,29 +131,52 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
             якорь
             <span className="text-[11px] text-slate-700">· {PILLAR_LEGEND[pillar].join(" / ")}</span>
           </div>
-          <div className="flex max-h-40 flex-wrap gap-1.5 overflow-auto">
-            {list.length === 0 ? (
-              <span className="text-xs text-slate-600">Нет якорей (загрузка или БД пуста).</span>
-            ) : (
-              list.map((a) => (
+          <div className="flex max-h-40 flex-wrap gap-1.5 overflow-auto" aria-busy={anchorsStatus === "loading"}>
+            {anchorsStatus === "loading" ? (
+              <span className="text-xs text-slate-500">Загрузка якорей…</span>
+            ) : anchorsStatus === "error" ? (
+              <span className="flex flex-wrap items-center gap-2 text-xs text-red-400" role="alert">
+                <span>Не удалось загрузить якоря: {anchorsError ?? "неизвестная ошибка"}</span>
                 <button
-                  key={a.id}
                   type="button"
-                  onClick={() => setAnchorId(a.id)}
-                  className={cn(
-                    "rounded-md px-2 py-1 text-left text-[11px] ring-1 ring-inset transition-colors",
-                    anchorId === a.id
-                      ? "bg-blue-950/70 text-blue-200 ring-blue-800"
-                      : "bg-slate-950/40 text-slate-400 ring-slate-800 hover:text-slate-200",
-                  )}
-                  title={a.topic ?? a.id}
+                  onClick={retryAnchors}
+                  className="rounded-md bg-slate-900/60 px-2 py-1 text-[11px] font-medium text-slate-200 ring-1 ring-inset ring-slate-700 transition-colors hover:ring-slate-500"
                 >
-                  <span className="font-mono">{a.id}</span>
-                  <span className="ml-1 text-slate-600">· {a.type}</span>
+                  Повторить
                 </button>
-              ))
+              </span>
+            ) : list.length === 0 ? (
+              <span className="text-xs text-slate-600">Для этого пиллара якорей нет.</span>
+            ) : (
+              list.map((a) => {
+                // Название чанка: topic, если есть; иначе id (у knowledge topic в БД null).
+                const label = a.topic?.trim() ? a.topic : a.id;
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() => setAnchorId(a.id)}
+                    className={cn(
+                      "rounded-md px-2 py-1 text-left text-[11px] ring-1 ring-inset transition-colors",
+                      anchorId === a.id
+                        ? "bg-blue-950/70 text-blue-200 ring-blue-800"
+                        : "bg-slate-950/40 text-slate-400 ring-slate-800 hover:text-slate-200",
+                    )}
+                    title={a.topic ? `${a.id} · ${a.topic}` : a.id}
+                  >
+                    <span>{label}</span>
+                    <span className="ml-1 font-mono text-slate-600">· {a.id}</span>
+                    <span className="ml-1 text-slate-600">· {a.type}</span>
+                  </button>
+                );
+              })
             )}
           </div>
+          {anchorsStatus === "error" ? (
+            <div className="mt-1 text-[11px] text-slate-600">
+              Если повтор не помогает — проверь доступность БД (Supabase pooler), затем снова «Повторить».
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -159,7 +205,9 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
         <button
           type="button"
           onClick={start}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-blue-950/50 transition-colors hover:bg-blue-500"
+          disabled={mode === "exact" && (anchorsStatus !== "ready" || !anchorId)}
+          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-blue-950/50 transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-40"
+          title={mode === "exact" && anchorsStatus === "error" ? "Сначала загрузи якоря (Повторить)" : undefined}
         >
           Запустить прогон
         </button>

@@ -365,6 +365,7 @@ reader done / onError↓onStreamClosed → markRunningAsError("поток зак
 - `model/{types,store}.ts`, `config/index.ts` (+ `sumStepCosts`), `api/{sse,anchors,delete,summarize,costs}.ts`.
 - `lib/{copy,copy-script,snapshot}.ts` — копирование данных (блок/карточка) и статичный HTML-снапшот.
 - `ui/{Dashboard,RunLauncher,RunGrid,RunCard,StepBlock}.tsx`, `ui/blocks/*`, `ui/common/*` (в т.ч. `CopyButton`).
+- `api/anchors.ts` — `fetchAnchors({ signal?, attempts? })`: НЕ глотает ошибку (раньше при 500 БД возвращался `EMPTY`, и UI показывал ложное «Нет якорей (загрузка или БД пуста)»); ретраи shared `withRetry` (5xx/408/429/невалидный JSON, таймаут попытки 60 с), затем `throw` с деталями сервера. `normalizeAnchors(json)` — чистый парсер (только якоря с непустым `id`, `topic` — непустая строка или `null`). `RunLauncher` показывает три состояния: `loading` («Загрузка якорей…») / `error` (сообщение + «Повторить», запуск exact заблокирован) / `ready` (пустой список пиллара — «Для этого пиллара якорей нет»); в кнопке якоря название чанка — `topic` (фолбэк — `id` при `topic=null`, напр. knowledge), рядом `id`·`type`.
 - `src/app/page.tsx` — дашборд.
 
 Env (все опциональны, есть дефолты):
