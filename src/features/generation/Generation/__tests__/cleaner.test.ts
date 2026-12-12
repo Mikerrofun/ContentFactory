@@ -276,3 +276,105 @@ test("cleanPrompt: fail-fast без EvalKit — throw до вызова chat", a
   );
   assert.equal(called, false);
 });
+
+test("cleanPrompt: попытка изменить якорь отклоняется, якорь остаётся байт-в-байт", async () => {
+  const anchorBlock = [
+    "Тема: Финучёт",
+    "",
+    "## ГЛАВНЫЙ ИСТОЧНИК — Якорь",
+    "=== НАЧАЛО ЯКОРЯ ===",
+    "Уникальный текст якоря: 150 000 руб и 3 шага.",
+    "=== КОНЕЦ ЯКОРЯ ===",
+  ].join("\n");
+  const bundleWithAnchor = [
+    HEAD,
+    "",
+    `<section id="01" source="bundle">\n${anchorBlock}\n\n## Фактура-донор [CASE_0001]\nДеталь донора: 42 клиента.\n</section>`,
+  ].join("\n");
+
+  let sawSeparateAnchor = false;
+  const chat: ChatFn = async (messages) => {
+    const userMsg = messages[messages.length - 1].content;
+    if (
+      userMsg.includes("Якорь (главный источник — ТОЛЬКО КОНТЕКСТ, РЕДАКТИРОВАТЬ ЗАПРЕЩЕНО):") &&
+      userMsg.includes("Бандл фактуры (чистить можно ТОЛЬКО этот блок):")
+    ) {
+      sawSeparateAnchor = true;
+    }
+    return {
+      text: [
+        "<<<<<<< SEARCH",
+        "Уникальный текст якоря: 150 000 руб и 3 шага.",
+        "=======",
+        "Переписанный якорь.",
+        ">>>>>>> REPLACE",
+      ].join("\n"),
+      model: "m",
+      fallback: false,
+    };
+  };
+
+  const res = await cleanPrompt(
+    "id",
+    chat,
+    evalContext,
+    {
+      loadPromptDraft: async () => bundleWithAnchor,
+      loadCleanerPrompt: async () => ({ text: "micro", version: "v9" }),
+    },
+    "Тема: Финучёт\nУникальный текст якоря: 150 000 руб и 3 шага.",
+  );
+  assert.equal(sawSeparateAnchor, true);
+  assert.equal(res.ok, true);
+  assert.equal(res.text, bundleWithAnchor);
+});
+
+test("checkGuard: изменение текста внутри маркеров якоря → fail", () => {
+  const orig = [
+    "=== НАЧАЛО ЯКОРЯ ===",
+    "Исходный текст якоря 100 000 руб.",
+    "=== КОНЕЦ ЯКОРЯ ===",
+    "",
+    "## Фактура-донор [CASE_0001]",
+    "Тело донора.",
+  ].join("\n");
+  const cleaned = orig.replace("Исходный текст якоря 100 000 руб.", "Изменённый якорь 100 000 руб.");
+  const g = checkGuard(orig, cleaned, 0, 1);
+  assert.equal(g.ok, false);
+  assert.match(g.reason ?? "", /якорь/);
+});
+
+test("checkGuard: удаление рекламных ссылок с цифрами и [ID] → ok", () => {
+  const body = "Обычный полезный текст поста без лишних чисел: 42 клиента пришли за 3 месяца. ".repeat(6);
+  const orig = [
+    "## Эталон стиля [BEST-0029]",
+    body,
+    "Регистрируйся: https://pro-rost-site.ru/webinar/123456 и vk.com/wall60384901_6425 или vk.com/app5898182_-25560260.",
+  ].join("\n");
+  const cleaned = [
+    "## Эталон стиля [BEST-0029]",
+    body,
+  ].join("\n");
+  const g = checkGuard(orig, cleaned, 0, 1);
+  assert.equal(g.ok, true);
+});
+
+test("checkGuard: markdown-подзаголовок без [ID] не считается пустым блоком, а пустой блок с [ID] → fail", () => {
+  const background = digitBackground(40);
+  // Обычный подзаголовок без [ID] перед другим обычным подзаголовком не ломает guard.
+  const origTwoSubheadings = [
+    background,
+    "",
+    "## Фактура-донор [CASE_0008]",
+    "## Первый подзаголовок",
+    "## Второй подзаголовок",
+    "Текст: 100 000 руб.",
+  ].join("\n");
+  assert.equal(checkGuard(origTwoSubheadings, origTwoSubheadings.replace("Текст: 100 000 руб.", "Текст: 100 000 руб!"), 0, 1).ok, true);
+
+  // А блок с [ID] без тела — fail.
+  const emptyIdBlock = `${background}\n\n## Фактура-донор [CASE_0008]\nТекст донора.`;
+  const gFail = checkGuard(emptyIdBlock, emptyIdBlock.replace("Текст донора.", ""), 0, 1);
+  assert.equal(gFail.ok, false);
+  assert.match(gFail.reason ?? "", /без тела/);
+});
