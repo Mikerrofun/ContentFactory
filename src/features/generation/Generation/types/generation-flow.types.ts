@@ -86,7 +86,12 @@ export interface GenerationDeps {
 
   assemble?: (input: GenerationInput) => Promise<string>;
 
-  cleanPrompt?: (generatedPostId: string, chat: ChatFn, evalContext: EvalContext) => Promise<CleanerResult>;
+  cleanPrompt?: (
+    generatedPostId: string,
+    chat: ChatFn,
+    evalContext: EvalContext,
+    anchorContext?: string,
+  ) => Promise<CleanerResult>;
   generateDrafts?: (cleanPrompt: string, chatTemp: ChatTempFn, pillar: Pillar, seed?: string) => Promise<Draft[]>;
   judge?: (drafts: Draft[], chat: ChatFn) => Promise<{ winner: Draft; steps: JudgeStepRecord[]; promptFileVersion: string; cost: number }>;
   generateTitle?: GenerateTitleFn;
