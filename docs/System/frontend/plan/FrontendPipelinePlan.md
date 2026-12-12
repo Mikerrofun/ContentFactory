@@ -70,7 +70,7 @@
 | 5 | Drafts (G3 ×3) | `DraftJudge.drafts` (стрим) + legend | 3 карточки: angleId + 2 пиллара + instruction + t + модель/fallback. Легенда «пиллар→3 угла». | 3 вызова. free → **$0**; fallback GLM ×3. |
 | 6 | Judge (G4/G5) | `DraftJudgeStep[]`+winnerLabel+promptFileVersion | Пометка «судья слепой». Карточки: победитель зелёный, проигравший приглушён; по каждому шагу `justification`; версия правил (v2). | 2 вызова. free → **$0**; fallback GLM ×2. |
 | 7 | Title (G6) | title+model+files(имя+версия) (стрим) | 1 заголовок + модель + файлы(имя+версия). | free → **$0**; fallback GLM. |
-| 8 | Final (G7) | `GeneratedPost` | title + body + модель/fallback + статус. | **$0** (без LLM). |
+| 8 | End-to-end generation (G7) | `GeneratedPost` | title + body + модель/fallback + статус. | **$0** (без LLM). |
 
 **Итог прогона:** норм. путь ≈ **$0**; fallback'и — единицы центов. Точное — из `usage.cost`.
 
@@ -115,7 +115,7 @@
 - `ui/RunLauncher.tsx` — режимы, pillar, список якорей (группы по pillar).
 - `ui/RunGrid.tsx`/`RunCard.tsx` — до 3 карточек, `totalCost` в шапке.
 - `ui/StepBlock.tsx` — статусы + collapse (пошагово) + стоимость.
-- `ui/blocks/` — `BundleBlock`, `EvalBlock`, `AssembledBlock`, `CleanedBlock` (diff+%, v2, без полного промпта), `DraftsBlock` (angleId+пиллары+instruction+легенда), `JudgeBlock` (слепой+winner+justification+версия), `TitleBlock`, `FinalBlock`.
+- `ui/blocks/` — `BundleBlock`, `EvalBlock`, `AssembledBlock`, `CleanedBlock` (diff+%, v2, без полного промпта), `DraftsBlock` (angleId+пиллары+instruction+легенда), `JudgeBlock` (слепой+winner+justification+версия), `TitleBlock`, `EndToEndGenerationBlock`.
 - `ui/common/` — `Badge`, `Card`, `DiffView` (+/-), `KVTable` (composition/counters), `Legend` — для «красиво и структурировано».
 - Страница `src/app/page.tsx` — dashboard, Tailwind v4, тёмная тема.
 

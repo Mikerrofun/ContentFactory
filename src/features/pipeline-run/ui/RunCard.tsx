@@ -15,7 +15,7 @@ import { CleanedBlock } from "./blocks/CleanedBlock";
 import { DraftsBlock } from "./blocks/DraftsBlock";
 import { JudgeBlock } from "./blocks/JudgeBlock";
 import { TitleBlock } from "./blocks/TitleBlock";
-import { FinalBlock } from "./blocks/FinalBlock";
+import { EndToEndGenerationBlock } from "./blocks/EndToEndGenerationBlock";
 
 function renderBody(run: RunState, stepId: StepId) {
   switch (stepId) {
@@ -33,8 +33,8 @@ function renderBody(run: RunState, stepId: StepId) {
       return run.steps.judge ? <JudgeBlock data={run.steps.judge} /> : null;
     case "title":
       return run.steps.title ? <TitleBlock data={run.steps.title} /> : null;
-    case "final":
-      return run.steps.final ? <FinalBlock data={run.steps.final} /> : null;
+    case "endToEndGeneration":
+      return run.steps.endToEndGeneration ? <EndToEndGenerationBlock data={run.steps.endToEndGeneration} /> : null;
     default:
       return null;
   }
