@@ -237,7 +237,7 @@ model PipelineRun {
   bundle     RetrievalBundle?
   eval       EvalRun?
   post       GeneratedPost?
-  validation ValidationRun?
+  validations ValidationRun[]
 
   @@index([type, createdAt])
   @@index([anchorId])
@@ -301,6 +301,21 @@ model EvalRun {
 // По строке на файл промпта (правила голоса/постов). Скрипт генерации читает все
 // строки и собирает промпт. Версионируем файлы через fileVersion (промпт-версии нет).
 model PromptGenerationsFiles {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  text        String
+  fileVersion String   @default("1")
+  order       Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([order])
+}
+
+// Промпт-файлы валидации (по строке на субагента: аналитик, чекер, синтезатор,
+// редактор). Точное зеркало PromptGenerationsFiles, но своя таблица этапа:
+// в PromptGenerationsFiles промпты валидации не кладём и оттуда не читаем.
+model ValidationFiles {
   id          String   @id @default(cuid())
   name        String   @unique
   text        String
@@ -399,7 +414,7 @@ model PromptFileUsage {
 model ValidationRun {
   id              String   @id @default(cuid())
   generatedPostId String?  @unique
-  pipelineRunId   String?  @unique
+  pipelineRunId   String?
   // Происхождение текста: generated (из G7) | human_final (финал копирайтера).
   targetKind      String   @default("generated")
   inputText       String

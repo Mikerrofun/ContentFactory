@@ -58,3 +58,4 @@
 
 - `20261209211200_add_pipeline_run_costs` — цены шагов в `PipelineRun.costs` (последняя «обычная» миграция до ручного протокола).
 - `20261212230000_add_validation_run` — `ValidationRun` + `BestPassport` (первая ручная: SQL локально → `pg` → регистрация). Образец для следующих.
+- `20261214012055_add_validation_files` — таблица `ValidationFiles` (зеркало `PromptGenerationsFiles`) + снятие ошибочного `UNIQUE` с `ValidationRun.pipelineRunId` (остался обычный индекс; связь `PipelineRun.validations` — один-ко-многим под будущие `human_final`-прогоны). Применена тем же ручным протоколом, смок через Prisma пройден.
