@@ -8,7 +8,7 @@ import {
   writeLlmReport,
 } from "../../lib/llm";
 import type { BestChunk, BestMarkers } from "../../lib/types";
-import { BEST_MAX_TOKENS, MARKER_REFERENCES, VOICE_REFERENCE_PATH, buildBestMessages } from "./config";
+import { BEST_MAX_TOKENS, MARKER_REFERENCES, SCHEME_REFERENCE, buildBestMessages } from "./config";
 import { getChunksMissing, updateBestFields } from "./store";
 import { validateBestAnswer } from "./validate";
 import type { BestRunOptions, BestRunResult, Dicts, FillOutcome, LlmChunkRow } from "./types";
@@ -48,7 +48,7 @@ async function fillOne(row: LlmChunkRow, reference: string, markersReference: st
 }
 
 export async function runBestLLM(opts: BestRunOptions): Promise<BestRunResult> {
-  const reference = readFileSync(VOICE_REFERENCE_PATH, "utf8");
+  const reference = SCHEME_REFERENCE;
   const dicts = loadDicts();
   const markersReference = dictsToReference(dicts);
 

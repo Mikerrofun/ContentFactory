@@ -285,7 +285,7 @@ docs/
 | `Facts:Case:Best/AUDIENCE.md` | Контент | 📦 Сырьё/промпт в коде | — | `audience` (банк языка 40–65, 7 страхов; читатель — `audience/config.ts`). |
 | `Facts:Case:Best/TOPICS.md` | Контент | 📦 Сырьё/промпт в коде | — | Справочник тем для `knowledge.topic` (`knowledge/config.ts` TOPIC_REFERENCE_PATH); также сидится в промпты. |
 | `Facts:Case:Best/PILLARS.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | 4 пиллара + примеры стиля (абстракции подачи, без буквенных форматов); сидится в промпты (`seed-prompt-files.ts`), чанкер не читает. |
-| `Facts:Case:Best/VOICE.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | Голос автора и ориентиры подачи (без линейных S-схем); сид + чанкинг-энричмент best (`best/llm-validating/config.ts`). |
+| `Facts:Case:Best/VOICE.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | Голос автора и ориентиры подачи (без линейных S-схем); сид; чанкинг-энричмент best этот файл не читает — справочник S-схем захардкожен в `src/scripts/chunking/best/llm-validating/config.ts`. |
 | `Facts:Case:Best/STANDARD.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | Стандарты оформления; сидится (`seed-prompt-files.ts`). |
 | `Facts:Case:Best/GUARDRAILS.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | Жёсткие запреты; сидится (`seed-prompt-files.ts`). |
 
