@@ -14,6 +14,7 @@ export const STEP_ORDER: StepId[] = [
   "drafts",
   "judge",
   "title",
+  "validation",
   "final",
 ];
 
@@ -25,6 +26,7 @@ export const STEP_LABELS: Record<StepId, string> = {
   drafts: "Drafts · G3 ×3",
   judge: "Judge · G4/G5",
   title: "Title · G6",
+  validation: "Validation · Analyst (Shadow)",
   final: "Final · G7",
 };
 

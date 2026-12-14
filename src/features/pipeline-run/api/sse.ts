@@ -1,6 +1,8 @@
-// SSE-клиент POST /api/pipeline/run; после каждого события забираем costs GET'ом.
+// SSE-клиент POST /api/pipeline/run; после каждого события забираем costs GET'ом,
+// после validated — паспорт аналитика GET /api/validation (в событии его нет).
 import type { SSEEvent, StartRunsInput } from "../model/types";
 import { fetchRunCosts } from "./costs";
+import { fetchValidationPassport } from "./validation";
 
 export interface RunHandle {
   abort: () => void;
@@ -62,6 +64,9 @@ export function startRuns(input: StartRunsInput, handlers: StartRunsHandlers): R
     if (evt.type === "done" || evt.type === "error") controllers.delete(evt.runId);
     handlers.onEvent(evt);
     if (evt.runId && evt.runId !== "run") void fetchRunCosts(evt.runId);
+    if (evt.type === "validated" && evt.hasPassport && evt.runId && evt.runId !== "run") {
+      void fetchValidationPassport(evt.runId);
+    }
   };
 
   void (async () => {

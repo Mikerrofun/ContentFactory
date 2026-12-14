@@ -1,398 +1,272 @@
 ---
 
-**Дата:** 07.12.2026
-**Теги:** #features #pipeline-run #sse #observability #frontend
+**Дата:** 14.12.2026
+**Теги:** #features #pipeline-run #frontend #sse #observability #validation
 
 ---
 
 ## 1. Зачем
 
-Пайплайн (`retrieve → eval → G1..G7`) умел бежать только из CLI (`npm run pipeline`) и молча писать в БД. Нельзя было:
-- запустить прогон из браузера и **видеть шаги в реальном времени** (а не ждать финал);
-- понять, **сколько стоит** каждый шаг и прогон целиком (usage.cost парсился только у eval);
-- увидеть **что именно** сделал cleaner (SEARCH/REPLACE + % потери), какой **угол/пиллар** у каждого драфта, **слепой** ли судья и **кто победил**;
-- **удалить** зависший/ненужный прогон (он висел в БД и в UI).
+Пайплайн (`retrieve → eval → G1..G7 → Shadow-валидация`) запускался только из CLI (`npm run pipeline`) и писал результат молча в БД. Из браузера нельзя было: запустить прогон и видеть шаги в реальном времени, а не ждать финал; понять, сколько стоит каждый шаг и прогон целиком; увидеть, что именно сделал cleaner (SEARCH/REPLACE и процент потери), какой угол и пиллар у каждого драфта, слепой ли судья и кто победил; посмотреть паспорт главного аналитика после генерации; удалить зависший или ненужный прогон.
 
-Плюс UX-баги: hydration mismatch (SSR vs localStorage) и «вечный спиннер», если прогон завис на judge (G4/G5) — поток не закрывался.
+Фича даёт браузерный дашборд поверх существующего пайплайна: запуск до трёх прогонов, живая лента из девяти шагов (`bundle → eval → assembled → cleaned → drafts → judge → title → validation → final`) с раскрытием каждого шага, цена шагов из БД, копирование данных блока и карточки, статичный HTML-снапшот и удаление прогона из UI и БД.
 
 ## 2. Где/что уже было
 
-Задача была **не писать новую генерацию**, а достроить наблюдаемость и фронт поверх готового:
+Новая генерация не писалась: фронт достраивает наблюдаемость поверх готовых механизмов.
 
-- `runPipeline(pillar, deps, anchorOverride?)` — оркестратор 5 шагов, DI-friendly. `src/features/pipeline/index.ts`.
-- `runGeneration(input, deps)` — G1..G7, DI через `GenerationDeps`. `src/features/generation/Generation/index.ts`.
-- `chatWithFallback` / `chatText` — primary/fallback из реестра по кейсу (generation: glm → deepseek), `withRetry(3)`, `AbortSignal.timeout(120000)`.
-- `evalChatJSON` — УЖЕ парсил `usage.cost` (образец для генерации). `src/features/retrieval/eval/llm.ts`.
-- `prisma` (singleton). `src/db/prisma.ts`. Каскад `onDelete: Cascade` по цепочке PipelineRun → bundle/eval/post → promptFiles/draftJudge → steps **уже был**.
-- FSD + `cn()` (`clsx`+`tailwind-merge`). `src/shared/lib/utils.ts`.
-- Next 16 / React 19 / Tailwind v4, `nextConfig.cacheComponents` (нельзя `dynamic`/`runtime` в роутах).
+- `runPipeline(pillar, deps, anchorOverride?)` — оркестратор прогона с DI-шагами (`retrieve`, `eval`, `runGeneration`, `runValidation`) и необязательным `onEvent`/`recordCost`. `src/features/pipeline/index.ts`, `src/features/pipeline/types.ts`.
+- `runGeneration(input, deps)` — сквозная генерация G1–G7; эмитит шаги `assembled/cleaned/drafts/judge/title` и пишет цену через `recordCost`. `src/features/generation/Generation/index.ts`.
+- Событийный контракт уже существовал как чистые типы: `src/features/pipeline/events.ts` (`PipelineEvent`, `RunStep`, `CostStep`). Фронт зеркалит его в собственные view-типы и не импортирует бэкендные типы в рантайме.
+- Цена уже умела писаться в систему: `recordPipelineRunCost` мерджит шаг в `PipelineRun.costs` (Json), `normalizeStepCosts` чистит мусор по allow-list `COST_STEPS` (включая `validation`). `src/features/pipeline/lib/pipeline-run.ts`.
+- Главный аналитик валидации уже работал в Shadow после G7: писал паспорт в `ValidationRun.analysis` и эмитил `validated` без самих данных паспорта. `src/features/validation/Validation/index.ts`, схема — `prisma/schema.prisma` (`ValidationRun`, связь `PipelineRun.validations`).
+- `prisma` (singleton, `@/db/prisma`), каскад `onDelete: Cascade` по цепочке `PipelineRun → bundle/eval/post → …`, FSD и `cn()` (`src/shared/lib/utils.ts`), стек Next 16 / React 19 / Tailwind v4 с `cacheComponents` (в роутах нельзя `dynamic`/`runtime`).
 
-DI-поверхность `PipelineDeps`/`GenerationDeps` **не ломал**, а расширил опционально (`mode?`, `onEvent?`, `loadTitleRefs?`, `cost?`, `fileRefs?`).
+DI-поверхность расширена только опционально (`mode?`, `onEvent?`, `recordCost?`, `runValidation?`), существующие потребители и CLI не ломаются.
 
-## 3. Реализация (стыковка бэкенда с фронтом)
+## 3. Архитектура
 
-### 3.1 Контракт событий — что фронт получает по SSE
+```text
+PipelineRun UI (src/features/pipeline-run/)
+├── API-слой (api/)          — SSE-стрим, GET costs, GET паспорта, якоря, summarize, delete
+├── Store (model/)           — внешний стор на useSyncExternalStore + localStorage-снапшот
+│   └── Типы (model/types.ts)— зеркало PipelineEvent + StepDataMap из девяти шагов
+├── Конфиг (config/)         — STEP_ORDER, подписи шагов, ключ стора, формат цены
+├── Рендер (ui/)             — Dashboard → RunLauncher + RunGrid → RunCard → StepBlock ×9 → blocks/*
+│   └── Общие (ui/common/)   — Badge, Card, KVTable, DiffView, Legend, CopyButton
+└── Утилиты представлений    — копирование из DOM, статичный HTML-снапшот
+
+Роуты (src/app/api/)
+├── POST /api/pipeline/run   — SSE-поток событий прогонов (мультиплекс по runId)
+├── GET  /api/pipeline/run   — { costs } из PipelineRun.costs
+├── DELETE /api/pipeline/run — удаление прогона (каскад по FK)
+├── GET  /api/anchors        — якоря case/knowledge группами по пиллару, без text
+├── GET  /api/validation     — последний раунд паспорта из ValidationRun.analysis
+└── POST /api/summarize      — микро-summary обоснования судьи (stateless)
+```
+
+| Модуль / функция | Ответственность | Принимает → возвращает | Взаимодействия |
+|---|---|---|---|
+| `startRuns` (`api/sse.ts`) | Открывает SSE-стрим, парсит кадры, ведёт реестр `AbortController` по `runId`, после каждого события дёргает GET costs, после `validated` — GET паспорта | `StartRunsInput`, хендлеры → `RunHandle { abort }` | `fetch('/api/pipeline/run')`, `fetchRunCosts`, `fetchValidationPassport` |
+| `upsert` / `applyEvent` (`model/store.ts`) | Применяет событие к `RunState`: данные шага + `advance` статусов; `validated` собирает `ValidationData` с `fetchState` | `SSEEvent` → новый `RunState` | `advance`, `newRun`, персист в localStorage |
+| `setValidationPassport` (`model/store.ts`) | Вписывает паспорт из GET в шаг `validation` (или фиксирует ошибку загрузки) | `runId`, `ValidationEntryView \| null`, `fetchState` | `commit` стора |
+| `fetchValidationPassport` (`api/validation.ts`) | Тянет паспорт из БД с ретраями на гонку записи, нормализует сырой JSON | `runId` → void (пишет в стор) | `GET /api/validation`, `normalizeEntry`/`normalizePassport` |
+| `GET /api/validation` (`route.ts`) | Отдаёт последний элемент `ValidationRun.analysis` по `pipelineRunId` | query `pipelineRunId` → `{ entry }` | `prisma.validationRun.findMany` |
+| `fetchRunCosts` (`api/costs.ts`) | Забирает цену по шагам из `PipelineRun.costs` | `runId` → void (пишет в стор) | `GET /api/pipeline/run?id=`, `setRunCosts` |
+| `ValidationBlock` (`ui/blocks/`) | Рендерит паспорт аналитика секциями и состояния загрузки/ошибки | `ValidationData` → JSX | `Badge`, `KVTable` |
+
+Жизненный цикл шага: `pending → active` (предыдущий шаг завершён) `→ done` (пришло событие шага) или `→ error` (событие `error`/обрыв стрима при активном шаге). Прогон: `running → done` (событие `done`) или `running → error`.
+
+## 4. Реализация
+
+### 4.1. Контракт событий и зеркальные типы
+
+Бэкенд эмитит `PipelineEvent` после каждого шага; цена и паспорт аналитика в события не едут. Фронт зеркалит union в `SSEEvent` (`model/types.ts`) — парсер и стор работают по одному контракту.
 
 ```ts
 // src/features/pipeline/events.ts
-export type RunMode = "exact" | "random" | "batch";
-export type RunStep = "bundle" | "eval" | "assembled" | "cleaned" | "drafts" | "judge" | "title" | "final";
-
-export type PipelineEvent =
-  | { type: "run_start"; runId: string; mode: RunMode; pillar: Pillar; anchorId: string }
-  | { type: "bundle"; runId: string; context: string; chunks: ContextChunk[]; composition: Composition;
-      counters: Counters; proxy: ProxyMetrics; truncated: boolean; trace: Trace | null }
-  | { type: "eval"; runId: string; coherence: number | null; coverage: number | null; legibility: number | null;
-      noise: number | null; composite: number | null; reasoning: Record<string, string> | null;
-      judgeModel: string | null; error: string | null }
-  | { type: "assembled"; runId: string; promptFiles: PromptFileRef[] }
-  | { type: "cleaned"; runId: string; ok: boolean; percent: number | null; version: string | null;
-      maxTokens: number; blocks: DiffBlock[] }
-  | { type: "drafts"; runId: string; legend: Record<string, string[]>; drafts: Draft[] }
-  | { type: "judge"; runId: string; winnerLabel: string; promptFileVersion: string; steps: JudgeStepRecord[] }
-  | { type: "title"; runId: string; title: string; model: string; files: PromptFileRef[] }
-  | { type: "done"; runId: string; title: string; body: string; model: string; fallback: boolean; status: "done" }
-  | { type: "error"; runId: string; step: RunStep | "run"; message: string };
-
-export type PipelineObserver = (evt: PipelineEvent) => void;
+export interface ValidatedEvent {
+  type: "validated";
+  runId: string;
+  model: string | null;
+  hasPassport: boolean;
+  error: string | null;
+}
+export type RunStep = "bundle" | "eval" | "assembled" | "cleaned" | "drafts" | "judge" | "title" | "validation" | "final";
+export type CostStep = "eval" | "cleaned" | "drafts" | "judge" | "title" | "validation";
 ```
 
-Фронт зеркалит этот union в `model/types.ts` как `SSEEvent` — парсер и стор работают по одному контракту.
+Паспорт фронт описывает собственными view-типами (`PassportView` и вложенные `*View` в `model/types.ts`) — зеркало `TextPassport` из `src/features/validation`, без рантайм-импорта бэкенда:
 
-> **Цена в событиях больше не едет** (`cost`/`totalCost` убраны из контракта полностью): её пишет бэкенд в систему `PipelineRun.costs` по шагам, а фронт после каждого SSE-события забирает самым простым способом — `GET /api/pipeline/run?id=` → `{costs}` (`api/costs.ts` → `setRunCosts`), итог считает сам суммой по шагам. См. §3.2.
+```ts
+// src/features/pipeline-run/model/types.ts
+export interface ValidationData {
+  model: string | null;
+  hasPassport: boolean;
+  error: string | null;
+  passport: PassportView | null;
+  promptVersion: string | null;
+  round: number | null;
+  fetchState: ValidationFetchState; // "idle" | "loading" | "loaded" | "error"
+  fetchError: string | null;
+}
+```
 
-### 3.2 Бэкенд: цена пишется в систему (`PipelineRun.costs`), а не в события/память
+### 4.2. SSE-клиент (`api/sse.ts`)
+
+**`startRuns(input, handlers)`**
+
+- Назначение: один POST-стрим на запуск (exact/random — один прогон, batch — до трёх); мультиплекс по `runId`.
+- Принимает: `StartRunsInput { mode, pillar, anchorIds?, count? }` и хендлеры `{ onEvent, onDone?, onError? }`.
+- Возвращает: `RunHandle { abort }`.
+- Логика: `fetch('/api/pipeline/run')` + `body.getReader()`; буфер режется по `\n\n`, `parseFrame` берёт строку `data:` и парсит JSON в `SSEEvent` (мусорный кадр без `type` отбрасывается). При `run_start` контроллер стрима кладётся в реестр `controllers` по `runId`, при `done`/`error` удаляется — `abortRun(runId)` рвёт конкретный прогон. После каждого события — `fetchRunCosts(runId)`; дополнительно после `validated` с `hasPassport` — `fetchValidationPassport(runId)`. Цена и паспорт из стрима не берутся.
+- Особенность: один `AbortController` на весь стрим, поэтому точечный abort в batch-режиме рвёт весь стрим.
+
+```ts
+// src/features/pipeline-run/api/sse.ts
+const onEvent = (evt: SSEEvent): void => {
+  if (evt.type === "run_start") controllers.set(evt.runId, controller);
+  if (evt.type === "done" || evt.type === "error") controllers.delete(evt.runId);
+  handlers.onEvent(evt);
+  if (evt.runId && evt.runId !== "run") void fetchRunCosts(evt.runId);
+  if (evt.type === "validated" && evt.hasPassport && evt.runId && evt.runId !== "run") {
+    void fetchValidationPassport(evt.runId);
+  }
+};
+```
+
+### 4.3. События и цена в системе
+
+Цена пишется бэкендом в `PipelineRun.costs` по шагам (`recordPipelineRunCost`, merge в Json), фронт после каждого события забирает её `GET /api/pipeline/run?id=` → `{costs}` (`api/costs.ts` → `setRunCosts`); итог прогона считает сам суммой по шагам (`sumStepCosts`), в БД итог не хранится. На клиенте `COST_KEYS` включает `validation`, иначе цена аналитика молча отвалилась бы из итога.
 
 ```ts
 // src/features/pipeline/index.ts
-const recordCost = deps.recordCost ?? recordPipelineRunCost; // merge в PipelineRun.costs (Json)
-const emit = (evt: PipelineEvent): void => { deps.onEvent?.(evt); }; // цену НЕ копим
-const runId = await createRun({ pillar, anchorId });
-emit({ type: "run_start", runId, mode: deps.mode ?? "exact", pillar, anchorId });
-// retrieve → emit bundle → eval →
 if (typeof evaluation?.cost === "number") await recordCost(runId, "eval", evaluation.cost);
-const gen = await makeGeneration({ /* ... */ },
-  { chat: deps.chat, onEvent: emit, recordCost: (step, cost) => recordCost(runId, step, cost) }); // G1..G7 пишут цену сами
-emit({ type: "done", runId, /* ... */ }); // без cost/totalCost
+const gen = await makeGeneration({ /* … */ },
+  { chat: deps.chat, onEvent: emit, recordCost: (step, cost) => recordCost(runId, step, cost) });
+// …
+// Shadow после G7, в собственном try/catch pipeline; оркестратор валидации сам пишет
+// recordCost("validation", cost) и эмитит validated на всех исходах.
+emit({ type: "done", runId /* … */ }); // без cost/totalCost
 ```
 
-`recordPipelineRunCost` (`lib/pipeline-run.ts`) мерджит один шаг в существующий Json (`normalizeStepCosts` чистит null/мусор). Вызывается после каждого шага независимо от SSE — прогон из CLI тоже пишет цену. При сбое шага Generation дописывает накопленные попытки в `catch` до rethrow (частичная цена); eval при сбое judge отдаёт её через `EvalResult.cost` (цена попыток клеится к ошибке `err.cost` в `judgeBundle`).
+### 4.4. Стор (`model/store.ts`)
 
-### 3.3 Бэкенд: эмит шагов G1..G7
+Внешний стор на `useSyncExternalStore`; старт с пустого состояния (SSR совпадает с первым клиентским рендером), `hydrateFromStorage()` один раз в `useEffect` читает `localStorage cf.pipeline-run.v1`. Каждый `commit` персистит состояние.
 
-```ts
-// src/features/generation/Generation/index.ts
-const emit = deps.onEvent ? (evt) => { if (flow.pipelineRunId) deps.onEvent?.(evt); } : undefined;
-emit?.({ type: "assembled", runId: flow.pipelineRunId!, promptFiles: await collectUsedPromptFiles() });
-
-// tracked-обёртки копят usage.cost ВСЕХ попыток шага; после шага — recordCostOnce(step, sum);
-// при сбое catch дописывает накопленное из partialCosts (переменной «активный шаг» нет).
-const partialCosts: Partial<Record<CostStep, number>> = {};
-const trackedCleaner: ChatFn = async (m) => { const r = await chatCleaner(m); trackCost("cleaned")(r.cost ?? 0); return r; };
-const cleaned = await doClean(flow.generatedPostId, trackedCleaner);
-await recordCostOnce("cleaned", partialCosts.cleaned ?? 0);
-emit?.({ type: "cleaned", runId: flow.pipelineRunId!, ok: cleaned.ok, percent: cleaned.percent ?? null,
-         version: cleaned.version ?? null, maxTokens: cleaned.maxTokens ?? CLEANER_MAX_TOKENS,
-         blocks: cleaned.blocks ?? [] });
-// drafts (tracked chatTemp), judge (tracked + max(tracked, judged.cost)), title (tracked + max(tracked, titleOut.cost))
-```
-
-### 3.4 Роуты (Next 16, без `dynamic`/`runtime`)
+Ключевая логика `applyEvent`: шаг-событие кладёт данные в `steps[step]` и вызывает `advance` (шаг → `done`, следующий `pending` → `active`); `done` завершает прогон; `error` метит активный шаг и прогон ошибкой. Кейс `validated` собирает `ValidationData` с `fetchState: hasPassport ? "loading" : "idle"` и тоже вызывает `advance(run.stepStatus, "validation")` — даже при ошибке аналитика шаг становится `done`, потому что Shadow не роняет прогон; ошибка показывается плашкой внутри блока.
 
 ```ts
-// src/app/api/pipeline/run/route.ts  (POST — SSE)
-const stream = new ReadableStream<Uint8Array>({
-  start(c) { box.controller = c; }, cancel() { box.closed = true; },
-});
-const forward = (evt: PipelineEvent): void => {
-  if (box.closed || !box.controller) return;
-  try { box.controller.enqueue(encoder.encode(`event: ${evt.type}\ndata: ${JSON.stringify(evt)}\n\n`)); }
-  catch { box.closed = true; }
-};
-// стрим не висит вечно — дефолт 25 мин (PIPELINE_RUN_TIMEOUT_MS)
-await Promise.race([
-  Promise.allSettled(targets.map((a) => runPipeline(pillar, { mode, onEvent: forward }, a))),
-  new Promise<void>((r) => setTimeout(r, RUN_TIMEOUT_MS)),
-]);
-// finally → close()
-```
-
-```ts
-// src/app/api/pipeline/run/route.ts  (DELETE — удаление прогона, каскад по FK)
-export async function DELETE(req: Request) {
-  const id = new URL(req.url).searchParams.get("id");
-  if (!id) return Response.json({ error: "id обязателен" }, { status: 400 });
-  try { await prisma.pipelineRun.delete({ where: { id } }); } catch { /* уже удалён */ }
-  return Response.json({ ok: true });
-}
-
-// src/app/api/pipeline/run/route.ts  (GET — цена по шагам; итог не храним, сумма на фронте)
-export async function GET(req: Request) {
-  const id = new URL(req.url).searchParams.get("id");
-  if (!id) return Response.json({ error: "id обязателен" }, { status: 400 });
-  const row = await prisma.pipelineRun.findUnique({ where: { id }, select: { costs: true } });
-  return Response.json({ costs: normalizeStepCosts(row?.costs) }); // не найден/старый прогон → {}
+// src/features/pipeline-run/model/store.ts
+case "validated": {
+  const data: ValidationData = {
+    model: evt.model, hasPassport: evt.hasPassport, error: evt.error,
+    passport: null, promptVersion: null, round: null,
+    fetchState: evt.hasPassport ? "loading" : "idle", fetchError: null,
+  };
+  return { ...run, steps: { ...run.steps, validation: data }, stepStatus: advance(run.stepStatus, "validation") };
 }
 ```
 
-```ts
-// src/app/api/anchors/route.ts  (GET) — case/knowledge, группы по pillar, без text
-```
+`setValidationPassport(runId, entry, fetchState, fetchError?)` вписывает результат GET: паспорт, `promptVersion`, `round` и модель из записи БД (если пришли), остальные поля события не трогает. Легаси-снапшоты нормализуются при загрузке (`normalizeRun`/`normalizeCosts`): отсутствующие `costs`/`steps`/`stepStatus` дополняются, новый шаг `validation` у старых карточек остаётся `pending` — данных о нём в старых снапшотах нет.
 
-```ts
-// src/app/api/summarize/route.ts  (POST) — микро-summary для блока Judge (stateless)
-// Модель/провайдер прибиты хардкодом (GLM-5.3-flash на wafer/us → relace/fp4), в БД не пишет.
-```
+### 4.5. Паспорт аналитика: роут, клиент и нормализация
 
-### 3.5 Дедлайны и устойчивость (без зависаний) — в корне
+**`GET /api/validation?pipelineRunId=`** (`src/app/api/validation/route.ts`)
 
-Бесконечного цикла в коде нет, но у LLM-вызовов не было общего дедлайна — только `AbortSignal.timeout(120000)` на каждый fetch × ретраи (до ~18 мин на шаг). Итог — «зависание». Сделал следующее:
+- Назначение: отдать последний раунд паспорта из `ValidationRun.analysis` (Json-массив `{ round, model, cost, promptVersion, passport }`); сейчас аналитик пишет только round 1, второй раунд позже допишется в ту же строку.
+- Принимает: query `pipelineRunId` (нет — `400 { error }`).
+- Возвращает: `{ entry }` — последний элемент `analysis` самой свежей строки валидации прогона; нет строки или БД недоступна — `{ entry: null }`.
+- Взаимодействия: `prisma.validationRun.findMany({ where: { pipelineRunId }, orderBy: { createdAt: "desc" }, take: 1 })`.
 
-**1) Общий дедлайн + отмена (AbortSignal) во всех LLM-прогонах:**
-- Generation (G1..G7): `GEN_RUN_TIMEOUT_MS` (дефолт 15 мин, env). `runGeneration` создаёт `AbortController`, `signal` идёт во все chat/chatTemp/chatCleaner; `finally → clearTimeout`.
-- **Дедлайны по шагам** (`STEP_TIMEOUTS`): cleaner 5 / drafts 5 / judge 5 / title 5 мин. Каждый шаг получает дочерний `AbortSignal` (`withStepDeadline`) и падает сам с понятной ошибкой («cleaner: превышен дедлайн шага (5 мин)»), не дожидаясь корневого. Корневой кап (15 мин) — общий предохранитель.
+**`fetchValidationPassport(runId)`** (`src/features/pipeline-run/api/validation.ts`)
 
-```ts
-// src/features/generation/Generation/index.ts
-const runAbort = new AbortController();
-const timer = setTimeout(() => runAbort.abort(), GEN_RUN_TIMEOUT_MS);
-const signal = runAbort.signal;
-// Фабрики чат-функций: каждая берёт сигнал своего шага (per-step дедлайн).
-const makeChat = (sig: AbortSignal): ChatFn => deps.chat ?? ((m) => chatWithFallback(m, { signal: sig }));
-// шаг: withStepDeadline("cleaner", STEP_TIMEOUTS.cleaner, signal, (sig) => doClean(id, makeChatCleaner(sig)))
-// finally { clearTimeout(timer); }
-```
+- Назначение: загрузить паспорт в стор шага `validation`.
+- Логика: до трёх попыток `GET /api/validation?pipelineRunId=` с растущей паузой 600/1200 мс — запись может чуть отставать от события `validated`. Успех = пришёл `entry` с непустым `passport` → `setValidationPassport(runId, entry, "loaded")`. После исчерпания попыток — `setValidationPassport(runId, null, "error", lastError)`.
+- Нормализация (`normalizeEntry`/`normalizePassport`): сырой JSON из БД приводится к `PassportView` чистыми функциями — отсутствующие/битые поля → пустые массивы/нули, `title` включается только если в JSON есть блок `title`. Паспорт в БД всегда нормализован валидатором аналитика; это страховка на стороне чтения.
 
-- Eval judge: `EVAL_RUN_TIMEOUT_MS` (дефолт 5 мин, env). `judgeBundle` создаёт `AbortController`, `signal` идёт в `evalChatJSONWithFallback(messages, { signal }, deps)`.
+### 4.6. Блоки шагов (`ui/blocks/*`)
 
-```ts
-// src/features/generation/BodyGeneration/lib/llm.ts — signal в fetch + withRetry
-const p = deps.primary ?? buildChat(model, temperature, maxTokens, undefined, signal);
-const r = await withRetry(() => p(messages), { attempts: 3, backoffMs: 1500, signal });
-// chatText: signal ?? AbortSignal.timeout(120000)
-```
+Каждый шаг ленты — компонент `*Block({ data })` на view-типах из §4.1; `RunCard.renderBody` выбирает блок по `StepId`, `StepBlock` даёт статус, цену (`run.costs[step]`) и раскрытие.
 
-`AbortError` не ретраится (`isRetryableError` → false) и `withRetry` проверяет `signal.aborted` → зависший вызов обрывается за секунды после дедлайна, прогон падает/откатывается.
-
-**2) Cleaner не роняет прогон:** сбой LLM (пустой ответ/лимит/транспорт) внутри `cleanPrompt` ловится и считается неудачной попыткой; после исчерпания — откат к assembled (`ok=false`), а не падение всего прогона.
-
-```ts
-// src/features/generation/Generation/steps/cleaner/index.ts
-try { const llm = await chat(messages); raw = llm.text; }
-catch (e) { lastError = (e as Error).message.slice(0, 300); lastDiff = null; continue; }
-// ... после цикла: return { text: assembled, ok: false, blocks: [], version, maxTokens }
-```
-
-**3) Пустой ответ модели — ретраебельный:** `chatText` на пустой `content` бросает `RetryableError(502)` → `withRetry` повторяет primary, затем срабатывает fallback (а не падает сразу).
-
-```ts
-// src/features/generation/BodyGeneration/lib/openrouter.ts
-if (!content) throw new RetryableError("OpenRouter: пустой ответ модели ...", 502);
-```
-
-**4) Внешний кап стрима (страховка):** `PIPELINE_RUN_TIMEOUT_MS` (дефолт 25 мин) в роуте — `Promise.race` закрывает SSE, даже если что-то ещё зависнет; фронт по закрытию делает `markRunningAsError`. Внешний кап всегда больше суммы внутренних (eval 5 + gen 15 + запас).
-
-**5) Устойчивость записи в БД:** если прогон удалили (сняли карточку) во время фоновой работы, `updatePipelineRun` и `saveRetrievalBundle` терпимо относятся к исчезнувшему `PipelineRun` (Prisma `P2025`/`P2003`) — пишут warn и не роняют пайплайн (хелпер `src/features/pipeline/lib/prisma-errors.ts`).
-
-## 4. UI (основная часть фичи)
-
-`src/features/pipeline-run/` (FSD). Чёрно-синяя тема (slate-950/blue), winner зелёный / loser красный в judge.
-
-### 4.1 Дерево компонентов
-
-```
-page.tsx (app)
-└─ Dashboard (ui/Dashboard.tsx)            ← useSyncExternalStore + hydrate + delete + снапшот
-   ├─ header: totalCost + «N прогонов» + «Скачать снапшот» + «Очистить всё»
-   ├─ RunLauncher (ui/RunLauncher.tsx)      ← режимы/пиллар/якоря/запуск
-   └─ RunGrid (ui/RunGrid.tsx)              ← до 3 карточек
-      └─ RunCard (ui/RunCard.tsx)           ← шапка (runId/режим/пиллар/якорь/totalCost/«копировать карточку»/✕) + лента
-         └─ StepBlock ×8 (ui/StepBlock.tsx) ← статус + пошаговый collapse + стоимость + «копировать данные»
-            └─ blocks/*                     ← Bundle/Eval/Assembled/Cleaned/Drafts/Judge/Title/Final
-               └─ common/*                  ← Badge/Card/DiffView/KVTable/Legend/CopyButton
-```
-
-### 4.2 Стор (`model/store.ts`) — что умеет
-
-```ts
-// Внешний стор + useSyncExternalStore. Старт с ПУСТОГО стора (SSR = первый клиентский рендер).
-let state: StoreSnapshot = { runs: {}, expanded: {} };
-
-export function subscribe(l): () => void
-export function getSnapshot(): StoreSnapshot
-export function hydrateFromStorage(): void        // один раз в useEffect → читает localStorage
-export function upsert(evt: SSEEvent): void        // иммутабельно: advance(); persist (цену в событиях нет)
-export function setRunCosts(runId, costs): void    // цена по шагам из PipelineRun.costs (GET после каждого события)
-export function toggleExpanded(runId, stepId): void
-export function removeRun(runId): void             // только из стора
-export function clearAll(): void
-export function markRunningAsError(message): void  // running → error (активный шаг → error)
-```
-
-Ключевая логика `upsert`:
-- `run_start` → создаёт `RunState` (все шаги `pending`, `bundle` → `active`, `costs: {}`);
-- шаг-событие → `steps[step] = evt`, `advance(stepStatus, step)` (шаг → `done`, следующий `pending` → `active`);
-- `done` → `final` + `status=done`;
-- `error` → активный шаг → `error`, `status=error`;
-- персист `localStorage cf.pipeline-run.v1` на каждый commit.
-
-Цена: `RunState.costs` заполняет **не событие**, а `setRunCosts(runId, costs)` из `api/costs.ts` (`GET /api/pipeline/run?id=`), вызываемый после каждого SSE-события на клиенте. Итог прогона — `sumStepCosts(run.costs)` на фронте; в БД итог не хранится.
-
-### 4.3 SSE-клиент (`api/sse.ts`)
-
-```ts
-export function startRuns(input, { onEvent, onDone, onError }): RunHandle
-export function abortRun(runId): void   // точечное прерывание по runId (реестр controllers)
-```
-
-- `fetch('/api/pipeline/run', {method:'POST', body})` + `body.getReader()`;
-- буфер, `drain()` по `\n\n`, `parseFrame()` парсит `data:` JSON → `SSEEvent`;
-- при `run_start` кладёт `runId → AbortController` в реестр; при `done/error` удаляет;
-- после каждого события — `fetchRunCosts(runId)` (`api/costs.ts`: `GET ?id=` → `setRunCosts`); цену из стрима не берём;
-- `onDone` (поток закрылся) и `onError` → `Dashboard` вызывает `markRunningAsError`.
-
-### 4.4 Удаление прогона (RunCard ✕ → Dashboard.handleRemove)
-
-```tsx
-const handleRemove = (runId: string) => {
-  const run = snapshot.runs[runId];
-  if (run?.status === "running") abortRun(runId); // прервать зависший (AbortController.abort)
-  void deleteRunRequest(runId);                    // DELETE → prisma.pipelineRun.delete (CASCADE)
-  removeRun(runId);                                // убрать карточку + persist
-};
-```
-
-`api/delete.ts` — `deleteRunRequest(runId)` (DELETE, ошибку глотаем — карточку уберём всё равно).
-
-### 4.5 Блоки (`ui/blocks/*`) — что показывают
-
-- **Bundle** — context (details, свёрнут), chunks-бейджи (id/type/role/score), composition/counters (KVTable), proxy, trace 8 стадий (полоски).
-- **Eval** — 4 оценки 0–3 (бейджи, 2+ зелёный / 1 amber / 0 красный), composite, reasoning по каждой, judgeModel, error.
-- **Assembled** — список промпт-файлов (имя + версия), без полного промпта.
-- **Cleaned** — «чисти смело», версия, maxTokens, % потери, DiffView (− красный / + зелёный); `ok=false` → «откат к assembled».
-- **Drafts** — Legend (пиллар→углы) + 3 карточки (draft N, t, угол angleId, 2 пиллара, instruction в details, модель/fallback, текст).
-- **Judge** — «судья слепой», версия правил; **разделён на 2 сравнения** (карточки «сравнение 1/2»); метки только `draft N` (t/инструкция — в Drafts); победитель зелёный, проигравший красный; justification: краткий **summary** (микро-модель через `/api/summarize`) + очищенный полный текст в `details`.
-- **Title** — 1 заголовок + модель + файлы (имя + версия).
+- **Bundle** — context в свёрнутом `<details>`, чанки бейджами (id/type/role/score), composition/counters таблицами (`KVTable`), proxy, trace из восьми стадий полосками.
+- **Eval** — четыре оценки 0–3 бейджами (≥2 зелёный, 1 amber, 0 красный), composite, reasoning по каждой шкале, `judgeModel`, ошибка судьи.
+- **Assembled** — список промпт-файлов (имя + версия) без полного промпта.
+- **Cleaned** — версия cleaner, `maxTokens`, процент потери, diff-блоки SEARCH/REPLACE (`DiffView`, − красный / + зелёный); `ok=false` — «откат к assembled». Полный промпт не показывается.
+- **Drafts** — легенда «пиллар → углы» и три карточки драфтов: угол, два пиллара, `instruction` в `<details>`, температура, модель/fallback, текст.
+- **Judge** — метка слепого судьи и версия правил; карточки сравнений с победителем зелёным и проигравшим красным; обоснование — краткий summary микро-моделью (`POST /api/summarize`, кэш по тексту на клиенте) плюс полный очищенный текст в `<details>`.
+- **Title** — один заголовок, модель, файлы (имя + версия).
+- **Validation** — шапка: плашка «паспорт — разбор, не вердикт», модель, версия промпта, round. Тело (`PassportBody`): `summary`; секции на `<details>` — метрики (код) с fear-метками, карта абзацев (`function`/`linkToNeighbor`/`chars`), утверждения, числа/даты/имена, время и причинность, повторы, переходы, наблюдения голоса, подозрительные места, заголовок при наличии. Абзацы в паспорте 1-based (`P1…`), реестры ссылаются 0-based `paragraphIndex` — блок показывает `P{index+1}`.
 - **Final** — статус, модель/fallback, заголовок, тело.
 
-### 4.6 StepBlock — статусы и раскрытие
+Состояния блока Validation без паспорта: `loading` — «загружаю паспорт из ValidationRun…»; `error` загрузки — сообщение с `fetchError`; `idle` при `hasPassport=false` — только плашка ошибки аналитика из события.
 
-- `active` — пульсирующий синий border; `done` — зелёный, кликабелен; `pending` — серый; `error` — красный.
-- Раскрытие **по каждому шагу отдельно** (`expanded[runId][stepId]`), клик только у `done/error`.
-- Справа — стоимость шага из `run.costs[step]` (`formatCost`); undefined (bundle/assembled/final, до записи) → «—».
+### 4.7. Дедлайны и устойчивость без зависаний
 
-### 4.7 Summary judge (микро-модель)
+Бесконечного цикла в коде нет, но у LLM-вызовов раньше не было общего дедлайна — только `AbortSignal.timeout(120000)` на каждый fetch, умноженный ретраями. Теперь дедлайны в корне:
 
-- `api/summarize.ts` — `summarize(text)` → `POST /api/summarize`, кэш по тексту (без повторных вызовов).
-- `JudgeBlock` при монтировании карточки сравнения дёргает summary, показывает 1–2 предложения; полный justification — в `details` (очищенный, скролл).
-- Бэкенд `/api/summarize` — **самодостаточный** (не входит в реестр моделей/генерацию): модель и провайдер прибиты хардкодом — `z-ai/glm-5.3-flash` на `wafer/us` → `relace/fp4`, `temperature 0`, `max_tokens 200`, вход обрезается до 6000 символов, `AbortSignal.timeout(30s)`. В БД ничего не пишет (stateless), ключ `OPENROUTER_API_KEY` только на сервере.
+- Generation (G1–G7): `GEN_RUN_TIMEOUT_MS` (дефолт 20 мин, env). `runGeneration` создаёт `AbortController`, сигнал идёт во все chat-вызовы; `finally → clearTimeout`. Дочерние дедлайны по шагам (`STEP_TIMEOUTS`): cleaner 10 / drafts 10 / judge 10 / title 5 мин — каждый шаг получает свой `AbortSignal` (`withStepDeadline`) и падает сам с понятной ошибкой.
+- Eval judge: `EVAL_RUN_TIMEOUT_MS` (дефолт 5 мин, env).
+- Аналитик: `ANALYST_STEP_TIMEOUT_MS` (дефолт 20 мин, env) внутри `runValidation`.
+- Все ретраи — shared `RETRY_DEFAULTS` (`attempts 3`, `backoffMs 1000`, `validateAttempts 3`); `AbortError` не ретраится, зависший вызов обрывается сразу после дедлайна.
+- Внешний кап стрима: `PIPELINE_RUN_TIMEOUT_MS` (дефолт 60 мин) в роуте — `Promise.race` закрывает SSE, даже если что-то ещё зависнет; кап всегда больше суммы внутренних (eval 5 + generation 20 + аналитик 20 = 45 мин худший случай). Фронт по закрытию стрима помечает running-прогоны ошибкой.
+- Cleaner не роняет прогон: сбой LLM внутри `cleanPrompt` считается неудачной попыткой, после исчерпания — откат к assembled (`ok=false`). Пустой ответ модели — ретраебельный (`RetryableError(502)`), затем fallback модели.
+- Если прогон удалили во время фоновой работы, `updatePipelineRun`/`saveRetrievalBundle`/`recordPipelineRunCost` терпимо относятся к исчезнувшему `PipelineRun` (Prisma `P2025`/`P2003` → warn в `src/features/pipeline/lib/prisma-errors.ts`) и не роняют пайплайн.
 
-### 4.8 Копирование данных (блок и карточка)
+### 4.8. Копирование данных и статичный снапшот
 
-`ui/common/CopyButton.tsx` — одна кнопка на два уровня, область задаётся селектором `target` (атрибут `data-copy-target`):
+`CopyButton` берёт текст прямо из DOM (`lib/copy.ts` → `blockText`), а не из стора — поэтому одинаково работает в живом дашборде и в статичном снапшоте. Область задаётся селектором `target`: блок — `[data-step]` по умолчанию, карточка — `[data-run]`. `blockText` раскрывает вложенные `<details>`, прячет служебные элементы (`[data-copy-skip]`: кнопки копирования, шевроны) и читает `innerText`. В живом дашборде кнопка карточки перед чтением раскрывает все шаги (`expandRun` + `nextPaint`) и возвращает прежнее раскрытие. Копирование — `navigator.clipboard.writeText` со страховкой 1 с и запасным `execCommand` (кросс-доменный iframe, `file://`). В статичном снапшоте ту же кнопку обслуживает inline-скрипт `lib/copy-script.ts`; логику держать синхронной между двумя файлами.
 
-- **Блок** (`target="[data-step]"`, по умолчанию) — в раскрытом шаге, справа над содержимым; копирует текст шага.
-- **Карточка** (`target="[data-run]"`) — в шапке карточки, рядом с ✕; копирует **весь текст карточки** (шапка + все шаги).
+`lib/snapshot.ts` собирает один самодостаточный HTML со всеми прогонами: клонирует `<main>` живого дашборда, раскрывает все шаги, инлайнит CSS и шрифты `next/font` как `data:` URL, переводит шаги-кнопки в нативные `<details>/<summary>` (по умолчанию открыт только `final`), удаляет элементы с `data-snapshot-hide` (запуск, удаление, снапшот, крестик ошибки) и вставляет `COPY_SCRIPT`. В файле остаётся только просмотр и копирование; запуск и удаление не работают.
 
-Текст берётся из DOM (`lib/copy.ts` → `blockText`), а не из стора, поэтому одинаково работает в живом дашборде и в статичном снапшоте. `blockText` раскрывает вложенные `<details>`, прячет служебные элементы (`[data-copy-skip]`: кнопки копирования, шевроны), читает `innerText` и возвращает всё как было.
+### 4.9. Удаление прогона
 
-В живом дашборде свёрнутые шаги не отрисованы, поэтому кнопка карточки перед чтением раскрывает все шаги (`store.expandRun`), ждёт перерисовку (`nextPaint`) и возвращает прежнее состояние раскрытия. Копирование в буфер — `navigator.clipboard.writeText` со страховкой по времени (1 с) и запасным путём через `execCommand` (кросс-доменный iframe предпросмотра, `file://`).
+Клик ✕ в карточке (`Dashboard.handleRemove`): running-прогон прерывается `abortRun(runId)`, затем `DELETE /api/pipeline/run?id=` (`prisma.pipelineRun.delete`, каскад по FK удаляет bundle/eval/post и валидации), затем карточка уходит из стора. Ошибку DELETE клиент глотает — карточку убирают в любом случае. В статичном снапшоте крестик скрыт (`data-snapshot-hide`).
 
-В статичном снапшоте React не работает — ту же кнопку обслуживает inline-скрипт `lib/copy-script.ts` (по атрибуту `data-copy-btn`, область — `data-copy-target`). Логику `blockText`/копирования держать синхронной между `copy.ts` и `copy-script.ts`.
+## 5. Потоки данных
 
-### 4.9 Статичный HTML-снапшот
+Основной прогон:
 
-`lib/snapshot.ts` — «Скачать снапшот» в шапке дашборда собирает **один самодостаточный HTML-файл** со всеми прогонами:
-
-- клонирует `<main>`, инлайнит CSS (`collectCss`) и шрифты next/font как `data:`URL (`inlineFonts`);
-- перед клонированием раскрывает все шаги (`expandAll`), после — возвращает прежнее состояние;
-- шаги-кнопки переводит в нативные `<details>/<summary>` (`stepsToDetails`) — сворачивание без JS; по умолчанию открыт только `final`;
-- удаляет элементы с `data-snapshot-hide` (кнопки удаления/запуска/снапшота, крестик ошибки);
-- подменяет подзаголовок на «статичный снапшот прогонов · только просмотр»;
-- в конец вставляет `COPY_SCRIPT` — из интерактива в файле остаётся только копирование данных блока/карточки.
-
-Файл открывается локально (`file://`) и хостится как есть; запуск/удаление в нём не работают.
-
-## 5. Поток данных
-
-```
-RunLauncher.start()↓startRuns(input) → POST /api/pipeline/run (SSE)↓route: ReadableStream + forward(evt)↓runPipeline(pillar,{mode,onEvent:forward},anchorId)↓createRun → emit run_start↓retrieve → emit bundle↓eval → recordCost(eval) → emit eval↓runGeneration(...,{onEvent:emit, recordCost})↓G1 assembled↓G2 cleaned+recordCost↓G3 drafts+recordCost↓G4/G5 judge+recordCost↓G6 title+recordCost↓G7 → emit done↓forward → SSE `data:`↓store.upsert (advance, persist) + fetchRunCosts → setRunCosts↓useSyncExternalStore → RunGrid/RunCard/StepBlock ре-рендер (цена из run.costs)
+```text
+RunLauncher.start()
+    ↓ startRuns(input) → POST /api/pipeline/run (SSE)
+route: ReadableStream + forward(evt) → Promise.race со временем капа стрима
+    ↓ runPipeline(pillar, { mode, onEvent: forward }, anchorId)
+createRun → emit run_start
+    ↓ retrieve → emit bundle            → store.upsert + fetchRunCosts
+    ↓ eval → recordCost("eval") → emit eval
+    ↓ runGeneration (G1 assembled → G2 cleaned → G3 drafts → G4/G5 judge → G6 title),
+      каждый шаг: recordCost + emit   → store.upsert + fetchRunCosts
+    ↓ runValidation (Shadow, свой try/catch в pipeline):
+         saveValidationRun → ValidationRun.analysis
+         recordCost("validation") → emit validated { model, hasPassport, error }
+                                     → store.upsert (шаг done, fetchState=loading)
+                                     → fetchRunCosts
+                                     → fetchValidationPassport → GET /api/validation
+                                         → setValidationPassport (паспорт в стор)
+    ↓ emit done → store.upsert (final, status=done) + fetchRunCosts
+useSyncExternalStore → RunGrid / RunCard / StepBlock (цена из run.costs)
 ```
 
 Удаление:
 
-```
-Клик ✕↓handleRemove(runId)↓running? abortRun(runId)↓deleteRunRequest → DELETE ?id=↓prisma.pipelineRun.delete (CASCADE)↓store.removeRun → persist↓карточка исчезает
+```text
+Клик ✕ в карточке
+    ↓ running? abortRun(runId) — прервать стрим
+deleteRunRequest → DELETE /api/pipeline/run?id= → prisma.pipelineRun.delete (каскад)
+    ↓
+store.removeRun → persist → карточка исчезает
 ```
 
 Обрыв/закрытие потока:
 
-```
-reader done / onError↓onStreamClosed → markRunningAsError("поток закрыт")↓running → error (активный шаг → error)↓спиннер гаснет, доступно удаление
+```text
+reader done / onError
+    ↓ onStreamClosed
+markRunningAsError("поток закрыт") → running → error, активный шаг → error
+    ↓
+спиннер гаснет, доступно удаление
 ```
 
 Гидратация:
 
+```text
+сервер: пустой стор → 0 прогонов
+клиент, первый рендер: пустой стор → 0 (совпадает с SSR)
+    ↓ useEffect → hydrateFromStorage() → снапшот из localStorage
+ре-рендер с реальными прогонами без hydration mismatch
 ```
-сервер: state пуст → 0 прогонов; клиент первый рендер: state пуст → 0 (совпадает)↓useEffect → hydrateFromStorage() → снапшот из localStorage↓ре-рендер с реальными прогонами (без mismatch)
-```
 
-## 6. Почему так, а не иначе
+## 6. Граничные случаи и обработка ошибок
 
-1. **Цена — в системе, а не в событиях:** бэкенд пишет `PipelineRun.costs` по шагам (`recordCost`), фронт читает `GET ?id=` после каждого события; итог считает сам. Цена не теряется при обрыве стрима/перезагрузке и пишется даже без SSE (CLI).
-2. **`recordCost`/`fileRefs`/`onEvent`/`mode` опциональны** — обратная совместимость: CLI и старые тесты не тронуты.
-3. **Type-only импорт `PipelineObserver`** — нет runtime-цикла `pipeline ↔ generation`.
-4. **Старт стора с пустого + hydrate в `useEffect`** — устраняет hydration mismatch без `dynamic`/`runtime` (Next 16 `cacheComponents`).
-5. **Дедлайны в корне (gen 15 мин + по шагам, eval 5 мин) + `Promise.race(25 мин)` + `markRunningAsError`** — UI не «висит»; зависший LLM обрывается по AbortError, карточку можно прервать и удалить.
-6. **DELETE через `prisma.pipelineRun.delete`** — каскад уже в схеме, отдельная чистка детей не нужна.
-7. **Реестр `controllers` по runId + `abortRun`** — точечное прерывание конкретного прогона (для batch рвёт весь стрим — компромисс).
+- **Ошибка аналитика (Shadow).** `validated` приходит даже при падении аналитика: `hasPassport=false`, текст в `error`. Стор ставит шагу `done` и `fetchState=idle`; блок показывает красную плашку «аналитик: …» с пояснением, что пост сохранён как после G7. Прогон продолжается до `final` и не помечается ошибкой из-за валидации.
+- **Паспорт не успел/query не нашёл запись.** GET возвращает `{ entry: null }` — клиент повторяет до трёх раз (600/1200 мс), затем фиксирует `fetchState=error` с текстом причины; блок подсказывает, что паспорт записан в `ValidationRun`, и перезапуск прогона его подтянет. Отсутствие `pipelineRunId` в query — `400`.
+- **БД недоступна на GET паспорта/costs.** Роуты отдают пустой результат (`{ entry: null }` / `{ costs: {} }`), клиент при этом не падает: costs остаются прежними, паспорт уходит в ретраи и затем в `error` загрузки.
+- **Битый/частичный JSON паспорта в БД.** `normalizePassport` приводит его к полному шейпу: отсутствующие блоки → пустые массивы, числа → 0, `transitions` без объекта → пустые `openings`/`finale`; блок рендерится без падений, пустые секции показывают «нет …».
+- **Сломанный SSE-кадр.** `parseFrame` отбрасывает кадры без `type` и непарсящийся JSON; стрим продолжается со следующих кадров.
+- **Обрыв стрима до `done`.** При закрытии reader/`onError` вызывающий код помечает running-прогоны ошибкой (`markRunningAsError`), активный шаг становится `error` — «вечного спиннера» нет, карточку можно удалить. Частичная цена уже записанных шагов при этом не теряется (она в `PipelineRun.costs`).
+- **Старые карточки в localStorage.** Снапшоты без новых полей нормализуются при гидратации; шаг `validation` у прогонов, запущенных до его появления, остаётся `pending` — данных о нём в снапшоте нет.
+- **Удаление прогона во время работы.** Клиент прерывает стрим; бэкенд терпимо пропускает записи цены/статуса исчезнувшего `PipelineRun` (warn вместо падения). DELETE идемпотентен: повторное удаление считается успехом.
+- **Batch и точечный abort.** Один `AbortController` на весь стрим: abort одного `runId` в batch прерывает и остальные прогоны того же стрима.
+- **`/api/summarize` недоступна.** Judge-блок остаётся без микро-summary; полный текст обоснования доступен в `<details>` — деградация только косметическая.
 
-## Карта файлов и env
-
-Бэкенд (изменённые/новые):
-- `src/features/pipeline/events.ts` (new) — контракт событий.
-- `src/features/pipeline/{index,types,events}.ts` — `emit` + `mode`/`onEvent`/`recordCost`/`CostStep`; события без `cost`.
-- `src/features/pipeline/lib/{pipeline-run,persist-bundle,prisma-errors}.ts` — запись прогона/бандла + `recordPipelineRunCost`/`normalizeStepCosts`; терпимость к удалённому `PipelineRun` (P2025/P2003 → warn, без падения).
-- `prisma/schema.prisma` + миграция `20261209211200_add_pipeline_run_costs` — `PipelineRun.costs Json?`.
-- `src/features/generation/Generation/{index,config/generation.config}.ts` — эмит G1..G7, `GEN_RUN_TIMEOUT_MS`.
-- `src/features/generation/Generation/steps/{cleaner,multi,judge}/*` — v2 cleaner, angleId/pillars, judge cost/version.
-- `src/features/generation/title/*` — model/files/cost, `loadTitleFileRefs`.
-- `src/features/generation/BodyGeneration/lib/{openrouter,llm,chat-types}.ts` — `usage.cost`, `signal`, empty→Retryable.
-- `src/features/retrieval/eval/{index,types,judge,config}.ts` — `EvalResult.cost`, `EVAL_RUN_TIMEOUT_MS`.
-- `src/app/api/anchors/route.ts` (new), `src/app/api/pipeline/run/route.ts` (new, POST SSE + GET {costs} + DELETE), `src/app/api/summarize/route.ts` (new, микро-модель для summary judge).
-
-Фронт (new) `src/features/pipeline-run/`:
-- `model/{types,store}.ts`, `config/index.ts` (+ `sumStepCosts`), `api/{sse,anchors,delete,summarize,costs}.ts`.
-- `lib/{copy,copy-script,snapshot}.ts` — копирование данных (блок/карточка) и статичный HTML-снапшот.
-- `ui/{Dashboard,RunLauncher,RunGrid,RunCard,StepBlock}.tsx`, `ui/blocks/*`, `ui/common/*` (в т.ч. `CopyButton`).
-- `api/anchors.ts` — `fetchAnchors({ signal?, attempts? })`: НЕ глотает ошибку (раньше при 500 БД возвращался `EMPTY`, и UI показывал ложное «Нет якорей (загрузка или БД пуста)»); ретраи shared `withRetry` (5xx/408/429/невалидный JSON, таймаут попытки 60 с), затем `throw` с деталями сервера. `normalizeAnchors(json)` — чистый парсер (только якоря с непустым `id`, `topic` — непустая строка или `null`). `RunLauncher` показывает три состояния: `loading` («Загрузка якорей…») / `error` (сообщение + «Повторить», запуск exact заблокирован) / `ready` (пустой список пиллара — «Для этого пиллара якорей нет»); в кнопке якоря название чанка — `topic` (фолбэк — `id` при `topic=null`, напр. knowledge), рядом `id`·`type`.
-- `src/app/page.tsx` — дашборд.
-
-Env (все опциональны, есть дефолты):
-- `GEN_RUN_TIMEOUT_MS` (15 мин) — корневой дедлайн generation.
-- `CLEANER_STEP_TIMEOUT_MS` (5 мин) / `DRAFTS_STEP_TIMEOUT_MS` (5 мин) / `JUDGE_STEP_TIMEOUT_MS` (5 мин) / `TITLE_STEP_TIMEOUT_MS` (5 мин) — дедлайны по шагам (`STEP_TIMEOUTS`).
-- `EVAL_RUN_TIMEOUT_MS` (5 мин) — дедлайн eval judge.
-- `PIPELINE_RUN_TIMEOUT_MS` (25 мин) — внешний кап SSE-стрима (всегда больше суммы внутренних).
-
-## Преимущества
-
-- ✅ Прогон в реальном времени, пошагово, с раскрытием каждого шага.
-- ✅ Стоимость шага + итог из системы (`PipelineRun.costs` по шагам, включая частичные попытки упавших шагов; usage.cost, free → $0). Итог в БД не хранится — сумма на фронте.
-- ✅ Cleaner v2 (diff + % + версия + maxTokens, без дампа промпта); Drafts (угол/пиллары/легенда); Judge (**2 раздельных сравнения**, метки `draft N`, winner/justification + версия, краткий summary микро-моделью + чистимый полный текст).
-- ✅ Delete: карточка + БД (каскад), прерывание зависшего прогона.
-- ✅ Копирование данных блока и всей карточки (в т.ч. в статичном снапшоте) + скачивание HTML-снапшота.
-- ✅ Нет hydration mismatch и «вечного спиннера» (внутренние дедлайны: gen 15 мин + по шагам, eval 5 мин; внешний cap 25 мин + finalize).
-- ✅ Бэкенд-изменения минимальны/аддитивны; схема БД и модели не тронуты.
-
----
-
-## Приложение: как запускать без долгих задержек (мини-план)
-
-Затык был не в коде judge, а в окружении (фоновые процессы убивались, Neon pooler рвал длинный COPY, 45с мало для промптов ~190k). Что помогло:
-
-1. **Foreground-запуск** (обычный `bash` с большим `timeout`), не `background_process`.
-2. **БД → Supabase pooler** (`...pooler.supabase.com:5432`, `sslmode=no-verify`) вместо Neon.
-3. **`chatText` timeout = 120с** (45с мало).
-4. **Primary deepseek + fallback glm** — теперь это дефолт реестра (`chunking`/`retrieve`), env-override больше не нужен.
-5. **6 ретраев на якорь** с растущим backoff + `process.on('unhandledRejection'/'uncaughtException')`.
-6. Для frontend-прогона: `PIPELINE_RUN_TIMEOUT_MS` (дефолт 25 мин) — внешний кап стрима; внутренние дедлайны: generation 15 мин (`GEN_RUN_TIMEOUT_MS`) + по шагам (`STEP_TIMEOUTS`: cleaner 5 / drafts 5 / judge 5 / title 5), eval 5 мин (`EVAL_RUN_TIMEOUT_MS`). Внешний кап (25 мин) больше суммы внутренних (eval 5 + generation 15 = 20 мин). Если что-то зависло — стрим сам закроется, карточку можно удалить.

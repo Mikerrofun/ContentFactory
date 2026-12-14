@@ -15,6 +15,7 @@ import { CleanedBlock } from "./blocks/CleanedBlock";
 import { DraftsBlock } from "./blocks/DraftsBlock";
 import { JudgeBlock } from "./blocks/JudgeBlock";
 import { TitleBlock } from "./blocks/TitleBlock";
+import { ValidationBlock } from "./blocks/ValidationBlock";
 import { FinalBlock } from "./blocks/FinalBlock";
 
 function renderBody(run: RunState, stepId: StepId) {
@@ -33,6 +34,8 @@ function renderBody(run: RunState, stepId: StepId) {
       return run.steps.judge ? <JudgeBlock data={run.steps.judge} /> : null;
     case "title":
       return run.steps.title ? <TitleBlock data={run.steps.title} /> : null;
+    case "validation":
+      return run.steps.validation ? <ValidationBlock data={run.steps.validation} /> : null;
     case "final":
       return run.steps.final ? <FinalBlock data={run.steps.final} /> : null;
     default:

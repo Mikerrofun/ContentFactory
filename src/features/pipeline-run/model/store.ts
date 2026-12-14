@@ -8,6 +8,8 @@ import type {
   StepId,
   StepStatus,
   StoreSnapshot,
+  ValidationData,
+  ValidationEntryView,
 } from "./types";
 
 const emptyStatuses = (): Record<StepId, StepStatus> => ({
@@ -18,6 +20,7 @@ const emptyStatuses = (): Record<StepId, StepStatus> => ({
   drafts: "pending",
   judge: "pending",
   title: "pending",
+  validation: "pending",
   final: "pending",
 });
 
@@ -178,6 +181,21 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
       return { ...run, steps: { ...run.steps, judge: evt }, stepStatus: advance(run.stepStatus, "judge") };
     case "title":
       return { ...run, steps: { ...run.steps, title: evt }, stepStatus: advance(run.stepStatus, "title") };
+    case "validated": {
+      // Shadow: даже error-исход — done у шага (пост сохранён, прогон идёт дальше до final);
+      // ошибка видна плашкой внутри блока, а не статусом шага.
+      const data: ValidationData = {
+        model: evt.model,
+        hasPassport: evt.hasPassport,
+        error: evt.error,
+        passport: null,
+        promptVersion: null,
+        round: null,
+        fetchState: evt.hasPassport ? "loading" : "idle",
+        fetchError: null,
+      };
+      return { ...run, steps: { ...run.steps, validation: data }, stepStatus: advance(run.stepStatus, "validation") };
+    }
     case "done": {
       const statuses = advance(run.stepStatus, "final");
       return {
@@ -203,6 +221,25 @@ export function upsert(evt: SSEEvent): void {
   const run = existing ? applyEvent(existing, evt) : evt.type === "run_start" ? newRun(evt) : null;
   if (!run) return;
   commit({ ...state, runs: { ...state.runs, [evt.runId]: run } });
+}
+
+// Результат GET /api/validation (паспорт из ValidationRun): вписывает паспорт
+// в шаг validation. entry=null — строки в БД ещё нет (гонка записи), блок покажет повтор.
+export function setValidationPassport(runId: string, entry: ValidationEntryView | null, fetchState: "loaded" | "error", fetchError: string | null = null): void {
+  const run = state.runs[runId];
+  if (!run) return;
+  const current = run.steps.validation;
+  if (!current) return;
+  const next: ValidationData = {
+    ...current,
+    passport: entry?.passport ?? current.passport,
+    promptVersion: entry?.promptVersion ?? current.promptVersion,
+    round: entry?.round ?? current.round,
+    model: entry?.model ?? current.model,
+    fetchState,
+    fetchError,
+  };
+  commit({ ...state, runs: { ...state.runs, [runId]: { ...run, steps: { ...run.steps, validation: next } } } });
 }
 
 export function setRunCosts(runId: string, costs: StepCosts): void {

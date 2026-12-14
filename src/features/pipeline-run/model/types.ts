@@ -9,6 +9,7 @@ export type StepId =
   | "drafts"
   | "judge"
   | "title"
+  | "validation"
   | "final";
 
 export type StepStatus = "pending" | "active" | "done" | "error";
@@ -127,7 +128,115 @@ export interface FinalData {
   status: "done";
 }
 
-export type StepCosts = Partial<Record<"eval" | "cleaned" | "drafts" | "judge" | "title", number>>;
+// --- Валидация (главный аналитик, Shadow) ---
+// Паспорт в SSE не едет: событие validated несёт только model/hasPassport/error,
+// сам паспорт фронт тянет из ValidationRun (GET /api/validation?pipelineRunId=).
+// Типы ниже — зеркало TextPassport из src/features/validation (фронт не импортирует бэкенд).
+
+export interface PassportMetricsView {
+  textLen: number;
+  paragraphCount: number;
+  paragraphs: Array<{ chars: number }>;
+  avgSentenceWords: number;
+  longSentenceShare: number;
+  antiCount: number;
+  bioCount: number;
+  emotionalCount: number;
+  fearClosedCount: number;
+  fearClosed: string[];
+  dashDensity: number;
+}
+
+export interface ParagraphPassportView {
+  index: number;
+  function: string;
+  linkToNeighbor: string | null;
+  chars: number;
+}
+
+export interface ClaimView {
+  id: string;
+  type: string;
+  text: string;
+  quote: string;
+  paragraphIndex: number;
+}
+
+export interface NumberView {
+  kind: string;
+  value: string;
+  quote: string;
+  paragraphIndex: number;
+}
+
+export interface TimelineView {
+  kind: string;
+  quotes: string[];
+  paragraphIndex: number;
+}
+
+export interface RepetitionView {
+  kind: string;
+  quotes: string[];
+  paragraphIndexes: number[];
+}
+
+export interface VoiceObservationView {
+  tag: string;
+  quote: string;
+  paragraphIndex: number;
+}
+
+export interface SuspiciousView {
+  quote: string;
+  paragraphIndex: number;
+  reason: string;
+}
+
+export interface TitlePassportView {
+  quote: string;
+  observations: string[];
+}
+
+export interface PassportView {
+  summary: string;
+  paragraphs: ParagraphPassportView[];
+  claims: ClaimView[];
+  numbers: NumberView[];
+  timeline: TimelineView[];
+  repetitions: RepetitionView[];
+  transitions: { openings: string[]; finale: string[] };
+  voiceObservations: VoiceObservationView[];
+  suspicious: SuspiciousView[];
+  title?: TitlePassportView;
+  metrics: PassportMetricsView;
+}
+
+// Оболочка раунда внутри ValidationRun.analysis (GET отдаёт последний round=1).
+export interface ValidationEntryView {
+  round: number;
+  model: string | null;
+  cost: number | null;
+  promptVersion: string | null;
+  passport: PassportView | null;
+}
+
+export type ValidationFetchState = "idle" | "loading" | "loaded" | "error";
+
+export interface ValidationData {
+  model: string | null;
+  hasPassport: boolean;
+  error: string | null;
+  // Паспорт подгружается GET'ом по pipelineRunId; до загрузки — null + fetchState=loading.
+  passport: PassportView | null;
+  promptVersion: string | null;
+  // Раунд из БД (round): пока аналитика пишут только round 1.
+  round: number | null;
+  fetchState: ValidationFetchState;
+  fetchError: string | null;
+}
+
+export type StepCosts = Partial<Record<"eval" | "cleaned" | "drafts" | "judge" | "title" | "validation", number>>;
 
 export type StepDataMap = {
   bundle: BundleData;
@@ -137,6 +246,7 @@ export type StepDataMap = {
   drafts: DraftsData;
   judge: JudgeData;
   title: TitleData;
+  validation: ValidationData;
   final: FinalData;
 };
 
@@ -170,6 +280,13 @@ export type SSEEvent =
   | ({ type: "drafts"; runId: string } & DraftsData)
   | ({ type: "judge"; runId: string } & JudgeData)
   | ({ type: "title"; runId: string } & TitleData)
+  | {
+      type: "validated";
+      runId: string;
+      model: string | null;
+      hasPassport: boolean;
+      error: string | null;
+    }
   | ({ type: "done"; runId: string } & FinalData)
   | { type: "error"; runId: string; step: string; message: string };
 

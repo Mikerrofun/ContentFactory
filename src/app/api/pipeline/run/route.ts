@@ -8,8 +8,9 @@ import type { Pillar } from "@/features/generation/BodyGeneration/types/generati
 
 const PILLARS: Pillar[] = ["PROOF", "METHOD", "TRUST", "HUMAN"];
 
-// Кап стрима: всегда больше суммы внутренних дедлайнов (eval 5 + generation 20 мин).
-const RUN_TIMEOUT_MS = Number(process.env.PIPELINE_RUN_TIMEOUT_MS) || 30 * 60 * 1000;
+// Кап стрима: всегда больше суммы внутренних дедлайнов
+// (eval 5 + generation 20 + аналитик 20 мин — худший случай 45 мин, берём 60).
+const RUN_TIMEOUT_MS = Number(process.env.PIPELINE_RUN_TIMEOUT_MS) || 60 * 60 * 1000;
 
 interface RunRequest {
   mode?: RunMode;
