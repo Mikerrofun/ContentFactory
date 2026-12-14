@@ -25,6 +25,9 @@ export interface RunCheckerInput {
   claimIds: ReadonlySet<string>;
   // Специфичный промт чекера из ValidationFiles.
   loadCheckerPrompt: () => Promise<{ text: string; version: string }>;
+  // Третья часть system (только compliance: полный GUARDRAILS из PromptGenerationsFiles).
+  // Без неё system = base + специфичный, как у groundedness.
+  loadExtraSystem?: () => Promise<{ text: string; version: string }>;
   // Билдер user-сообщения чекера; lastError — текст ошибки предыдущей попытки.
   buildMessages: (lastError: string | null) => ChatMessage[];
 }
@@ -46,7 +49,11 @@ export async function runChecker(
   // (фолбэка в коде нет, как у аналитика).
   const base = await loadBase();
   const specific = await input.loadCheckerPrompt();
-  const system = `${base.text}\n\n---\n\n${specific.text}`;
+  // Третья часть system — только у compliance (полный GUARDRAILS между base и специфичным).
+  const extra = input.loadExtraSystem ? await input.loadExtraSystem() : null;
+  const system = extra
+    ? `${base.text}\n\n---\n\n${extra.text}\n\n---\n\n${specific.text}`
+    : `${base.text}\n\n---\n\n${specific.text}`;
 
   const quoteIndex = buildQuoteIndex(input.text);
   let lastError: string | null = null;

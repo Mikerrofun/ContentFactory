@@ -29,11 +29,11 @@ export interface CaseSpec {
 }
 
 // «Случаи» использования моделей в проекте.
-export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title" | "analyst" | "groundedness";
+export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title" | "analyst" | "groundedness" | "compliance";
 
 // Рабочие модели (только прибитые провайдеры, allow_fallbacks:false).
 // DeepSeek V4.1 Flash 1214 — основная модель кейсов generation/title/cleaner/analyst/
-// retrieve/groundedness: у неё ОДИН провайдер (Relace), маршрут — relace/prime
+// retrieve/groundedness/compliance: у неё ОДИН провайдер (Relace), маршрут — relace/prime
 // (priority tier того же Relace: вход $0.02/1M против $0.10 у обычного relace/fp4;
 // выход $0.50, cache read $0.015). Подробнее — docs/models.md.
 const DEEPSEEK_1214: ModelSpec = {
@@ -75,6 +75,10 @@ export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   analyst: { primary: DEEPSEEK_1214, fallback: INKLING, fallback2: DEEPSEEK },
   // Чекер groundedness: primary DeepSeek 1214, запасной — GLM 5.3 Flash.
   groundedness: { primary: DEEPSEEK_1214, fallback: GLM },
+  // Чекер compliance валидации — отдельный кейс (решение владельца): primary —
+  // новый DeepSeek 1214 (relace/prime), fallback — прежний DeepSeek 1017
+  // (sail-research, cohere). Меняется независимо от groundedness.
+  compliance: { primary: DEEPSEEK_1214, fallback: DEEPSEEK },
 };
 
 // Спека кейса (primary + fallback).

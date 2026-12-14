@@ -1,4 +1,4 @@
-> **Статус: НЕ РЕАЛИЗОВАНО.** Таблиц валидации в `prisma/schema.prisma` ещё нет. Это схема БД, которую создадим при реализации этапа валидации. Источник поведения: `plan/ValidationPlan.md`; первый агент (главный аналитик): `AnalyticAgent/plan/AnalyticAgentPlan.md`.
+> **Статус: ЧАСТИЧНО РЕАЛИЗОВАНО (обновлено 14.12.2026).** Таблицы `ValidationRun`, `BestPassport` и `ValidationFiles` уже созданы миграциями (`20261212230000_add_validation_run`, `20261214012055_add_validation_files`) и применяются аналитиком и чекерами `groundedness` + `compliance` в Shadow. `summary`/`editorText`/`editorDiff`/`decision` пока остаются `null` до синтезатора и редактора. Источник поведения: `plan/ValidationPlan.md`; первый агент (главный аналитик): `AnalyticAgent/plan/AnalyticAgentPlan.md`.
 
 # Схема БД этапа валидации
 
@@ -30,23 +30,23 @@ Chunk (type=best) (1) ──< BestPassport (1)                                  
 | Поле | Тип | Что это |
 |---|---|---|
 | `id` | `String @id @default(cuid())` | Айдишник записи по базе |
-| `generatedPostId` | `String? @unique` | Привязка к `GeneratedPost` (onDelete Cascade) — откуда взят исходный текст. Null только для будущих прогонов по финальному тексту копирайтера. `@unique`: один прогон валидации на один сгенерированный пост |
+| `generatedPostId` | `String? @unique` | Привязка к `GeneratedPost` (onDelete Cascade) — откуда взят исходный текст. Null только для будущих прогонов по финальному тексту копирайтера. `@unique`: один прогон валидации на один сгенерированный пост. Уже в схеме (`prisma/schema.prisma:416`) |
 | `pipelineRunId` | `String?` | Привязка к `PipelineRun` (onDelete Cascade). Денормализовано из `GeneratedPost.pipelineRunId` — удобно для выборок по прогону. Индексируется |
 | `targetKind` | `String` (`"generated"` \| `"human_final"`) | Метка происхождения текста: `generated` — текст пришёл из генерации (G7, как сейчас); `human_final` — позже тот же прогон по финальному тексту копирайтера (пары «сгенерировано vs принято человеком» для самообучения, ValidationPlan §6). Строка, а не enum |
 | `inputText` | `String` | **Исходный текст** — снапшот тела `GeneratedPost` в момент валидации (текст после сквозной генерации G1–G7) |
 | `inputHash` | `String` | Хеш `inputText` (например, sha256). Детект повторной валидации того же текста, пропуск дублей |
 | `type` | `PostType` | Пиллар прогона (`PROOF→proof` через `pillarToPostType`) |
 | `analysis` | `Json` | **Паспорт главного аналитика (разбор текста + кодовые метрики)** по исходному тексту после сквозной генерации, по раундам: массив `{ round, model, cost, passport }`. Состав паспорта — `AnalyticAgent/plan/AnalyticAgentPlan.md` §4. Внутри паспорта — блок `metrics`, который считает код (§4); score там нет — их позже дают чекеры в `checks[].metrics` |
-| `checks` | `Json` | **Заключения всех субагентов одним полем**, по раундам: массив `{ checkerId, round, score, issues[], metrics, model, cost, error? }`. У каждого субагента — своя метрика (`score` 0..1) и своё заключение внутри этого массива; упавший помечается `error`, остальные продолжают |
+| `checks` | `Json` | **Заключения всех субагентов одним полем**, по раундам: массив `{ checkerId, round, score, issues[], metrics, model, cost, error? }`. У каждого субагента — своя метрика (`score` 0..1) и своё заключение внутри этого массива. Текущая семантика владельца: упавший после ретраев чекер роняет весь шаг валидации исключением, error-entry в `checks[]` не пишется (в отличие от исходной формулировки «упавший помечается error, остальные продолжают») |
 | `summary` | `Json?` | **Сборка всех заключений последним агентом** (синтезатором) одним полем: дедуплицированные замечания с источниками, разрешённые конфликты, итоговое заключение. Редактор получает только этот единый отчёт |
 | `editorText` | `String?` | Полный исправленный текст редактора (целиком, не SEARCH/REPLACE) |
 | `editorDiff` | `Json?` | Diff исходного и исправленного текстов, вычисленный **кодом** (ханки) — для хранения, решения о принятии и показа на фронте |
 | `decision` | `String?` (`"accepted"` \| `"rolled_back"` \| `"not_needed"`) | Что сделали с правкой редактора после второго раунда чекеров (ValidationPlan §5): `accepted` — второй раунд не хуже первого, правку оставили; `rolled_back` — стало хуже или появились новые провалы, вернули текст как после G7; `not_needed` — редактор не запускался (пост и так чистый). Null до редактора |
-| `verdict` | `Verdict?` | Общий итог по тексту, считает **код** — **не среднее** и не синтезатор: смотрит каждый score чекера отдельно и его severity. Стартовые пороги: fail < 0.3 ≤ warn < 0.7 ≤ pass; high-issue у жёстких чекеров (`groundedness`/`compliance`) = сразу `fail`, даже если остальные score высокие. Null, пока этап — только аналитик |
+| `verdict` | `Verdict?` | Общий итог по тексту, считает **код** — **не среднее** и не синтезатор: смотрит каждый score чекера отдельно и его severity. Стартовые пороги: fail < 0.3 ≤ warn < 0.7 ≤ pass; high-issue у жёстких чекеров (`groundedness`/`compliance`) = сразу `fail`, даже если остальные score высокие. Уже пишется кодом после groundedness и compliance (см. хронологию в `GroundednessFeature.md` §8); `null` — пустой вход защитная проверка |
 | `createdAt` | `DateTime @default(now())` | Дата создания записи |
 | `updatedAt` | `DateTime @updatedAt` | Дата обновления (например, при дописывании второго раунда в ту же строку) |
 
-Индексы: `@@index([type, createdAt])`, `@@index([pipelineRunId])`, `@@index([createdAt])` — как у `EvalRun`/`GeneratedPost`.
+Индексы: `@@index([type, createdAt])`, `@@index([pipelineRunId])`, `@@index([createdAt])` — как у `EvalRun`/`GeneratedPost`. Форма выше уже реализована в `prisma/schema.prisma` (§2.2 — историческая форма миграции, не блокер).
 
 Обратные связи на существующих моделях (все необязательные, FK остаётся на `ValidationRun`):
 
@@ -57,7 +57,7 @@ Chunk (type=best) (1) ──< BestPassport (1)                                  
 
 Отдельных колонок на каждую метрику и каждого чекера **нет**. Числовые метрики живут внутри JSON: кодовые метрики текста — в паспорте аналитика (`analysis[].passport.metrics`, считает код), показатели чекеров — в их заключениях (`checks[].metrics`). Все score (у каждого субагента своя метрика 0..1) — внутри `checks[]`. Скалярными колонками остаются только привязки (`generatedPostId`, `pipelineRunId`), снапшот текста (`inputText`/`inputHash`), пиллар (`type`), служебные выходы этапа (`editorText`, `decision`, `verdict`) и даты/id. Заголовок сюда не кладём: перегенерация заголовка по финальному телу — отдельная механика G6 после этапа, не поле `ValidationRun`. Расширение списка метрик или добавление субагента — правка JSON-формы, без миграций. Значения второго раунда читаются из тех же JSON-блоков (раунд хранится внутри).
 
-### 2.2. Форма миграции (когда реализуем)
+### 2.2. Форма миграции (реализована)
 
 ```prisma
 model ValidationRun {
@@ -121,7 +121,7 @@ model BestPassport {
 
 ## 3.1. Таблица `ValidationFiles`
 
-Одна строка = промпт одного субагента валидации (аналитик, каждый чекер, синтезатор, редактор). Точное зеркало `PromptGenerationsFiles`: `name @unique`, `text`, `fileVersion @default("1")`, `order?`, даты. Своя таблица для этапа валидации: в `PromptGenerationsFiles` (генерация) промпты валидации не кладём и оттуда не читаем; таблица создана **отдельной** миграцией `20261214012055_add_validation_files` по протоколу `docs/DB_MIGRATIONS.md`, сид — своим скриптом `seed-validation-files.ts` (upsert по `name`, при изменённом тексте `fileVersion+1`); промпт аналитика уже засижен в `ValidationFiles.text` строки `Validation_Analyst_Prompt` (`fileVersion="1"`), рантайм берёт его как `system`-сообщение (см. план аналитика §2/§3.3). Версия строки пишется в каждый отчёт (`analysis[].promptVersion`, `checks[].promptVersion`); константы версии промпта в коде нет.
+Одна строка = промпт одного субагента валидации (аналитик, каждый чекер, синтезатор, редактор). Точное зеркало `PromptGenerationsFiles`: `name @unique`, `text`, `fileVersion @default("1")`, `order?`, даты. Своя таблица для этапа валидации: в `PromptGenerationsFiles` (генерация) промпты валидации не кладём и оттуда не читаем; таблица создана **отдельной** миграцией `20261214012055_add_validation_files` по протоколу `docs/DB_MIGRATIONS.md`, сид — своим скриптом `seed-validation-files.ts` (upsert по `name`, при изменённом тексте `fileVersion+1`); в БД уже лежат строки `Validation_SubAgents_Base_Prompt` (v1), `Validation_Analyst_Prompt` (v4), `Validation_Groundedness_Prompt` (v1) и `Validation_Compliance_Prompt` (v2, читается рантаймом чекера compliance — см. `ComplianceFeature.md`). Рантайм берёт их как `system`-сообщения (см. план аналитика §2/§3.3). Версия строки пишется в каждый отчёт (`analysis[].promptVersion`, `checks[].promptVersion`); константы версии промпта в коде нет.
 
 ```prisma
 model ValidationFiles {
@@ -162,7 +162,7 @@ model ValidationFiles {
 ## 6. Порядок внедрения
 
 1. Добавить модели `ValidationRun` + `BestPassport` и связи в `prisma/schema.prisma`; миграция `add_validation_run` — **уже применена** (ручным протоколом из `docs/DB_MIGRATIONS.md`: `prisma migrate dev`/`db push` по пулеру 6543 висят, не запускать).
-2. Отдельной миграцией `add_validation_files` создана таблица `ValidationFiles` (§3.1, зеркало `PromptGenerationsFiles`); сид `seed-validation-files.ts` добавлен, промпт аналитика засижен — новые строки для чекеров/синтезатора/редактора добавляются тем же скриптом по мере появления их `.md`.
-3. Добавить ценовой шаг `"validation"` в `CostStep` (`events.ts`) и `COST_STEPS` (`pipeline/lib/pipeline-run.ts`).
-4. Подключить шаг аналитика (см. `AnalyticAgent/plan/AnalyticAgentPlan.md`): один insert `ValidationRun` на прогон пайплайна, режим Shadow (паспорт ни на что не влияет, пост уходит как после G7).
-5. Батч-прогон аналитика по чанкам BEST → `BestPassport`; из паспортов собрать профили по пилларам.
+2. Отдельной миграцией `add_validation_files` создана таблица `ValidationFiles` (§3.1, зеркало `PromptGenerationsFiles`); сид `seed-validation-files.ts` добавлен, промпты аналитика, base, groundedness и compliance (v1) засижены — новые строки для остальных чекеров/синтезатора/редактора добавляются тем же скриптом по мере появления их `.md`.
+3. Добавить ценовой шаг `"validation"` в `CostStep` (`events.ts`) и `COST_STEPS` (`pipeline/lib/pipeline-run.ts`). *(Реализовано для аналитика и groundedness.)*
+4. Подключить шаг аналитика (см. `AnalyticAgent/plan/AnalyticAgentPlan.md`): один insert `ValidationRun` на прогон пайплайна, режим Shadow (паспорт ни на что не влияет, пост уходит как после G7). *(Реализовано; groundedness добавлен тем же Shadow-шагом с вердиктом кодом.)*
+5. Батч-прогон аналитика по чанкам BEST → `BestPassport`; из паспортов собрать профили по пилларам. *(Скрипт `describe-best.ts` есть; полный проход по 64 чанкам и профили — ручная операция владельца.)*
