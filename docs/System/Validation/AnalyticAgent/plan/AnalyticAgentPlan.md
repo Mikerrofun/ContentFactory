@@ -1,4 +1,4 @@
-> **Статус: НЕ РЕАЛИЗОВАНО (план).** Кода аналитика в `src/` ещё нет. Это план реализации первого субагента валидации; решения по поведению — из `docs/System/Validation/plan/ValidationPlan.md` §2, хранение — `docs/System/Validation/schema.md`.
+> **Статус: РЕАЛИЗОВАН (14.12.2026).** Код аналитика — `src/features/validation/` (Shadow-шаг в `runPipeline` после G7, батч BEST). Техническая заметка по итоговому коду — `AnalyticAgent/feature/AnalyticAgentFeature.md`. Ручная регрессия §10 п.5–6 и полный батч по 64 BEST не запускались — скрипты есть, прогоны выполняет владелец. Решения по поведению — из `docs/System/Validation/plan/ValidationPlan.md` §2, хранение — `docs/System/Validation/schema.md`.
 
 # AnalyticAgent — главный аналитик: паспорт текста (план реализации)
 

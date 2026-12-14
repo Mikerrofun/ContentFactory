@@ -53,11 +53,12 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
   }
 
   const content = json.choices?.[0]?.message?.content;
-  // Пустой ответ — часто временный (лимит/перегрузка free-модели). Делаем ретраебельным,
-  // чтобы withRetry повторил primary, а затем сработал fallback (а не падать сразу).
+  // Пустой ответ на длинном JSON (паспорт аналитика): повтор на той же модели ситуацию
+  // не чинит, а сжигает минуты (GLM: пустые ответы по 55-130с x3 ретрая x3 validate-попытки).
+  // Обычная ошибка -> withRetry не повторяет, chatWithFallback сразу уходит на fallback-модель.
   if (!content) {
     console.log(`${tag} ← пустой ответ ${secs()}`);
-    throw new RetryableError("OpenRouter: пустой ответ модели (проверь max_tokens/лимиты модели)", 502);
+    throw new Error("OpenRouter: пустой ответ модели (проверь max_tokens/лимиты модели)");
   }
 
   // Стоимость: usage.cost если есть (платные), иначе 0 (free-модели).

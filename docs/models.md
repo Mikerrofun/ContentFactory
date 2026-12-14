@@ -27,6 +27,7 @@
 | `generation` | Генерация тела + заголовков | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
 | `cleaner` | Cleaner (diff-агент промпта) | `qwen/qwen4-35b-a3b` (`primeintellect/flex`, `primeintellect/fp8`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
 | `title` | Генерация заголовков | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
+| `analyst` | Главный аналитик валидации (паспорт текста) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
 
 > У всех моделей `allow_fallbacks: false`.
 
@@ -43,6 +44,12 @@
 ## Модели и цены (OpenRouter, на 06.12.2026)
 
 Цены за 1M токенов (вход / выход). Провайдеры — точные слаги для `provider.order`.
+
+### `thinkingmachines/inkling-2-small` — Inkling 2 Small (analyst primary)
+| Провайдер (слаг) | Вход | Выход | Контекст |
+|---|---|---|---|
+| Prime Intellect Flex (`primeintellect/flex`) | $0.075 | $0.25 | 1M (max completion 943718) |
+| Prime Intellect (`primeintellect/fp4`) | $0.15 | $0.50 | 1M |
 
 ### `z-ai/glm-5.3-flash` — GLM 5.3 Flash
 | Провайдер (слаг) | Вход | Выход | Cache read | Скорость | Uptime |

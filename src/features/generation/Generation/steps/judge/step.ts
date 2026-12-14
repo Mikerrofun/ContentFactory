@@ -2,6 +2,7 @@
 // Порядок пары случайный (шафл в index.ts); шаг 2 = победитель шага 1 vs оставшийся.
 // Прошлые ошибки (невалидный JSON) передаём в следующий user-message.
 import { RETRY_DEFAULTS } from "@/shared/lib/net/with-retry";
+import { extractJsonObject } from "@/shared/lib/extract-json";
 import type { ChatMessage } from "../../../BodyGeneration/lib/chat-types";
 import type { JudgeStepInput } from "./types";
 import type { JudgeStepRecord } from "./types";
@@ -9,34 +10,6 @@ import type { JudgeStepRecord } from "./types";
 interface RawVerdict {
   winner?: string;
   justification?: string;
-}
-
-// Достаёт первый СБАЛАНСИРОВАННЫЙ JSON-объект из ответа модели: снимает markdown-фенсы
-// и считает скобки с учётом строк/экранирования. Жадная /\{[\s\S]*\}/ ломалась, если
-// модель добавляла пример формата, второй объект или прозу со скобками.
-function extractJsonObject(raw: string): string | null {
-  const text = raw.replace(/```[a-z]*/gi, "");
-  const start = text.indexOf("{");
-  if (start === -1) return null;
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = start; i < text.length; i += 1) {
-    const ch = text[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === "\\") escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === "{") depth += 1;
-    else if (ch === "}") {
-      depth -= 1;
-      if (depth === 0) return text.slice(start, i + 1);
-    }
-  }
-  return null;
 }
 
 function parseVerdict(raw: string): { winner: string; justification: string } | null {

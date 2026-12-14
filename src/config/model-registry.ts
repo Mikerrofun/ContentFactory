@@ -29,7 +29,7 @@ export interface CaseSpec {
 }
 
 // «Случаи» использования моделей в проекте.
-export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title";
+export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title" | "analyst";
 
 // Три рабочие модели (только дешёвые провайдеры, allow_fallbacks:false).
 const DEEPSEEK: ModelSpec = {
@@ -45,6 +45,14 @@ const QWEN: ModelSpec = {
   provider: { order: ["primeintellect/flex", "primeintellect/fp8"], allow_fallbacks: false },
 };
 
+// Inkling 2 Small: прайм для аналитика. Дешёвый маршрут primeintellect/flex
+// ($0.075/$0.25 за 1M; контекст 1M, response_format поддержан у flex/fp4/cloudflare).
+// Запасной маршрут primeintellect/fp4 — тот же провайдер, другая очередь.
+const INKLING: ModelSpec = {
+  model: "thinkingmachines/inkling-2-small",
+  provider: { order: ["primeintellect/flex", "primeintellect/fp4"], allow_fallbacks: false },
+};
+
 // Реестр по кейсам: primary — рабочая модель кейса, fallback — другая из трёх.
 export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   // LLM-заполнение чанков (вход большой, выход JSON) — самый дешёвый вход.
@@ -58,6 +66,10 @@ export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   cleaner: { primary: GLM, fallback: QWEN },
   // Заголовки — тот же GLM/Wafer, что и генерация.
   title: { primary: GLM, fallback: DEEPSEEK, fallback2: QWEN },
+  // Главный аналитик валидации — Inkling 2 Small primary (дешёвый PrimeIntellect flex);
+  // fallback-цепочка прежняя на случай недоступности primary. Отдельный кейс нужен,
+  // чтобы смену модели аналитика делать без задевания генерации.
+  analyst: { primary: INKLING, fallback: DEEPSEEK, fallback2: QWEN },
 };
 
 // Спека кейса (primary + fallback).

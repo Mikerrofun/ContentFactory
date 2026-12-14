@@ -30,7 +30,9 @@
     "pipeline:batch": "tsx src/features/pipeline/scripts/run-batch.ts",
     "test:retrieval": "node --import tsx --test src/features/retrieval/__tests__/*.test.ts",
     "test:pipeline": "node --import tsx --test src/features/pipeline/__tests__/*.test.ts",
-    "test:generation": "node --import tsx --test src/features/generation/BodyGeneration/__tests__/*.test.ts src/features/generation/title/__tests__/*.test.ts src/features/generation/title/titleParser/__tests__/*.test.ts src/features/generation/Generation/__tests__/*.test.ts"
+    "test:generation": "node --import tsx --test src/features/generation/BodyGeneration/__tests__/*.test.ts src/features/generation/title/__tests__/*.test.ts src/features/generation/title/titleParser/__tests__/*.test.ts src/features/generation/Generation/__tests__/*.test.ts",
+    "test:validation": "node --import tsx --test src/features/validation/Validation/__tests__/*.test.ts",
+    "describe:best": "tsx src/features/validation/scripts/describe-best.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.123",
