@@ -14,6 +14,11 @@ const SEVERITY_TONE = {
   low: "green",
 } as const;
 
+const CHECKER_LABELS: Record<string, string> = {
+  groundedness: "Сверка фактов с материалами",
+  compliance: "Проверка обещаний и ограничений",
+};
+
 export function ValidationChecksBlock({
   checks,
   verdict,
@@ -24,28 +29,38 @@ export function ValidationChecksBlock({
   if (checks.length === 0) return null;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {checks.map((check, checkIndex) => (
-        <section
+        <details
           key={`${check.checkerId}-${check.round}-${checkIndex}`}
           className="mx-4 overflow-hidden rounded-xl border border-slate-800 bg-slate-950/40"
         >
-          <header className="border-b border-slate-800 px-4 py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-medium text-slate-100">{check.checkerId}</h3>
-              <Badge tone="blue">score {check.score.toFixed(2)}</Badge>
-              {verdict ? <Badge tone={VERDICT_TONE[verdict]}>{verdict}</Badge> : null}
+          <summary className="cursor-pointer px-4 py-3 hover:bg-slate-900/60">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-medium text-slate-100">
+                  {CHECKER_LABELS[check.checkerId] ?? check.checkerId}
+                </h3>
+                <Badge tone="neutral">{check.checkerId}</Badge>
+                <Badge tone="blue">score {check.score.toFixed(2)}</Badge>
+                {verdict ? <Badge tone={VERDICT_TONE[verdict]}>итог {verdict}</Badge> : null}
+              </div>
+              <span className="font-mono text-xs text-slate-400">цена: {formatCost(check.cost)}</span>
             </div>
-            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] leading-relaxed text-slate-500">
-              {check.model ? <span>модель: {check.model}</span> : null}
-              <span>цена: {formatCost(check.cost ?? undefined)}</span>
+            <div className="mt-1.5 break-all text-[11px] leading-relaxed text-slate-500">
+              модель: {check.model ?? "не указана"}
+            </div>
+          </summary>
+
+          <div className="space-y-3 border-t border-slate-800 p-3">
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] leading-relaxed text-slate-500">
               <span>попыток: {check.attempts ?? "—"}</span>
               <span>отброшено цитат: {check.droppedQuotes ?? "—"}</span>
+              <span>round {check.round}</span>
               {check.promptVersion ? <span>промпт v{check.promptVersion}</span> : null}
+              <span>найдено замечаний: {check.issues.length}</span>
             </div>
-          </header>
 
-          <div className="space-y-3 p-3">
             {check.issues.length === 0 ? (
               <div className="px-1 text-xs text-slate-500">находок нет</div>
             ) : (
@@ -68,7 +83,7 @@ export function ValidationChecksBlock({
               ))
             )}
           </div>
-        </section>
+        </details>
       ))}
     </div>
   );

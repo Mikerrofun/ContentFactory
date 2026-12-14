@@ -249,6 +249,7 @@ export type ValidationFetchState = "idle" | "loading" | "loaded" | "error";
 
 export interface ValidationData {
   model: string | null;
+  cost: number | null;
   hasPassport: boolean;
   error: string | null;
   // Паспорт подгружается GET'ом по pipelineRunId; до загрузки — null + fetchState=loading.

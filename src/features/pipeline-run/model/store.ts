@@ -62,6 +62,9 @@ function normalizeRun(id: string, raw: unknown): RunState | null {
         ...steps,
         validation: {
           ...rawValidation,
+          cost: typeof rawValidation.cost === "number" && Number.isFinite(rawValidation.cost)
+            ? rawValidation.cost
+            : null,
           checks: Array.isArray(rawValidation.checks) ? rawValidation.checks : [],
           verdict: ["pass", "warn", "fail"].includes(String(rawValidation.verdict))
             ? rawValidation.verdict
@@ -201,6 +204,7 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
       // ошибка видна плашкой внутри блока, а не статусом шага.
       const data: ValidationData = {
         model: evt.model,
+        cost: null,
         hasPassport: evt.hasPassport,
         error: evt.error,
         passport: null,
@@ -252,6 +256,7 @@ export function setValidationPassport(runId: string, entry: ValidationEntryView 
     passport: entry?.passport ?? current.passport,
     checks: entry?.checks ?? current.checks ?? [],
     verdict: entry?.verdict ?? current.verdict ?? null,
+    cost: entry?.cost ?? current.cost ?? null,
     promptVersion: entry?.promptVersion ?? current.promptVersion,
     round: entry?.round ?? current.round,
     model: entry?.model ?? current.model,
