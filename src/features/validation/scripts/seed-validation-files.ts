@@ -6,7 +6,9 @@ import { prisma } from "@/db/prisma";
 
 // name = строка ValidationFiles.name; order = позиция для стабильной сортировки.
 const FILES: { name: string; path: string }[] = [
+  { name: "Validation_SubAgents_Base_Prompt", path: "docs/Info_ForGeneration/Validation_SubAgents_Base_Prompt.md" },
   { name: "Validation_Analyst_Prompt", path: "docs/Info_ForGeneration/Validation_Analyst_Prompt.md" },
+  { name: "Validation_Groundedness_Prompt", path: "docs/Info_ForGeneration/Validation_Groundedness_Prompt.md" },
 ];
 
 async function main() {

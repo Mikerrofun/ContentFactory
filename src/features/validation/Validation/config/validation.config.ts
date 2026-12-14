@@ -8,7 +8,7 @@ export const ANALYST_PROMPT_FILE = "Validation_Analyst_Prompt";
 // Вывод аналитика: полный паспорт (реестры + наблюдения) — заметно больше, чем
 // обоснование судьи. Старт с порядка JUDGE_MAX_TOKENS (12000), правим по реальным
 // выходам/регрессионной фиче; обрезка — главный режим отказа длинного JSON.
-export const ANALYST_MAX_TOKENS = 16000;
+export const ANALYST_MAX_TOKENS = 32000;
 
 // Дедлайн шага аналитика (мс); переопределяется env, как STEP_TIMEOUTS в Generation.
 export const ANALYST_STEP_TIMEOUT_MS = Number(process.env.ANALYST_STEP_TIMEOUT_MS) || 20 * 60 * 1000;
@@ -24,6 +24,32 @@ export const REPETITION_KINDS = ["fact", "thought", "formulation", "time_marker"
 // Предложения длиннее этого числа слов считаются длинными (longSentenceShare).
 // Живёт в JSON паспорта, поэтому порог сдвинется по калибровочным данным без миграции.
 export const LONG_SENTENCE_WORDS = 25;
+
+// --- Субагенты-чеки валидации (groundedness и будущие) ---
+// Общий базовый промт прибавляется рантаймом ТОЛЬКО к субагентам-чекерам и синтезатору:
+// он задаёт единый стиль заключений (полное объяснение 4–6+ предложений на находку,
+// одна метрика score), по которому потом работает квалификатор (синтезатор).
+// Аналитик этот текст НЕ получает: он описывает текст, а не выносит заключения.
+export const SUBAGENTS_BASE_PROMPT_FILE = "Validation_SubAgents_Base_Prompt";
+export const GROUNDEDNESS_PROMPT_FILE = "Validation_Groundedness_Prompt";
+
+// Вывод чекера: полные объяснения находок длиннее, чем у судьи, но короче паспорта.
+export const GROUNDEDNESS_MAX_TOKENS = 16000;
+
+// Дедлайн шага чекера (мс); переопределяется env, как ANALYST_STEP_TIMEOUT_MS.
+export const GROUNDEDNESS_STEP_TIMEOUT_MS = Number(process.env.GROUNDEDNESS_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
+
+// Закрытый словарь severity находок чекеров (whitelist валидатора + подсказка в промте).
+export const SEVERITIES = ["high", "medium", "low"] as const;
+
+// Пороги вердикта кодом (ValidationPlan §3.1): fail < 0.3 ≤ warn < 0.7 ≤ pass.
+// Стартовые, калибруются в Shadow по данным §8.
+export const VERDICT_FAIL_BELOW = 0.3;
+export const VERDICT_WARN_BELOW = 0.7;
+
+// Hard-чекеры: high-находка любого из них сразу даёт вердикт fail,
+// даже если остальные score высокие (ValidationPlan §3.1).
+export const HARD_CHECKERS = ["groundedness", "compliance"] as const;
 
 // Порог «тонкого» паспорта (v3): если утверждений меньше, чем абзацев, попытка считается
 // неполной и идёт на повтор с подсказкой о полноте; на последней попытке тонкий паспорт

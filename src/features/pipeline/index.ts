@@ -115,6 +115,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
           format: format ?? null,
           generatedPostId: gen.generatedPostId,
           pipelineRunId: runId,
+          bundleContext: bundle.context,
         },
         {
           chat: deps.chat,
@@ -130,7 +131,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       const message = (ve as Error).message;
       console.error(`[pipeline] Shadow-валидация упала (пост сохранён): ${message}`);
       emit({ type: "validated", runId, model: null, hasPassport: false, error: message });
-      validation = { validationRunId: null, passport: null, metrics: null, model: null, cost: 0, error: message };
+      validation = { validationRunId: null, passport: null, metrics: null, model: null, cost: 0, error: message, checks: [], verdict: null };
     }
 
     const result: GenerationResult = {

@@ -6,6 +6,8 @@ import type { Prisma } from "@/generated/prisma/client";
 import { pillarToPostType } from "@/features/generation/BodyGeneration/lib/persist-generation";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 import type { TextPassport } from "../Validation/steps/analyst/types";
+import type { CheckerEntry } from "../Validation/steps/checkers/types";
+import type { ValidationVerdict } from "../Validation/steps/checkers/verdict";
 
 export function inputHash(text: string): string {
   return createHash("sha256").update(text).digest("hex");
@@ -17,6 +19,11 @@ export interface SaveValidationRunInput {
   pillar: Pillar;
   inputText: string;
   analysis: Array<{ round: number; model: string; cost: number; promptVersion: string; passport: TextPassport }>;
+  // Заключения субагентов-чекеров раунда (groundedness и будущие). Метрики агента код не
+  // досчитывает: метрика прогона — score; производные числа позже посчитает код из issues.
+  checks: CheckerEntry[];
+  // Вердикт считает код по score/severity уцелевших чекеров (steps/checkers/verdict.ts).
+  verdict: ValidationVerdict | null;
 }
 
 export type ValidationRunClient = Pick<typeof prisma, "validationRun">;
@@ -37,7 +44,8 @@ export async function saveValidationRun(report: SaveValidationRunInput, deps: Pe
     inputHash: hash,
     type: pillarToPostType(report.pillar),
     analysis: report.analysis as unknown as Prisma.InputJsonValue,
-    checks: [] as unknown as Prisma.InputJsonValue,
+    checks: report.checks as unknown as Prisma.InputJsonValue,
+    verdict: report.verdict,
   };
   if (!report.generatedPostId) {
     const row = await client.validationRun.create({ data: { ...base, generatedPostId: null }, select: { id: true } });
@@ -45,9 +53,19 @@ export async function saveValidationRun(report: SaveValidationRunInput, deps: Pe
   }
   const existing = await client.validationRun.findUnique({
     where: { generatedPostId: report.generatedPostId },
-    select: { id: true, inputHash: true },
+    select: { id: true, inputHash: true, checks: true },
   });
   if (existing && existing.inputHash === hash) {
+    // Тот же текст, но чеки ещё не записаны (строка создана до чекеров) — дописываем их
+    // одним update, иначе перепрогон старого поста молча не получит groundedness.
+    const prevChecks = Array.isArray(existing.checks) ? (existing.checks as unknown[]) : [];
+    if (prevChecks.length === 0 && report.checks.length > 0) {
+      await client.validationRun.update({
+        where: { generatedPostId: report.generatedPostId },
+        data: { checks: report.checks as unknown as Prisma.InputJsonValue, verdict: report.verdict },
+      });
+      return existing.id;
+    }
     console.log(`[validation] ValidationRun ${existing.id} уже есть для этого текста — пропускаю повтор`);
     return existing.id;
   }

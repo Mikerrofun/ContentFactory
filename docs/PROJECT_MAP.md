@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 14.12.2026): 145 `.md` в `docs/`; 28 автоотчётов (27 `eval/report/`
+Покрытие (пересчёт 14.12.2026): 148 `.md` в `docs/`; 28 автоотчётов (27 `eval/report/`
 + 2 `Generation/runs/`) сгруппированы в §10, остальные перечислены по точным путям в §2–§11.
 
 ## 0. Легенда типов
@@ -45,9 +45,9 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (117 строк, без служебного `.gitkeep`):
+Сводка аудита по строкам таблиц §2–§11 (120 строк, без служебного `.gitkeep`):
 ✅ Актуально 8 · ✅ Реализован 7 · ⚠️ Частично устарело 28 · ⚠️ Частично реализован 17 ·
-❌ Устарело 6 · 📋 Не реализован 5 · 🗄 Архив 17 · 📦 28.
+❌ Устарело 6 · 📋 Не реализован 5 · 🗄 Архив 17 · 📦 30.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
 
@@ -260,6 +260,7 @@ docs/
 | `System/Validation/schema.md` | ⚠️ Частично реализован | таблицы `ValidationRun`/`BestPassport` созданы (миграция `20261212230000_add_validation_run`, применена в БД), `ValidationFiles` создана отдельной миграцией `20261214012055_add_validation_files` (там же снят ошибочный `UNIQUE` с `ValidationRun.pipelineRunId`); аналитик реализован и пишет `ValidationRun`/`BestPassport` в Shadow, чекеров/синтезатора/редактора в коде нет | Схема БД этапа валидации: таблица `ValidationRun` (один прогон валидации: привязки `generatedPostId`/`pipelineRunId`, снапшот `inputText`+`inputHash`, JSON `analysis` (паспорт аналитика с кодовыми метриками внутри)/`checks` (заключения субагентов, у каждого своя метрика)/`summary` (сборка синтезатора)/`editorDiff`, `decision`/`verdict`, даты/id), таблица `BestPassport` (паспорт чанка BEST, основа профилей по пилларам) и таблица `ValidationFiles` (промпт каждого субагента валидации, зеркало `PromptGenerationsFiles`); связи с `PipelineRun`/`GeneratedPost`/`Chunk`, enum `Verdict`/`PostType`. Детали паспорта — в плане аналитика. |
 | `System/Validation/AnalyticAgent/plan/AnalyticAgentPlan.md` | ✅ Реализован | ручная регрессия §10 п.5–6 и полный батч по 64 BEST не запускались (скрипты есть, прогоны — ручная проверка владельца) | План главного аналитика — первого субагента валидации: составляет паспорт текста (evidence, не вердикт), семантику описывает LLM, числовые метрики считает код; встройка отдельным шагом в `runPipeline` после G7 в режиме Shadow, запись `ValidationRun` одним объектом, далее паспорта 64 BEST и профили по пилларам. Промпт аналитика — отдельной таблицей `ValidationFiles` (зеркало `PromptGenerationsFiles`: `name`/`text`/`fileVersion`, сид своим скриптом, версия строки пишется в каждый паспорт), не в `PromptGenerationsFiles` и не инлайн-константой. Чекеры, синтезатор, редактор и второй раунд — вне этого плана. Реализация: `src/features/validation/`, заметка — `AnalyticAgent/feature/AnalyticAgentFeature.md`. |
 | `System/Validation/AnalyticAgent/feature/AnalyticAgentFeature.md` | ✅ Актуально | — | Техническая заметка главного аналитика валидации (первый субагент, Shadow): паспорт текста §4, кодовые метрики, строгая валидация с привязкой цитат и кодовым добором чисел, `claims[].id` как якоря для чекеров, persist `ValidationRun`/`BestPassport`, встройка в `runPipeline` после G7 с изолированным `try/catch`, универсальный батч BEST по ID/диапазону. Код — `src/features/validation/`. |
+| `System/Validation/SubAgents/GroundednessAgent/GroundednessFeature.md` | ✅ Реализован | промпты уже в БД (`ValidationFiles` v1, засижены 14.12.2026); ручная приёмка регрессионной фичи — владелец | Фича первого чекера валидации `groundedness` (после аналитика, Shadow): принимает бандл + полный текст + паспорт, сверяет каждое `claims[]` по `claimId` с бандлом; отдаёт одну метрику `score` 0..1 и находки `issues[]` с полным объяснением 4–6+ предложений (`quote/claimId?/reason/severity`, без `fixHint` и без блока метрик); вердикт считает код, заключения — в `ValidationRun.checks`. Код — `Validation/steps/checkers/` (раннер) + `groundedness/`, кейс модели `groundedness` (DeepSeek 1017 → GLM 5.3 Flash). Отдельных плана/рефакторинга у субагентов нет — одна фича на агента. |
 | `System/Metrics/plan/MetricsPlan.md` | 📋 План не реализован | 17 метрик в коде нет (только eval-шкалы 0–3) | 17 метрик: формулы/пороги/веса. В коде только retrieval-eval (4 шкалы 0–3); имён метрик спеки в `src/` нет. |
 | `System/Learning/plan/LearningPlan.md` | 📋 План не реализован | `prisma.rule/weight/episode` в коде не используются (0 обращений) | 3 слоя (правила/веса/эпизоды), жизненный цикл правила. Модели `Rule/Weight/Episode` в Prisma есть, обращений `prisma.rule/weight/episode` в коде — 0. |
 | `System/Learning/plan/LearningPresentation.md` | 📋 План не реализован | кодом не поддержана | Презентация обучения; кодом не поддержана. |
@@ -308,7 +309,9 @@ docs/
 | `Info_ForGeneration/title-examples.md` | Контент | 📦 Сырьё/промпт в коде | парсер пишет в `Skills/title-examples.md` (файла нет), сид читает эту версию | да (⚠️ парсер по умолчанию пишет в `Skills/title-examples.md` — копирование вручную) |
 | `Info_ForGeneration/Generation_Judge_Rules.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (судья G5: 10 правил) |
 | `Info_ForGeneration/Generation_Cleaner_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | требуется пересид в БД (`--only=Generation_Cleaner_Prompt` упал по `ETIMEDOUT`) | да (cleaner G2: SEARCH/REPLACE, read-only якорь, смягчение внутриблочной чистки) |
-| `Info_ForGeneration/Validation_Analyst_Prompt.md` | 📦 Сырьё/промпт в коде | — | да, после сида (главный аналитик валидации: разбор текста — summary, карта абзацев, реестры, повторы, наблюдения; числа-метрики досчитывает код в блок `metrics` паспорта, score не ставит; вход — текст + `pillar/topic/format` + опциональный `title?`, без `PILLARS`/`VOICE`) |
+| `Info_ForGeneration/Validation_Analyst_Prompt.md` | 📦 Сырьё/промпт в коде | в БД (`ValidationFiles` v4, засижен 14.12.2026 — явный контракт «один JSON-объект целиком») | да, после сида (главный аналитик валидации: разбор текста — summary, карта абзацев, реестры, повторы, наблюдения; числа-метрики досчитывает код в блок `metrics` паспорта, score не ставит; вход — текст + `pillar/topic/format` + опциональный `title?`, без `PILLARS`/`VOICE`) |
+| `Info_ForGeneration/Validation_Groundedness_Prompt.md` | 📦 Сырьё/промпт в коде | в БД (`ValidationFiles` v1, засижен 14.12.2026; сид — `seed-validation-files.ts`) | да, после сида (чекер groundedness: сверка каждого `claims[]` по `claimId` с бандлом; одна метрика `score` 0..1, находки с полным объяснением 4–6+ предложений; base-промт сюда не дублируется — прибавляется рантаймом из `Validation_SubAgents_Base_Prompt`; вход — пост с `[Pn]` + паспорт + бандл) |
+| `Info_ForGeneration/Validation_SubAgents_Base_Prompt.md` | 📦 Сырьё/промпт в коде | в БД (`ValidationFiles` v1, засижен 14.12.2026; сид — `seed-validation-files.ts`) | да, после сида (единый базовый текст только для субагентов-чекеров и будущего синтезатора: каждая проблема отдельным пунктом с полным объяснением 4–6+ предложений; единственная метрика субагента — `score`; рантайм прибавляет его к специфичному промту агента, в специфичные промты не дублируется) |
 | `Info_ForGeneration/Markers/biomarkers.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (био-маркеры; также словарь regex-маркеров) |
 | `Info_ForGeneration/Markers/emotional_markers.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (эмоциональные маркеры; словарь regex-маркеров) |
 | `Info_ForGeneration/Markers/fear_markers.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (маркеры закрытия 7 страхов → `case.fearClosed`/`audience.fearType`; словарь regex) |

@@ -29,7 +29,7 @@ export interface CaseSpec {
 }
 
 // «Случаи» использования моделей в проекте.
-export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title" | "analyst";
+export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title" | "analyst" | "groundedness";
 
 // Три рабочие модели (только дешёвые провайдеры, allow_fallbacks:false).
 const DEEPSEEK: ModelSpec = {
@@ -70,6 +70,8 @@ export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   // fallback-цепочка прежняя на случай недоступности primary. Отдельный кейс нужен,
   // чтобы смену модели аналитика делать без задевания генерации.
   analyst: { primary: INKLING, fallback: DEEPSEEK, fallback2: QWEN },
+  // Чекер groundedness: primary DeepSeek 1017 (стоит по умолчанию в реестре), запасной — GLM 5.3 Flash.
+  groundedness: { primary: DEEPSEEK, fallback: GLM },
 };
 
 // Спека кейса (primary + fallback).
