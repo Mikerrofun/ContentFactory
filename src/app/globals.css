@@ -1,19 +1,198 @@
 @import "tailwindcss";
 
+/*
+ * ContentFactory · дизайн-система «Editorial Studio»
+ * Тёплая бумага + глубокий сосновый зелёный + латунь.
+ * Два шрифта: Spectral (display/заголовки/цитаты) и Inter (UI/данные).
+ */
+
 :root {
-  --background: #020617;
-  --foreground: #e2e8f0;
+  --background: #f4f3ee;
+  --surface: #ffffff;
+  --surface-2: #edebe4;
+  --surface-3: #e1ded3;
+
+  --ink: #232220;
+  --ink-2: #55534c;
+  --ink-3: #8b887d;
+
+  --line: #e2dfd4;
+  --line-strong: #cfccc0;
+
+  --primary: #175e4c;
+  --primary-strong: #10493a;
+  --primary-soft: #e4ede8;
+  --primary-softer: #eef3ef;
+
+  --success: #1e7a46;
+  --success-soft: #e7f2ea;
+
+  --warning: #9a5b07;
+  --warning-soft: #f8efdb;
+
+  --error: #b42318;
+  --error-soft: #fae9e6;
+
+  --info: #1f5a8a;
+  --info-soft: #e8eef5;
+
+  --plum: #6d4a7a;
+  --plum-soft: #efe9f2;
+
+  --ring: rgba(23, 94, 76, 0.32);
+
+  --shadow-card: 0 1px 2px rgba(35, 34, 32, 0.05), 0 12px 32px -16px rgba(35, 34, 32, 0.22);
+  --shadow-lift: 0 2px 4px rgba(35, 34, 32, 0.06), 0 18px 44px -18px rgba(35, 34, 32, 0.3);
 }
 
 @theme inline {
   --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  --color-primary: var(--primary);
+  --color-primary-strong: var(--primary-strong);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-softer: var(--primary-softer);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+
+  --color-error: var(--error);
+  --color-error-soft: var(--error-soft);
+
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+
+  --color-plum: var(--plum);
+  --color-plum-soft: var(--plum-soft);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-spectral), Georgia, serif;
+  --font-mono: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  --shadow-card: var(--shadow-card);
+  --shadow-lift: var(--shadow-lift);
+}
+
+html {
+  background: var(--background);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background:
+    radial-gradient(circle at 1px 1px, rgba(35, 34, 32, 0.055) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--background);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: #d5e4dc;
+  color: var(--primary-strong);
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Тонкие тёплые скроллбары */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Нативные <details>: убираем маркер, вращаем шеврон по состоянию */
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+details .chev {
+  transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+details[open] .chev {
+  transform: rotate(90deg);
+}
+
+/* Появление карточек прогонов */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.animate-rise {
+  animation: rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Мягкая пульсация активного шага */
+@keyframes pulse-dot {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(23, 94, 76, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(23, 94, 76, 0.12);
+  }
+}
+.animate-pulse-dot {
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
+
+/* Мягкое появление раскрытого содержимого шага */
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-reveal {
+  animation: reveal 0.3s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

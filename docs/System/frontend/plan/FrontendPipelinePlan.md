@@ -117,7 +117,7 @@
 - `ui/StepBlock.tsx` — статусы + collapse (пошагово) + стоимость.
 - `ui/blocks/` — `BundleBlock`, `EvalBlock`, `AssembledBlock`, `CleanedBlock` (diff+%, v2, без полного промпта), `DraftsBlock` (angleId+пиллары+instruction+легенда), `JudgeBlock` (слепой+winner+justification+версия), `TitleBlock`, `FinalBlock`.
 - `ui/common/` — `Badge`, `Card`, `DiffView` (+/-), `KVTable` (composition/counters), `Legend` — для «красиво и структурировано».
-- Страница `src/app/page.tsx` — dashboard, Tailwind v4, тёмная тема.
+- Страница `src/app/page.tsx` — dashboard, Tailwind v4, светлая тема «Editorial Studio» (см. `refactoring/FrontendRedesignRefactoring.md`).
 
 ---
 
@@ -143,7 +143,7 @@
 8. **Route `/api/pipeline/run` (SSE).** `{mode,pillar,anchorIds?,count?}`; exact/random(`pickAnchorByPillar`)/batch(≤3, параллельно); мультиплекс по `runId`; `ReadableStream`. Ссылки: `pipeline/index.ts`,`pick-anchor.ts`.
 9. **Фронт-стор + SSE-клиент.** `store.ts`(upsert,totalCost,персист), `api/sse.ts`(parser), `api/anchors.ts`. Ссылки: контракты задачи 1.
 10. **UI-компоненты + common.** Launcher, Grid/Card, StepBlock(пошаговый collapse), блоки 1–8, `Badge/Card/DiffView/KVTable/Legend` — красиво/структурировано. Ссылки: §3, типы задачи 1.
-11. **Страница.** Dashboard в `app/page.tsx`, Tailwind, тёмная тема.
+11. **Страница.** Dashboard в `app/page.tsx`, Tailwind, светлая тема «Editorial Studio» (см. `refactoring/FrontendRedesignRefactoring.md`).
 
 ---
 

@@ -112,7 +112,7 @@ docs/
 └── (eval/report, runs)         ← авто-генерируемые отчёты и прогоны (см. §10)
 ```
 
-Пустые подпапки (только `.gitkeep` — заметок этого типа пока нет): `System/Architecture/feature`, `System/Architecture/refactoring`, `System/Retrieval/refactoring`, `System/Eval/refactoring`, `System/Pipeline/plan`, `System/Pipeline/refactoring`, `System/frontend/refactoring`, `System/Validation/feature`, `System/Validation/refactoring`, `System/Validation/AnalyticAgent/refactoring`, `System/Metrics/feature`, `System/Metrics/refactoring`, `System/Learning/feature`, `System/Learning/refactoring`, `System/Accounting/feature`, `System/Accounting/refactoring`, `System/Prompt/feature`, `System/Prompt/refactoring`. Полностью заполнены все три типа только у Chunking и Generation.
+Пустые подпапки (только `.gitkeep` — заметок этого типа пока нет): `System/Architecture/feature`, `System/Architecture/refactoring`, `System/Retrieval/refactoring`, `System/Eval/refactoring`, `System/Pipeline/plan`, `System/Pipeline/refactoring`, `System/Validation/feature`, `System/Validation/refactoring`, `System/Validation/AnalyticAgent/refactoring`, `System/Metrics/feature`, `System/Metrics/refactoring`, `System/Learning/feature`, `System/Learning/refactoring`, `System/Accounting/feature`, `System/Accounting/refactoring`, `System/Prompt/feature`, `System/Prompt/refactoring`. Полностью заполнены все три типа только у Chunking и Generation.
 
 Быстрые маршруты:
 - «Что за проект» → `TZ/brief.md`, `System/Architecture/plan/MainPlan.md` (исторический зонт).
@@ -121,7 +121,7 @@ docs/
 - «Как генерируется пост» → `System/Generation/feature/GenerationFeature.md` (КАНОН, включая judge/cleaner).
 - «Заголовки» → `System/Generation/feature/TitleGenerationFeature.md`, парсер — `System/Generation/feature/TitleParserFeature.md`.
 - «Цены прогона» → `System/Pipeline/feature/PipelineCostsFeature.md`.
-- «Фронт/SSE» → `System/frontend/feature/FrontendPipelineFeature.md`.
+- «Фронт/SSE» → `System/frontend/feature/FrontendPipelineFeature.md`; визуальная система «Editorial Studio» → `System/frontend/refactoring/FrontendRedesignRefactoring.md`.
 - «Качество/стиль/правила» → `System/Metrics/plan/MetricsPlan.md` (план), тексты — `Info_ForGeneration/` + `Facts:Case:Best/{PILLARS,VOICE,STANDARD,GUARDRAILS}.md`.
 
 ---
@@ -249,6 +249,7 @@ docs/
 | Файл | Тип | Актуальность/реализация | Что устарело | Назначение |
 |---|---|---|---|---|
 | `System/frontend/feature/FrontendPipelineFeature.md` | Feature (канон) | ✅ Актуально | — | Техническая заметка фичи Pipeline Run (v2, 14.12.2026): SSE-контракт девяти шагов без цены и паспорта в событиях, цена из `PipelineRun.costs`, паспорт аналитика GET'ом из `ValidationRun.analysis` после `validated`, стор/localStorage, блоки ленты, копирование и HTML-снапшот, дедлайны и кап стрима 60 мин. Код — `src/features/pipeline-run/`, роуты — `src/app/api/`. |
+| `System/frontend/refactoring/FrontendRedesignRefactoring.md` | Рефакторинг (визуальный) | ✅ Актуально | — | Редизайн фронта «Editorial Studio» (14.12.2026, коммит `b1dee8f`): светлая тема — тёплая бумага `#f4f3ee`, сосновый primary `#175e4c`, Spectral (display) + Inter (UI/данные, tabular-nums), токены в `globals.css` (`@theme inline`), иконки `lucide-react`, анимации rise/reveal/pulse-dot + `prefers-reduced-motion`. Только визуал: данные, API-контракты, стор, бизнес-логика и роуты не менялись. |
 | `System/frontend/plan/FrontendPipelinePlan.md` | Plan (частично реализован) | ⚠️ Частично реализован | «в БД ничего не пишем»→пишется `PipelineRun.costs`; `cost` убран из SSE; cleaner-токены 45000 | Полный план фичи реализован с изменениями: в плане «в БД ничего не пишем» и события с `cost/totalCost` — в коде цена пишется в `PipelineRun.costs` и читается GET'ом, из SSE-событий убрана; cleaner-токены 45000 (не 15000). |
 
 ## 9. Plan-only зоны и Prompt (кода нет — только спеки, в каждой шапка-баннер)

@@ -21,6 +21,7 @@
 - Цена уже умела писаться в систему: `recordPipelineRunCost` мерджит шаг в `PipelineRun.costs` (Json), `normalizeStepCosts` чистит мусор по allow-list `COST_STEPS` (включая `validation`). `src/features/pipeline/lib/pipeline-run.ts`.
 - Главный аналитик валидации уже работал в Shadow после G7: писал паспорт в `ValidationRun.analysis` и эмитил `validated` без самих данных паспорта. `src/features/validation/Validation/index.ts`, схема — `prisma/schema.prisma` (`ValidationRun`, связь `PipelineRun.validations`).
 - `prisma` (singleton, `@/db/prisma`), каскад `onDelete: Cascade` по цепочке `PipelineRun → bundle/eval/post → …`, FSD и `cn()` (`src/shared/lib/utils.ts`), стек Next 16 / React 19 / Tailwind v4 с `cacheComponents` (в роутах нельзя `dynamic`/`runtime`).
+- Визуальная система «Editorial Studio» (14.12.2026, коммит `b1dee8f`): тёплая бумага, сосновый primary, Spectral + Inter, токены в `globals.css` — см. `refactoring/FrontendRedesignRefactoring.md`.
 
 DI-поверхность расширена только опционально (`mode?`, `onEvent?`, `recordCost?`, `runValidation?`), существующие потребители и CLI не ломаются.
 

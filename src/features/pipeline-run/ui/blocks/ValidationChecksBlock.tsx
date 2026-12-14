@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import type { CheckerConclusionView, ValidationVerdict } from "../../model/types";
 import { formatCost } from "../../config";
 import { Badge } from "../common/Badge";
@@ -33,50 +34,64 @@ export function ValidationChecksBlock({
       {checks.map((check, checkIndex) => (
         <details
           key={`${check.checkerId}-${check.round}-${checkIndex}`}
-          className="mx-4 overflow-hidden rounded-xl border border-slate-800 bg-slate-950/40"
+          className="group mx-4 overflow-hidden rounded-xl border border-line bg-surface shadow-sm"
         >
-          <summary className="cursor-pointer px-4 py-3 hover:bg-slate-900/60">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-medium text-slate-100">
+          <summary className="cursor-pointer px-4 py-3 transition-colors hover:bg-primary-softer/50">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <ChevronRight size={14} strokeWidth={2} className="chev shrink-0 text-ink-3" aria-hidden="true" />
+                <h3 className="text-sm font-semibold text-ink">
                   {CHECKER_LABELS[check.checkerId] ?? check.checkerId}
                 </h3>
-                <Badge tone="neutral">{check.checkerId}</Badge>
-                <Badge tone="blue">score {check.score.toFixed(2)}</Badge>
-                {verdict ? <Badge tone={VERDICT_TONE[verdict]}>итог {verdict}</Badge> : null}
               </div>
-              <span className="font-mono text-xs text-slate-400">цена: {formatCost(check.cost)}</span>
+              <span className="shrink-0 text-xs tabular-nums text-ink-2">цена: {formatCost(check.cost)}</span>
             </div>
-            <div className="mt-1.5 break-all text-[11px] leading-relaxed text-slate-500">
-              модель: {check.model ?? "не указана"}
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-6">
+              <Badge tone="neutral">{check.checkerId}</Badge>
+              <Badge tone="blue" className="text-[12px] font-semibold">score {check.score.toFixed(2)}</Badge>
+              {verdict ? <Badge tone={VERDICT_TONE[verdict]}>итог {verdict}</Badge> : null}
+              <span className="break-all text-[11px] leading-relaxed text-ink-3">
+                модель: {check.model ?? "не указана"}
+              </span>
             </div>
           </summary>
 
-          <div className="space-y-3 border-t border-slate-800 p-3">
-            <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] leading-relaxed text-slate-500">
-              <span>попыток: {check.attempts ?? "—"}</span>
-              <span>отброшено цитат: {check.droppedQuotes ?? "—"}</span>
-              <span>round {check.round}</span>
-              {check.promptVersion ? <span>промпт v{check.promptVersion}</span> : null}
-              <span>найдено замечаний: {check.issues.length}</span>
+          <div className="space-y-3 border-t border-line p-3">
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                `попыток: ${check.attempts ?? "—"}`,
+                `отброшено цитат: ${check.droppedQuotes ?? "—"}`,
+                `round ${check.round}`,
+                ...(check.promptVersion ? [`промпт v${check.promptVersion}`] : []),
+                `найдено замечаний: ${check.issues.length}`,
+              ].map((item) => (
+                <span
+                  key={item}
+                  className="rounded-md bg-surface-2 px-2 py-1 text-[11px] tabular-nums text-ink-2"
+                >
+                  {item}
+                </span>
+              ))}
             </div>
 
             {check.issues.length === 0 ? (
-              <div className="px-1 text-xs text-slate-500">находок нет</div>
+              <div className="px-1 text-xs text-ink-3">находок нет</div>
             ) : (
               check.issues.map((issue, issueIndex) => (
                 <article
                   key={`${issue.claimId ?? "issue"}-${issueIndex}`}
-                  className="rounded-lg border border-slate-800/80 p-3"
+                  className="rounded-xl border border-line bg-surface-2/40 p-3"
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone={SEVERITY_TONE[issue.severity]}>{issue.severity}</Badge>
+                    <Badge tone={SEVERITY_TONE[issue.severity]} className="uppercase">
+                      {issue.severity}
+                    </Badge>
                     {issue.claimId ? <Badge tone="neutral">{issue.claimId}</Badge> : null}
-                    <blockquote className="min-w-0 break-words border-l-2 border-slate-700 pl-3 text-sm leading-relaxed text-slate-200">
+                    <blockquote className="min-w-0 break-words border-l-2 border-primary/40 pl-3 font-display text-sm italic leading-relaxed text-ink">
                       «{issue.quote}»
                     </blockquote>
                   </div>
-                  <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-400">
+                  <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-ink-2">
                     {issue.reason}
                   </p>
                 </article>

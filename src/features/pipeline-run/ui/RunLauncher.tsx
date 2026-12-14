@@ -1,6 +1,7 @@
 // Лаунчер: режим (exact/random/batch), пиллар, список якорей (группы по pillar), запуск.
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { Crosshair, Layers, Play, Rocket, Shuffle } from "lucide-react";
 import type { AnchorsByPillar, Pillar, RunMode } from "../model/types";
 import { MAX_RUNS, PILLAR_LEGEND } from "../config";
 import { fetchAnchors } from "../api/anchors";
@@ -10,10 +11,18 @@ import { Badge } from "./common/Badge";
 import { cn } from "@/shared/lib/utils";
 
 const PILLARS: Pillar[] = ["PROOF", "METHOD", "TRUST", "HUMAN"];
-const MODES: Array<{ id: RunMode; label: string; hint: string }> = [
-  { id: "exact", label: "Exact", hint: "по выбранному якорю" },
-  { id: "random", label: "Random", hint: "случайный якорь по пиллару" },
-  { id: "batch", label: "Batch", hint: "2–3 прогона параллельно" },
+
+const PILLAR_DOT: Record<Pillar, string> = {
+  PROOF: "bg-info",
+  METHOD: "bg-plum",
+  TRUST: "bg-success",
+  HUMAN: "bg-warning",
+};
+
+const MODES: Array<{ id: RunMode; label: string; hint: string; icon: typeof Crosshair }> = [
+  { id: "exact", label: "Exact", hint: "по выбранному якорю", icon: Crosshair },
+  { id: "random", label: "Random", hint: "случайный якорь по пиллару", icon: Shuffle },
+  { id: "batch", label: "Batch", hint: "2–3 прогона параллельно", icon: Layers },
 ];
 
 export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void }) {
@@ -80,139 +89,186 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
   };
 
   return (
-    <div
-      className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 shadow-lg shadow-black/30"
+    <section
+      className="overflow-hidden rounded-2xl border border-line bg-surface shadow-[var(--shadow-card)]"
       data-snapshot-hide
+      aria-label="Запуск нового прогона"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        {MODES.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            onClick={() => setMode(m.id)}
-            className={cn(
-              "rounded-lg border px-3 py-1.5 text-sm transition-colors",
-              mode === m.id
-                ? "border-blue-600 bg-blue-950/60 text-blue-200"
-                : "border-slate-800 bg-slate-950/40 text-slate-400 hover:border-slate-700",
-            )}
-            title={m.hint}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+        <div className="flex items-center gap-3">
+          <div
+            aria-hidden="true"
+            className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary"
           >
-            {m.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <span className="text-xs uppercase tracking-wide text-slate-600">пиллар</span>
-        {PILLARS.map((p) => (
-          <button
-            key={p}
-            type="button"
-            onClick={() => {
-              setPillar(p);
-              setAnchorId("");
-            }}
-            className={cn(
-              "rounded-md px-2.5 py-1 text-xs font-medium ring-1 ring-inset transition-colors",
-              pillar === p
-                ? "bg-blue-950/70 text-blue-300 ring-blue-800"
-                : "bg-slate-900/50 text-slate-500 ring-slate-800 hover:text-slate-300",
-            )}
-          >
-            {p}
-          </button>
-        ))}
-      </div>
-
-      {mode === "exact" ? (
-        <div className="mt-3">
-          <div className="mb-1 flex items-center gap-2 text-xs text-slate-600">
-            якорь
-            <span className="text-[11px] text-slate-700">· {PILLAR_LEGEND[pillar].join(" / ")}</span>
+            <Rocket size={19} strokeWidth={1.8} />
           </div>
-          <div className="flex max-h-40 flex-wrap gap-1.5 overflow-auto" aria-busy={anchorsStatus === "loading"}>
-            {anchorsStatus === "loading" ? (
-              <span className="text-xs text-slate-500">Загрузка якорей…</span>
-            ) : anchorsStatus === "error" ? (
-              <span className="flex flex-wrap items-center gap-2 text-xs text-red-400" role="alert">
-                <span>Не удалось загрузить якоря: {anchorsError ?? "неизвестная ошибка"}</span>
+          <div>
+            <h2 className="font-display text-base font-semibold leading-tight text-ink">Новый прогон</h2>
+            <p className="text-xs text-ink-3">Режим, пиллар и якорь — карточки наполнятся в реальном времени</p>
+          </div>
+        </div>
+        <Badge tone="neutral">до {MAX_RUNS} карточек · SSE</Badge>
+      </div>
+
+      <div className="space-y-4 px-5 py-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="w-16 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">режим</span>
+          <div className="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1" role="group" aria-label="Режим запуска">
+            {MODES.map((m) => {
+              const Icon = m.icon;
+              const active = mode === m.id;
+              return (
                 <button
+                  key={m.id}
                   type="button"
-                  onClick={retryAnchors}
-                  className="rounded-md bg-slate-900/60 px-2 py-1 text-[11px] font-medium text-slate-200 ring-1 ring-inset ring-slate-700 transition-colors hover:ring-slate-500"
+                  onClick={() => setMode(m.id)}
+                  aria-pressed={active}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-all duration-200",
+                    active
+                      ? "bg-surface text-primary shadow-sm ring-1 ring-line-strong"
+                      : "text-ink-2 hover:text-ink",
+                  )}
+                  title={m.hint}
                 >
-                  Повторить
+                  <Icon size={14} strokeWidth={2} aria-hidden="true" />
+                  {m.label}
                 </button>
-              </span>
-            ) : list.length === 0 ? (
-              <span className="text-xs text-slate-600">Для этого пиллара якорей нет.</span>
-            ) : (
-              list.map((a) => {
-                // Название чанка: topic, если есть; иначе id (у knowledge topic в БД null).
-                const label = a.topic?.trim() ? a.topic : a.id;
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="w-16 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">пиллар</span>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Пиллар">
+            {PILLARS.map((p) => {
+              const active = pillar === p;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => {
+                    setPillar(p);
+                    setAnchorId("");
+                  }}
+                  aria-pressed={active}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold tracking-wide transition-all duration-200",
+                    active
+                      ? "border-primary/50 bg-primary-soft text-primary-strong shadow-sm"
+                      : "border-line bg-surface text-ink-2 hover:border-line-strong hover:text-ink",
+                  )}
+                >
+                  <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", PILLAR_DOT[p])} />
+                  {p}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {mode === "exact" ? (
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-baseline gap-2">
+              <span className="w-16 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">якорь</span>
+              <span className="text-[11px] text-ink-3">{PILLAR_LEGEND[pillar].join(" / ")}</span>
+            </div>
+            <div
+              className="flex max-h-40 flex-wrap gap-1.5 overflow-auto rounded-xl border border-line bg-surface-2/50 p-2"
+              aria-busy={anchorsStatus === "loading"}
+            >
+              {anchorsStatus === "loading" ? (
+                <span className="px-1 py-1 text-xs text-ink-3">Загрузка якорей…</span>
+              ) : anchorsStatus === "error" ? (
+                <span className="flex flex-wrap items-center gap-2 px-1 py-1 text-xs text-error" role="alert">
+                  <span>Не удалось загрузить якоря: {anchorsError ?? "неизвестная ошибка"}</span>
+                  <button
+                    type="button"
+                    onClick={retryAnchors}
+                    className="rounded-md border border-error/30 bg-error-soft px-2 py-1 text-[11px] font-medium text-error transition-colors hover:bg-error hover:text-white"
+                  >
+                    Повторить
+                  </button>
+                </span>
+              ) : list.length === 0 ? (
+                <span className="px-1 py-1 text-xs text-ink-3">Для этого пиллара якорей нет.</span>
+              ) : (
+                list.map((a) => {
+                  // Название чанка: topic, если есть; иначе id (у knowledge topic в БД null).
+                  const label = a.topic?.trim() ? a.topic : a.id;
+                  const active = anchorId === a.id;
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => setAnchorId(a.id)}
+                      aria-pressed={active}
+                      className={cn(
+                        "rounded-lg border px-2 py-1 text-left text-[11px] leading-snug transition-all duration-150",
+                        active
+                          ? "border-primary/50 bg-primary-soft text-primary-strong shadow-sm"
+                          : "border-line bg-surface text-ink-2 hover:border-line-strong hover:text-ink",
+                      )}
+                      title={a.topic ? `${a.id} · ${a.topic}` : a.id}
+                    >
+                      <span>{label}</span>
+                      <span className="ml-1 tabular-nums text-ink-3">· {a.id}</span>
+                      <span className="ml-1 text-ink-3">· {a.type}</span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            {anchorsStatus === "error" ? (
+              <div className="mt-1.5 text-[11px] text-ink-3">
+                Если повтор не помогает — проверь доступность БД (Supabase pooler), затем снова «Повторить».
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {mode === "batch" ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="w-16 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">прогонов</span>
+            <div className="flex gap-1.5" role="group" aria-label="Количество прогонов">
+              {[2, 3].map((n) => {
+                const active = count === n;
                 return (
                   <button
-                    key={a.id}
+                    key={n}
                     type="button"
-                    onClick={() => setAnchorId(a.id)}
+                    onClick={() => setCount(Math.min(n, MAX_RUNS))}
+                    aria-pressed={active}
                     className={cn(
-                      "rounded-md px-2 py-1 text-left text-[11px] ring-1 ring-inset transition-colors",
-                      anchorId === a.id
-                        ? "bg-blue-950/70 text-blue-200 ring-blue-800"
-                        : "bg-slate-950/40 text-slate-400 ring-slate-800 hover:text-slate-200",
+                      "h-8 w-9 rounded-lg border text-xs font-semibold tabular-nums transition-all duration-150",
+                      active
+                        ? "border-primary/50 bg-primary-soft text-primary-strong shadow-sm"
+                        : "border-line bg-surface text-ink-2 hover:border-line-strong hover:text-ink",
                     )}
-                    title={a.topic ? `${a.id} · ${a.topic}` : a.id}
                   >
-                    <span>{label}</span>
-                    <span className="ml-1 font-mono text-slate-600">· {a.id}</span>
-                    <span className="ml-1 text-slate-600">· {a.type}</span>
+                    {n}
                   </button>
                 );
-              })
-            )}
-          </div>
-          {anchorsStatus === "error" ? (
-            <div className="mt-1 text-[11px] text-slate-600">
-              Если повтор не помогает — проверь доступность БД (Supabase pooler), затем снова «Повторить».
+              })}
             </div>
-          ) : null}
-        </div>
-      ) : null}
+          </div>
+        ) : null}
+      </div>
 
-      {mode === "batch" ? (
-        <div className="mt-3 flex items-center gap-2">
-          <span className="text-xs uppercase tracking-wide text-slate-600">прогонов</span>
-          {[2, 3].map((n) => (
-            <button
-              key={n}
-              type="button"
-              onClick={() => setCount(Math.min(n, MAX_RUNS))}
-              className={cn(
-                "rounded-md px-2.5 py-1 text-xs ring-1 ring-inset",
-                count === n
-                  ? "bg-blue-950/70 text-blue-300 ring-blue-800"
-                  : "bg-slate-900/50 text-slate-500 ring-slate-800",
-              )}
-            >
-              {n}
-            </button>
-          ))}
-        </div>
-      ) : null}
-
-      <div className="mt-4 flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 border-t border-line bg-primary-softer/60 px-5 py-3">
         <button
           type="button"
           onClick={start}
           disabled={mode === "exact" && (anchorsStatus !== "ready" || !anchorId)}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-blue-950/50 transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-primary-strong hover:shadow-md active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40"
           title={mode === "exact" && anchorsStatus === "error" ? "Сначала загрузи якоря (Повторить)" : undefined}
         >
+          <Play size={15} strokeWidth={2.2} fill="currentColor" aria-hidden="true" />
           Запустить прогон
         </button>
-        <Badge tone="neutral">до {MAX_RUNS} карточек · SSE</Badge>
+        <span className="text-[11px] text-ink-3">Прогон стримится по SSE — шаги раскрываются по мере готовности</span>
       </div>
-    </div>
+    </section>
   );
 }

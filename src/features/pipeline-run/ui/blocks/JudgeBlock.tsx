@@ -2,9 +2,11 @@
 // Победитель зелёный, проигравший красный. Justification: краткий summary (микро-модель) + чистимый полный текст.
 "use client";
 import { useEffect, useState } from "react";
+import { ChevronRight, Crown } from "lucide-react";
 import type { JudgeData, JudgeStepView } from "../../model/types";
 import { summarize } from "../../api/summarize";
 import { Badge } from "../common/Badge";
+import { cn } from "@/shared/lib/utils";
 
 // Убираем лишние переносы/пробелы — стена текста → читаемый абзац.
 function clean(text: string): string {
@@ -14,16 +16,25 @@ function clean(text: string): string {
 function Side({ label, winner }: { label: string; winner: boolean }) {
   return (
     <div
-      className={
+      className={cn(
+        "flex-1 rounded-xl border px-3 py-3 text-center transition-all duration-300",
         winner
-          ? "flex-1 rounded-lg border border-emerald-700 bg-emerald-950/40 px-3 py-3 text-center"
-          : "flex-1 rounded-lg border border-red-800 bg-red-950/30 px-3 py-3 text-center opacity-80"
-      }
+          ? "border-success/40 bg-success-soft shadow-sm"
+          : "border-error/25 bg-error-soft/50 opacity-75",
+      )}
     >
-      <div className={winner ? "text-base font-semibold text-emerald-300" : "text-base font-semibold text-red-300"}>
+      <div
+        className={cn(
+          "flex items-center justify-center gap-1.5 text-base font-semibold",
+          winner ? "text-success" : "text-error",
+        )}
+      >
+        {winner ? <Crown size={15} strokeWidth={2} aria-hidden="true" /> : null}
         draft {label}
       </div>
-      <div className="text-[10px] uppercase tracking-wide text-slate-500">{winner ? "победитель" : "проигравший"}</div>
+      <div className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.1em] text-ink-3">
+        {winner ? "победитель" : "проигравший"}
+      </div>
     </div>
   );
 }
@@ -43,10 +54,10 @@ function StepCard({ data, index }: { data: JudgeStepView; index: number }) {
   }, [full]);
 
   return (
-    <div className="rounded-lg border border-slate-800 p-3">
+    <div className="rounded-xl border border-line bg-surface p-3 shadow-sm">
       <div className="mb-2 flex items-center gap-2">
         <Badge tone="blue">сравнение {index}</Badge>
-        <span className="text-[11px] text-slate-600">шаг {data.step}</span>
+        <span className="text-[11px] text-ink-3">шаг {data.step}</span>
       </div>
 
       <div className="flex items-stretch gap-2">
@@ -55,12 +66,17 @@ function StepCard({ data, index }: { data: JudgeStepView; index: number }) {
       </div>
 
       {summary ? (
-        <div className="mt-2 rounded-md border border-slate-800 bg-slate-950/50 p-2 text-xs text-slate-200">{summary}</div>
+        <div className="mt-2 rounded-lg border border-line bg-primary-softer/60 p-2.5 text-xs leading-relaxed text-ink">
+          {summary}
+        </div>
       ) : null}
 
       <details className="mt-2">
-        <summary className="cursor-pointer text-[11px] text-slate-600 hover:text-slate-400">полное объяснение</summary>
-        <div className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-slate-950/50 p-2 text-[11px] text-slate-400">
+        <summary className="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-ink-3 transition-colors hover:text-ink-2">
+          <ChevronRight size={11} strokeWidth={2} className="chev" aria-hidden="true" />
+          полное объяснение
+        </summary>
+        <div className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface-2/50 p-2.5 text-[11px] leading-relaxed text-ink-2">
           {full}
         </div>
       </details>
@@ -71,7 +87,7 @@ function StepCard({ data, index }: { data: JudgeStepView; index: number }) {
 export function JudgeBlock({ data }: { data: JudgeData }) {
   return (
     <div className="space-y-3 py-3">
-      <div className="flex flex-wrap items-center gap-2 px-4">
+      <div className="flex flex-wrap items-center gap-1.5 px-4">
         <Badge tone="neutral">судья слепой (t/угол не видит)</Badge>
         <Badge tone="violet">правила v{data.promptFileVersion}</Badge>
       </div>
