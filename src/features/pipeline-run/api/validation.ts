@@ -1,7 +1,13 @@
 // Паспорт аналитика из БД: GET /api/validation?pipelineRunId= → setValidationPassport.
 // Событие validated несёт только факт/модель/ошибку — паспорт живёт в ValidationRun.analysis.
 import { setValidationPassport } from "../model/store";
-import type { PassportView, ValidationEntryView } from "../model/types";
+import type {
+  CheckerConclusionView,
+  CheckerIssueSeverity,
+  PassportView,
+  ValidationEntryView,
+  ValidationVerdict,
+} from "../model/types";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -21,6 +27,56 @@ function asNumber(v: unknown): number {
 
 function asRecordArray(v: unknown): Array<Record<string, unknown>> {
   return Array.isArray(v) ? v.filter(isRecord) : [];
+}
+
+function normalizeVerdict(raw: unknown): ValidationVerdict | null {
+  return raw === "pass" || raw === "warn" || raw === "fail" ? raw : null;
+}
+
+function normalizeChecks(raw: unknown): CheckerConclusionView[] {
+  return asRecordArray(raw).flatMap((check) => {
+    if (
+      typeof check.checkerId !== "string" ||
+      typeof check.score !== "number" ||
+      !Number.isFinite(check.score) ||
+      check.score < 0 ||
+      check.score > 1
+    ) {
+      return [];
+    }
+
+    const issues = asRecordArray(check.issues).flatMap((issue) => {
+      const severity = issue.severity;
+      if (
+        typeof issue.quote !== "string" ||
+        typeof issue.reason !== "string" ||
+        (severity !== "high" && severity !== "medium" && severity !== "low")
+      ) {
+        return [];
+      }
+      return [{
+        quote: issue.quote,
+        ...(typeof issue.claimId === "string" ? { claimId: issue.claimId } : {}),
+        reason: issue.reason,
+        severity: severity as CheckerIssueSeverity,
+      }];
+    });
+
+    return [{
+      checkerId: check.checkerId,
+      round: asNumber(check.round),
+      score: check.score,
+      issues,
+      model: typeof check.model === "string" ? check.model : null,
+      cost: typeof check.cost === "number" && Number.isFinite(check.cost) ? check.cost : null,
+      attempts: typeof check.attempts === "number" && Number.isFinite(check.attempts) ? check.attempts : null,
+      droppedQuotes:
+        typeof check.droppedQuotes === "number" && Number.isFinite(check.droppedQuotes)
+          ? check.droppedQuotes
+          : null,
+      promptVersion: typeof check.promptVersion === "string" ? check.promptVersion : null,
+    }];
+  });
 }
 
 // Нормализация сырого JSON из БД в шейп PassportView: отсутствующие/битые поля →
@@ -96,14 +152,22 @@ export function normalizePassport(raw: unknown): PassportView | null {
   };
 }
 
-export function normalizeEntry(raw: unknown): ValidationEntryView | null {
-  if (!isRecord(raw)) return null;
+export function normalizeEntry(
+  raw: unknown,
+  checksRaw?: unknown,
+  verdictRaw?: unknown,
+): ValidationEntryView | null {
+  const entry = isRecord(raw) ? raw : null;
+  const checks = normalizeChecks(checksRaw ?? entry?.checks);
+  if (!entry && checks.length === 0) return null;
   return {
-    round: asNumber(raw.round),
-    model: typeof raw.model === "string" ? raw.model : null,
-    cost: typeof raw.cost === "number" && Number.isFinite(raw.cost) ? raw.cost : null,
-    promptVersion: typeof raw.promptVersion === "string" ? raw.promptVersion : null,
-    passport: normalizePassport(raw.passport),
+    round: entry ? asNumber(entry.round) : null,
+    model: entry && typeof entry.model === "string" ? entry.model : null,
+    cost: entry && typeof entry.cost === "number" && Number.isFinite(entry.cost) ? entry.cost : null,
+    promptVersion: entry && typeof entry.promptVersion === "string" ? entry.promptVersion : null,
+    passport: normalizePassport(entry?.passport),
+    checks,
+    verdict: normalizeVerdict(verdictRaw ?? entry?.verdict),
   };
 }
 
@@ -118,9 +182,9 @@ export async function fetchValidationPassport(runId: string): Promise<void> {
     try {
       const res = await fetch(`/api/validation?pipelineRunId=${encodeURIComponent(runId)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = (await res.json()) as { entry?: unknown };
-      const entry = normalizeEntry(body?.entry);
-      if (entry && entry.passport) {
+      const body = (await res.json()) as { entry?: unknown; checks?: unknown; verdict?: unknown };
+      const entry = normalizeEntry(body?.entry, body?.checks, body?.verdict);
+      if (entry && (entry.passport || entry.checks.length > 0)) {
         setValidationPassport(runId, entry, "loaded");
         return;
       }

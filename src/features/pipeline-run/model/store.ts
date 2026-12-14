@@ -54,11 +54,29 @@ function normalizeRun(id: string, raw: unknown): RunState | null {
       }
     }
   }
+  const rawSteps = isRecord(raw.steps) ? raw.steps : {};
+  const steps = rawSteps as RunState["steps"];
+  const rawValidation = isRecord(rawSteps.validation) ? rawSteps.validation : null;
+  const normalizedSteps = rawValidation
+    ? {
+        ...steps,
+        validation: {
+          ...rawValidation,
+          cost: typeof rawValidation.cost === "number" && Number.isFinite(rawValidation.cost)
+            ? rawValidation.cost
+            : null,
+          checks: Array.isArray(rawValidation.checks) ? rawValidation.checks : [],
+          verdict: ["pass", "warn", "fail"].includes(String(rawValidation.verdict))
+            ? rawValidation.verdict
+            : null,
+        } as ValidationData,
+      }
+    : steps;
   return {
     ...(raw as unknown as RunState),
     runId: typeof raw.runId === "string" && raw.runId ? raw.runId : id,
     costs: normalizeCosts(raw.costs),
-    steps: isRecord(raw.steps) ? (raw.steps as RunState["steps"]) : {},
+    steps: normalizedSteps,
     stepStatus,
   };
 }
@@ -186,9 +204,12 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
       // ошибка видна плашкой внутри блока, а не статусом шага.
       const data: ValidationData = {
         model: evt.model,
+        cost: null,
         hasPassport: evt.hasPassport,
         error: evt.error,
         passport: null,
+        checks: [],
+        verdict: null,
         promptVersion: null,
         round: null,
         fetchState: evt.hasPassport ? "loading" : "idle",
@@ -233,6 +254,9 @@ export function setValidationPassport(runId: string, entry: ValidationEntryView 
   const next: ValidationData = {
     ...current,
     passport: entry?.passport ?? current.passport,
+    checks: entry?.checks ?? current.checks ?? [],
+    verdict: entry?.verdict ?? current.verdict ?? null,
+    cost: entry?.cost ?? current.cost ?? null,
     promptVersion: entry?.promptVersion ?? current.promptVersion,
     round: entry?.round ?? current.round,
     model: entry?.model ?? current.model,

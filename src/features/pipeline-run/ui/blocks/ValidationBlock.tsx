@@ -2,12 +2,14 @@
 // score здесь нет по построению. Паспорт приезжает GET'ом из ValidationRun.
 import type { ReactNode } from "react";
 import type { PassportView, ValidationData } from "../../model/types";
+import { formatCost } from "../../config";
 import { Badge } from "../common/Badge";
 import { KVTable } from "../common/KVTable";
+import { ValidationChecksBlock } from "./ValidationChecksBlock";
 
 function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return (
-    <details className="px-4">
+    <details open className="px-4">
       <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-200">
         {title}
         {typeof count === "number" ? <span className="text-slate-600"> · {count}</span> : null}
@@ -110,9 +112,11 @@ function PassportBody({ passport }: { passport: PassportView }) {
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {passport.numbers.map((n, i) => (
-              <Badge key={`${n.value}-${i}`} tone="neutral">
-                {n.kind}: {n.value} <span className="text-slate-500">({pLabel(n.paragraphIndex)})</span>
-              </Badge>
+              <div key={`${n.value}-${i}`} className="flex flex-wrap items-baseline gap-x-2 text-xs">
+                <Badge tone="neutral">{n.kind}: {n.value}</Badge>
+                <span className="text-slate-500">({pLabel(n.paragraphIndex)})</span>
+                <Quote>{n.quote}</Quote>
+              </div>
             ))}
           </div>
         )}
@@ -229,37 +233,81 @@ function PassportBody({ passport }: { passport: PassportView }) {
   );
 }
 
-export function ValidationBlock({ data }: { data: ValidationData }) {
+export function ValidationBlock({
+  data,
+  totalCost,
+}: {
+  data: ValidationData;
+  totalCost?: number;
+}) {
+  const checks = data.checks ?? [];
+  const hasCostBreakdown =
+    data.cost != null && checks.every((check) => check.cost != null);
+  const breakdownTotal = hasCostBreakdown
+    ? data.cost! + checks.reduce((sum, check) => sum + (check.cost ?? 0), 0)
+    : undefined;
+  const validationTotal = totalCost ?? breakdownTotal;
+
   return (
     <div className="space-y-3 py-3">
-      <div className="flex flex-wrap items-center gap-2 px-4">
-        <Badge tone="neutral">паспорт — разбор, не вердикт</Badge>
-        {data.model ? <Badge tone="blue">{data.model}</Badge> : null}
-        {data.promptVersion ? <Badge tone="violet">промпт v{data.promptVersion}</Badge> : null}
-        {data.round != null ? <Badge tone="neutral">round {data.round}</Badge> : null}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4">
+        <div className="flex flex-wrap items-center gap-2">
+          {data.verdict ? <Badge tone={data.verdict === "pass" ? "green" : data.verdict === "warn" ? "amber" : "red"}>итог: {data.verdict}</Badge> : null}
+          <span className="text-xs text-slate-500">аналитик и отдельные проверки</span>
+        </div>
+        <div className="text-xs text-slate-400">
+          Итого Validation: <span className="font-mono text-emerald-300">{formatCost(validationTotal)}</span>
+        </div>
       </div>
 
-      {data.error ? (
-        <div className="px-4">
-          <Badge tone="red">аналитик: {data.error}</Badge>
-          <div className="mt-1 text-[11px] text-slate-600">
-            Shadow: пост сохранён как после G7, прогон продолжился до Final.
+      <details className="mx-4 overflow-hidden rounded-xl border border-slate-800 bg-slate-950/40">
+        <summary className="cursor-pointer px-4 py-3 hover:bg-slate-900/60">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium text-slate-100">Аналитик · паспорт текста</span>
+              {data.model ? (
+                <Badge tone="blue">модель: {data.model}</Badge>
+              ) : (
+                <Badge tone="neutral">модель не указана</Badge>
+              )}
+            </div>
+            <span className="font-mono text-xs text-slate-400">цена: {formatCost(data.cost)}</span>
           </div>
-        </div>
-      ) : null}
+          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
+            <span>паспорт — разбор, не вердикт</span>
+            {data.promptVersion ? <span>промпт v{data.promptVersion}</span> : null}
+            {data.round != null ? <span>round {data.round}</span> : null}
+          </div>
+        </summary>
 
-      {data.passport ? (
-        <PassportBody passport={data.passport} />
-      ) : data.fetchState === "loading" ? (
-        <div className="px-4 text-xs text-slate-500">загружаю паспорт из ValidationRun…</div>
-      ) : data.fetchState === "error" ? (
-        <div className="px-4 text-xs text-slate-500">
-          Паспорт не пришёл из БД{data.fetchError ? `: ${data.fetchError}` : ""}. Он записан в
-          ValidationRun — перезапусти прогон, чтобы подтянуть.
+        <div className="space-y-3 border-t border-slate-800 py-3">
+          {data.error ? (
+            <div className="px-4">
+              <Badge tone="red">ошибка аналитика: {data.error}</Badge>
+              <div className="mt-1 text-[11px] text-slate-600">
+                Shadow: пост сохранён как после G7, прогон продолжился до Final.
+              </div>
+            </div>
+          ) : null}
+
+          {data.passport ? (
+            <PassportBody passport={data.passport} />
+          ) : data.fetchState === "loading" ? (
+            <div className="px-4 text-xs text-slate-500">загружаю полный паспорт из ValidationRun…</div>
+          ) : data.fetchState === "error" ? (
+            <div className="px-4 text-xs text-slate-500">
+              Паспорт не пришёл из БД{data.fetchError ? `: ${data.fetchError}` : ""}. Он записан в
+              ValidationRun — перезапусти прогон, чтобы подтянуть.
+            </div>
+          ) : data.hasPassport ? (
+            <div className="px-4 text-xs text-slate-500">идёт загрузка полного паспорта…</div>
+          ) : (
+            <div className="px-4 text-xs text-slate-500">паспорт не создан</div>
+          )}
         </div>
-      ) : data.hasPassport ? (
-        <div className="px-4 text-xs text-slate-500">идёт загрузка паспорта…</div>
-      ) : null}
+      </details>
+
+      <ValidationChecksBlock checks={checks} verdict={data.verdict} />
     </div>
   );
 }

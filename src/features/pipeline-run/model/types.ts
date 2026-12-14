@@ -212,23 +212,51 @@ export interface PassportView {
   metrics: PassportMetricsView;
 }
 
-// Оболочка раунда внутри ValidationRun.analysis (GET отдаёт последний round=1).
-export interface ValidationEntryView {
+export type ValidationVerdict = "pass" | "warn" | "fail";
+export type CheckerIssueSeverity = "high" | "medium" | "low";
+
+export interface CheckerIssueView {
+  quote: string;
+  claimId?: string;
+  reason: string;
+  severity: CheckerIssueSeverity;
+}
+
+export interface CheckerConclusionView {
+  checkerId: string;
   round: number;
+  score: number;
+  issues: CheckerIssueView[];
+  model: string | null;
+  cost: number | null;
+  attempts: number | null;
+  droppedQuotes: number | null;
+  promptVersion: string | null;
+}
+
+// Оболочка раунда внутри ValidationRun.analysis и ValidationRun.checks.
+export interface ValidationEntryView {
+  round: number | null;
   model: string | null;
   cost: number | null;
   promptVersion: string | null;
   passport: PassportView | null;
+  checks: CheckerConclusionView[];
+  verdict: ValidationVerdict | null;
 }
 
 export type ValidationFetchState = "idle" | "loading" | "loaded" | "error";
 
 export interface ValidationData {
   model: string | null;
+  cost: number | null;
   hasPassport: boolean;
   error: string | null;
   // Паспорт подгружается GET'ом по pipelineRunId; до загрузки — null + fetchState=loading.
   passport: PassportView | null;
+  // Все чекеры из ValidationRun.checks; не дублируются в SSE.
+  checks: CheckerConclusionView[];
+  verdict: ValidationVerdict | null;
   promptVersion: string | null;
   // Раунд из БД (round): пока аналитика пишут только round 1.
   round: number | null;

@@ -35,7 +35,9 @@ function renderBody(run: RunState, stepId: StepId) {
     case "title":
       return run.steps.title ? <TitleBlock data={run.steps.title} /> : null;
     case "validation":
-      return run.steps.validation ? <ValidationBlock data={run.steps.validation} /> : null;
+      return run.steps.validation ? (
+        <ValidationBlock data={run.steps.validation} totalCost={run.costs?.validation} />
+      ) : null;
     case "final":
       return run.steps.final ? <FinalBlock data={run.steps.final} /> : null;
     default:

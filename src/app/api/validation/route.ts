@@ -1,6 +1,5 @@
-// GET ?pipelineRunId= — последний раунд паспорта аналитика из ValidationRun.analysis.
-// Паспорт в SSE не едет (ValidatedEvent: только model/hasPassport/error) — фронт
-// после validated тянет его отсюда, как costs из GET /api/pipeline/run?id=.
+// GET ?pipelineRunId= — последний паспорт, заключения чекеров и вердикт из ValidationRun.
+// Все эти данные читаются после validated; в SSE они не передаются.
 import { prisma } from "@/db/prisma";
 
 // ValidationRun.analysis — Json: массив { round, model, cost, promptVersion, passport }.
@@ -16,12 +15,17 @@ export async function GET(req: Request) {
   try {
     const rows = await prisma.validationRun.findMany({
       where: { pipelineRunId },
-      select: { analysis: true, createdAt: true },
+      select: { analysis: true, checks: true, verdict: true, createdAt: true },
       orderBy: { createdAt: "desc" },
       take: 1,
     });
-    return Response.json({ entry: lastEntry(rows[0]?.analysis) });
+    const validationRun = rows[0];
+    return Response.json({
+      entry: lastEntry(validationRun?.analysis),
+      checks: validationRun?.checks ?? [],
+      verdict: validationRun?.verdict ?? null,
+    });
   } catch {
-    return Response.json({ entry: null });
+    return Response.json({ entry: null, checks: [], verdict: null });
   }
 }
