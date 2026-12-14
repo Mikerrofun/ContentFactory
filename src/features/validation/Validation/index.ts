@@ -4,9 +4,10 @@
 import { readFileSync } from "node:fs";
 import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
 import { saveValidationRun } from "../lib/persist-validation";
-import { ANALYST_MAX_TOKENS, ANALYST_STEP_TIMEOUT_MS, GROUNDEDNESS_MAX_TOKENS, GROUNDEDNESS_STEP_TIMEOUT_MS } from "./config/validation.config";
+import { ANALYST_MAX_TOKENS, ANALYST_STEP_TIMEOUT_MS, COMPLIANCE_MAX_TOKENS, COMPLIANCE_STEP_TIMEOUT_MS, GROUNDEDNESS_MAX_TOKENS, GROUNDEDNESS_STEP_TIMEOUT_MS } from "./config/validation.config";
 import { analyzeText } from "./steps/analyst";
 import { checkGroundedness, GROUNDEDNESS_CHECKER_ID, groundednessEntry } from "./steps/checkers/groundedness";
+import { checkCompliance, COMPLIANCE_CHECKER_ID, complianceEntry } from "./steps/checkers/compliance";
 import { computeVerdict } from "./steps/checkers/verdict";
 import type { CheckerEntry } from "./steps/checkers/types";
 import { computePassportMetrics } from "./steps/analyst/metrics";
@@ -78,7 +79,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     return { validationRunId: null, passport: null, metrics, model: null, cost, error: message, checks: [], verdict: null };
   }
 
-  // --- Субагенты-чеки после аналитика (Shadow v1: только groundedness) ---
+  // --- Субагенты-чеки после аналитика (Shadow: groundedness + compliance) ---
   // Семантика падения (решение владельца): упал любой субагент после всех ретраев /
   // нет бандла / дедлайн — ВЕСЬ шаг валидации падает исключением, пустых заключений
   // дальше не уходит и запись в ValidationRun не пишется. Пайплайн ловит это в своём
@@ -110,6 +111,31 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       );
     });
     checks.push(groundednessEntry(1, grounded));
+
+    // Compliance — второй чекер тем же паттерном: отдельный дедлайн, цена в общий
+    // checkerCost, запись в checks[] до computeVerdict. Бандл ему не нужен: судит
+    // только формулировки по полному GUARDRAILS (третья часть system в раннере).
+    const compliant = await withStepDeadline(COMPLIANCE_CHECKER_ID, COMPLIANCE_STEP_TIMEOUT_MS, async (sig) => {
+      const base: ChatFn =
+        deps.chat ?? ((m) => chatWithFallback(m, { case: "compliance", temperature: 0, maxTokens: COMPLIANCE_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
+      const tracked: ChatFn = async (m) => {
+        const r = await base(m);
+        checkerCost += r.cost ?? 0;
+        return r;
+      };
+      return checkCompliance(
+        { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+        tracked,
+        {
+          loadCheckerPrompt: deps.loadCompliancePrompt,
+          loadBasePrompt: deps.loadSubAgentsBasePrompt,
+          loadGuardrails: deps.loadGuardrails,
+          extractJsonObject: deps.extractJsonObject,
+        },
+        1,
+      );
+    });
+    checks.push(complianceEntry(1, compliant));
   } catch (e) {
     // Падение шага целиком: цена попыток не теряется, событие validated несёт ошибку
     // (с паспортом, если аналитик успел), затем честный throw наверх в catch пайплайна.

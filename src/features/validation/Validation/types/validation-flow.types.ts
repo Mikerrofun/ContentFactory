@@ -53,6 +53,9 @@ export interface ValidationDeps {
   // Субагенты-чеки: специфичный промт groundedness и общий base-промт субагентов.
   // Дефолты — loader'ы из ValidationFiles; подменяются в тестах.
   loadGroundednessPrompt?: () => Promise<{ text: string; version: string }>;
+  loadCompliancePrompt?: () => Promise<{ text: string; version: string }>;
+  // Полный GUARDRAILS из PromptGenerationsFiles — третья часть system compliance.
+  loadGuardrails?: () => Promise<{ text: string; version: string }>;
   loadSubAgentsBasePrompt?: () => Promise<{ text: string; version: string }>;
   persistValidationRun?: (
     report: {

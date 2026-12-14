@@ -29,6 +29,9 @@
 | `title` | Генерация заголовков | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
 | `analyst` | Главный аналитик валидации (паспорт текста) | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
 | `groundedness` | Чекер groundedness валидации (сверка текста с бандлом) | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
+| `compliance` | Чекер compliance валидации (красные линии формулировок, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
+
+> Кейс `compliance` заведён 14.12.2026 при реализации чекера (отдельный кейс по решению владельца: primary — новый DeepSeek 1214, fallback — прежний DeepSeek 1017; смена модели независимо от groundedness; см. `System/Validation/SubAgents/ComplianceAgent/ComplianceFeature.md`). Живых прогонов compliance пока не было; живые прогоны 14.12.2026 аналитик/groundedness фиксировали историчные модели (`thinkingmachines/inkling-2-small`, `deepseek/deepseek-v4.1-flash-1017`) — сверять по `ValidationRun.analysis[].model` / `checks[].model`.
 
 > У всех моделей `allow_fallbacks: false`.
 
@@ -46,7 +49,7 @@
 
 Цены за 1M токенов (вход / выход). Провайдеры — точные слаги для `provider.order`.
 
-### `deepseek/deepseek-v4.1-flash-1214` — DeepSeek V4.1 Flash 1214 (primary: generation/title/cleaner/analyst/retrieve/groundedness)
+### `deepseek/deepseek-v4.1-flash-1214` — DeepSeek V4.1 Flash 1214 (primary: generation/title/cleaner/analyst/retrieve/groundedness/compliance)
 | Провайдер (слаг) | Вход | Выход | Cache read | Скорость | Uptime |
 |---|---|---|---|---|---|
 | Relace Prime (`relace/prime`, priority tier) — **единственный прибитый маршрут** | $0.02 | $0.50 | $0.015 | ~193 tok/s | 100% |
@@ -67,7 +70,7 @@
 | Relace (`relace/fp4`) | $0.0356 | $0.0815 | $0.03 | ниже | ~96% |
 | Pareto (`pareto-inference/nvfp4`) | $0.0375 | $0.125 | $0.0075 | средняя | 100% |
 
-### `deepseek/deepseek-v4.1-flash-1017` — DeepSeek V4.1 Flash 1017 (primary: chunking; fallback у generation/title/analyst)
+### `deepseek/deepseek-v4.1-flash-1017` — DeepSeek V4.1 Flash 1017 (primary: chunking; fallback у generation/title/analyst/compliance)
 | Провайдер (слаг) | Вход | Выход | Cache read | Скорость | Uptime |
 |---|---|---|---|---|---|
 | Sail Research (`sail-research`) — основной прибитый маршрут (в реестре слаг указан без суффикса; фактический эндпоинт OpenRouter — `sail-research/fp4/us`) | $0.026 | $0.26 | $0.0013 | ~99–113 tok/s | 100% |
@@ -95,6 +98,8 @@
   DeepSeek 1214 (`relace/prime`) primary, GLM как запас.
 - **analyst** — самая смысловая задача (паспорт текста, claims, числа, строгий JSON) →
   DeepSeek 1214 (`relace/prime`) primary; Inkling 2 Small опущен в fallback, второй запасной — DeepSeek 1017.
+- **compliance** — чекер красных линий формулировок (вход легче groundedness: без бандла) →
+  DeepSeek 1214 (`relace/prime`) primary, прежний DeepSeek 1017 запасной (решение владельца 14.12.2026).
 
 ## Как добавить/поменять кейс
 

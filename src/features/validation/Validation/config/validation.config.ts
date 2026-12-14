@@ -39,6 +39,19 @@ export const GROUNDEDNESS_MAX_TOKENS = 16000;
 // Дедлайн шага чекера (мс); переопределяется env, как ANALYST_STEP_TIMEOUT_MS.
 export const GROUNDEDNESS_STEP_TIMEOUT_MS = Number(process.env.GROUNDEDNESS_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
 
+// --- Чекер compliance (второй субагент по образцу groundedness) ---
+export const COMPLIANCE_PROMPT_FILE = "Validation_Compliance_Prompt";
+
+// Полный GUARDRAILS — строка PromptGenerationsFiles (источник docs/Facts:Case:Best/GUARDRAILS.md);
+// compliance получает его целиком третьей частью system (решение владельца, без дистиллята).
+export const GUARDRAILS_FILE = "GUARDRAILS";
+
+// Вывод compliance: полные объяснения находок, как у groundedness.
+export const COMPLIANCE_MAX_TOKENS = 16000;
+
+// Дедлайн шага compliance (мс); переопределяется env, как у groundedness.
+export const COMPLIANCE_STEP_TIMEOUT_MS = Number(process.env.COMPLIANCE_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
+
 // Закрытый словарь severity находок чекеров (whitelist валидатора + подсказка в промте).
 export const SEVERITIES = ["high", "medium", "low"] as const;
 
