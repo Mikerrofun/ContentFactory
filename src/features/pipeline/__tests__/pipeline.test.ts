@@ -47,6 +47,19 @@ const deps = (): PipelineDeps => ({
   retrieve: async () => bundle("тема", "A"),
   eval: async () => okEval(),
   runGeneration: async () => genOut,
+  // Shadow-мок: без него в прогон протекает реальный runValidation (цена validation в costs).
+  // Как настоящий оркестратор, мок сам пишет цену через переданные deps.
+  runValidation: async (_input, vdeps) => {
+    await vdeps?.recordCost?.("validation", 0);
+    return {
+      validationRunId: "vr-test",
+      passport: null,
+      metrics: null,
+      model: "analyst-mock",
+      cost: 0,
+      error: null,
+    };
+  },
   ...runDeps(),
 });
 
@@ -120,7 +133,8 @@ test("runPipeline: цена eval пишется в систему (recordCost), 
     recordCost: async (runId, step, cost) => { recorded.push([runId, step, cost]); },
     onEvent: (evt) => { events.push(evt as unknown as Record<string, unknown>); },
   });
-  assert.deepEqual(recorded, [["run1", "eval", 0.42]]);
+  // validation-мок из фабрики deps пишет свою цену (0) — она тоже в recorded.
+  assert.deepEqual(recorded, [["run1", "eval", 0.42], ["run1", "validation", 0]]);
   // В cleaner уходит только смысловая часть: metrics + reasoning, без judgeModel/cost/reportPath.
   assert.deepEqual(seenEvalContext, {
     metrics: { coherence: 2, coverage: 3, legibility: 2, noise: 1, composite: 2 },
@@ -146,8 +160,8 @@ test("runPipeline: recordCost пробрасывается в Generation (шаг
     },
   });
   assert.equal(seenRecordCost, "function");
-  // Eval идёт параллельно с генерацией — порядок записи цен не гарантирован.
-  assert.deepEqual([...recorded].sort(), [["drafts", 0.07], ["eval", 0]].sort());
+  // Eval пишется до генерации, validation (мок из фабрики deps) — после; порядок не гарантирован.
+  assert.deepEqual([...recorded].sort(), [["drafts", 0.07], ["eval", 0], ["validation", 0]].sort());
 });
 
 test("runPipeline: сбой eval → цена пишется, generation не вызвана, run=failed", async () => {

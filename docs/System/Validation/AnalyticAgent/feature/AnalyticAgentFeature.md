@@ -170,7 +170,7 @@ export function computePassportMetrics(text: string, rules: MarkerRule[]): Passp
 
 Контекст чата pipeline пробрасывает в валидацию (`chat: deps.chat`), поэтому подменённый чат пайплайна используется и аналитиком; без него оркестратор собирает кейс `analyst`.
 
-Событие `validated` эмитит оркестратор валидации на всех исходах и несёт только `runId`, `model`, `hasPassport`, `error` — без `cost`/`totalCost` по контракту SSE (цены читаются через `GET /api/pipeline/run?id=`). `RunStep`/`CostStep` дополнены значением `"validation"`; в UI-фронте отдельного шага под него пока нет — событие просто проходит мимо switch стора.
+Событие `validated` эмитит оркестратор валидации на всех исходах и несёт только `runId`, `model`, `hasPassport`, `error` — без `cost`/`totalCost` по контракту SSE (цены читаются через `GET /api/pipeline/run?id=`). `RunStep`/`CostStep` дополнены значением `"validation"`. В UI-фронте шаг есть: `validated` ставит его в `done` (ошибка Shadow — плашкой внутри блока), цена шага идёт в итог прогона, а сам паспорт фронт тянет из `ValidationRun` отдельным `GET /api/validation?pipelineRunId=` (последний элемент `analysis`) — см. `docs/System/frontend/feature/FrontendPipelineFeature.md` §4.5–4.6.
 
 ### 4.8. Батч BEST `describe-best`
 
