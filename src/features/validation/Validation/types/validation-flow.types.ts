@@ -1,9 +1,12 @@
 // Контракты оркестратора Validation (RunValidation) и оболочки паспорта для БД.
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 import type { PassportMetrics, TextPassport } from "../steps/analyst/types";
+import type { CheckerEntry } from "../steps/checkers/types";
+import type { ValidationVerdict } from "../steps/checkers/verdict";
 
-// Вход оркестратора — контракт ядра из ValidationPlan §6, суженный до аналитика:
-// без бандла (его получит чекер groundedness) и без системных контекстов PILLARS/VOICE.
+// Вход оркестратора — контракт ядра из ValidationPlan §6.
+// Аналитик бандл не видит (описывает текст из текста); bundleContext нужен только
+// субагенту groundedness и уходит только ему. Без системных контекстов PILLARS/VOICE.
 export interface RunValidationInput {
   text: string;
   title?: string | null;
@@ -12,6 +15,10 @@ export interface RunValidationInput {
   format: string | null;
   generatedPostId: string | null;
   pipelineRunId: string | null;
+  // Собранная строка контекста бандла прогона (то, что видела генерация).
+  // Пуст/отсутствует — шаг валидации падает целиком (groundedness без бандла не работает,
+  // пустого заключения дальше не уходит).
+  bundleContext?: string | null;
 }
 
 // Запись внутри ValidationRun.analysis (раунд 1; второй раунд допишется позже в ту же строку).
@@ -25,6 +32,7 @@ export interface AnalysisEntry {
 
 // Отчёт оркестратора. В Shadow пайплайн его игнорирует, кроме логирования:
 // null-паспорт означает «шаг деградировал, пост не затронут».
+// checks/verdict — заключения субагентов и вердикт кодом (пусто/null до чекеров и при падении аналитика).
 export interface RunValidationOutput {
   validationRunId: string | null;
   passport: TextPassport | null;
@@ -32,6 +40,8 @@ export interface RunValidationOutput {
   model: string | null;
   cost: number;
   error: string | null;
+  checks: CheckerEntry[];
+  verdict: ValidationVerdict | null;
 }
 
 export interface ValidationDeps {
@@ -40,6 +50,10 @@ export interface ValidationDeps {
   loadAnalystPrompt?: () => Promise<{ text: string; version: string }>;
   loadMarkerRules?: () => Promise<import("@/scripts/chunking/lib/markers/regex-markers").MarkerRule[]>;
   extractJsonObject?: (raw: string) => string | null;
+  // Субагенты-чеки: специфичный промт groundedness и общий base-промт субагентов.
+  // Дефолты — loader'ы из ValidationFiles; подменяются в тестах.
+  loadGroundednessPrompt?: () => Promise<{ text: string; version: string }>;
+  loadSubAgentsBasePrompt?: () => Promise<{ text: string; version: string }>;
   persistValidationRun?: (
     report: {
       generatedPostId: string | null;
@@ -47,6 +61,8 @@ export interface ValidationDeps {
       pillar: Pillar;
       inputText: string;
       analysis: AnalysisEntry[];
+      checks: CheckerEntry[];
+      verdict: ValidationVerdict | null;
     },
   ) => Promise<string | null>;
   recordCost?: (step: import("@/features/pipeline/events").CostStep, cost: number) => Promise<void>;

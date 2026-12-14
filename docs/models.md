@@ -28,6 +28,7 @@
 | `cleaner` | Cleaner (diff-агент промпта) | `qwen/qwen4-35b-a3b` (`primeintellect/flex`, `primeintellect/fp8`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
 | `title` | Генерация заголовков | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
 | `analyst` | Главный аналитик валидации (паспорт текста) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
+| `groundedness` | Чекер groundedness валидации (сверка текста с бандлом) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
 
 > У всех моделей `allow_fallbacks: false`.
 

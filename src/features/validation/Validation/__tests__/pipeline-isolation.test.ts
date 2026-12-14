@@ -79,6 +79,8 @@ test("runPipeline: runValidation OK -> validated эмитнут, ValidationRun �
     model: "analyst-model",
     cost: 0.12,
     error: null,
+    checks: [],
+    verdict: null,
   };
   // Мок runValidation сам пишет через persistValidationRun (как настоящий runValidation), pipeline лишь проксирует deps.
   const out = await runPipeline("PROOF", {

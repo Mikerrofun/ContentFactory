@@ -58,6 +58,8 @@ const deps = (): PipelineDeps => ({
       model: "analyst-mock",
       cost: 0,
       error: null,
+      checks: [],
+      verdict: null,
     };
   },
   ...runDeps(),

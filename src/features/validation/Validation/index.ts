@@ -4,8 +4,11 @@
 import { readFileSync } from "node:fs";
 import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
 import { saveValidationRun } from "../lib/persist-validation";
-import { ANALYST_MAX_TOKENS, ANALYST_STEP_TIMEOUT_MS } from "./config/validation.config";
+import { ANALYST_MAX_TOKENS, ANALYST_STEP_TIMEOUT_MS, GROUNDEDNESS_MAX_TOKENS, GROUNDEDNESS_STEP_TIMEOUT_MS } from "./config/validation.config";
 import { analyzeText } from "./steps/analyst";
+import { checkGroundedness, GROUNDEDNESS_CHECKER_ID, groundednessEntry } from "./steps/checkers/groundedness";
+import { computeVerdict } from "./steps/checkers/verdict";
+import type { CheckerEntry } from "./steps/checkers/types";
 import { computePassportMetrics } from "./steps/analyst/metrics";
 import { MARKER_REFERENCES } from "@/scripts/chunking/best/llm-validating/config";
 import { buildMarkerRules, type MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
@@ -23,15 +26,15 @@ async function defaultLoadMarkerRules(): Promise<MarkerRule[]> {
   return buildMarkerRules(dicts);
 }
 
-// Дедлайн шага в стиле Generation.withStepDeadline.
-async function withAnalystDeadline<T>(ms: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+// Дедлайн шага в стиле Generation.withStepDeadline; label — для текста ошибки (аналитик/чекер).
+async function withStepDeadline<T>(label: string, ms: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
   try {
     return await fn(ctrl.signal);
   } catch (e) {
     if (ctrl.signal.aborted) {
-      throw new Error(`validation/analyst: превышен дедлайн шага (${Math.round(ms / 60000)} мин)`);
+      throw new Error(`validation/${label}: превышен дедлайн шага (${Math.round(ms / 60000)} мин)`);
     }
     throw e;
   } finally {
@@ -51,7 +54,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   let trackedCost = 0;
   let analyst: Awaited<ReturnType<typeof analyzeText>>;
   try {
-    analyst = await withAnalystDeadline(ANALYST_STEP_TIMEOUT_MS, async (sig) => {
+    analyst = await withStepDeadline("analyst", ANALYST_STEP_TIMEOUT_MS, async (sig) => {
       const base = makeChatAnalyst(sig);
       const tracked: ChatFn = async (m) => {
         const r = await base(m);
@@ -72,10 +75,53 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     const cost = trackedCost;
     if (deps.recordCost) await deps.recordCost("validation", cost).catch(() => {});
     deps.onEvent?.({ type: "validated", runId: input.pipelineRunId ?? "", model: null, hasPassport: false, error: message });
-    return { validationRunId: null, passport: null, metrics, model: null, cost, error: message };
+    return { validationRunId: null, passport: null, metrics, model: null, cost, error: message, checks: [], verdict: null };
   }
 
-  const cost = Math.max(trackedCost, analyst.cost);
+  // --- Субагенты-чеки после аналитика (Shadow v1: только groundedness) ---
+  // Семантика падения (решение владельца): упал любой субагент после всех ретраев /
+  // нет бандла / дедлайн — ВЕСЬ шаг валидации падает исключением, пустых заключений
+  // дальше не уходит и запись в ValidationRun не пишется. Пайплайн ловит это в своём
+  // изолированном try/catch: пост после G7 сохраняется, прогон не помечается failed.
+  const checks: CheckerEntry[] = [];
+  let checkerCost = 0;
+  const bundleContext = input.bundleContext?.trim() ? input.bundleContext : null;
+  try {
+    if (!bundleContext) {
+      throw new Error("groundedness: нет bundleContext — сверка с бандлом невозможна");
+    }
+    const grounded = await withStepDeadline(GROUNDEDNESS_CHECKER_ID, GROUNDEDNESS_STEP_TIMEOUT_MS, async (sig) => {
+      const base: ChatFn =
+        deps.chat ?? ((m) => chatWithFallback(m, { case: "groundedness", temperature: 0, maxTokens: GROUNDEDNESS_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
+      const tracked: ChatFn = async (m) => {
+        const r = await base(m);
+        checkerCost += r.cost ?? 0;
+        return r;
+      };
+      return checkGroundedness(
+        { text: input.text, passport: analyst.passport, bundleContext, pillar: input.pillar, topic: input.topic, format: input.format },
+        tracked,
+        {
+          loadCheckerPrompt: deps.loadGroundednessPrompt,
+          loadBasePrompt: deps.loadSubAgentsBasePrompt,
+          extractJsonObject: deps.extractJsonObject,
+        },
+        1,
+      );
+    });
+    checks.push(groundednessEntry(1, grounded));
+  } catch (e) {
+    // Падение шага целиком: цена попыток не теряется, событие validated несёт ошибку
+    // (с паспортом, если аналитик успел), затем честный throw наверх в catch пайплайна.
+    const message = (e as Error).message;
+    const failedCost = Math.max(trackedCost, analyst.cost) + checkerCost;
+    if (deps.recordCost) await deps.recordCost("validation", failedCost).catch(() => {});
+    deps.onEvent?.({ type: "validated", runId: input.pipelineRunId ?? "", model: analyst.model, hasPassport: true, error: message });
+    throw e;
+  }
+  const verdict = computeVerdict(checks);
+
+  const cost = Math.max(trackedCost, analyst.cost) + checkerCost;
   const persist = deps.persistValidationRun ?? ((report) => saveValidationRun(report));
   let validationRunId: string | null;
   try {
@@ -85,6 +131,8 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       pillar: input.pillar,
       inputText: input.text,
       analysis: [{ round: 1, model: analyst.model, cost: analyst.cost, promptVersion: analyst.promptVersion, passport: analyst.passport }],
+      checks,
+      verdict,
     });
   } catch (e) {
     // Паспорт составлен, но запись упала: цена шага всё равно пишется в costs, иначе
@@ -92,7 +140,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     const message = (e as Error).message;
     if (deps.recordCost) await deps.recordCost("validation", cost).catch(() => {});
     deps.onEvent?.({ type: "validated", runId: input.pipelineRunId ?? "", model: analyst.model, hasPassport: true, error: message });
-    return { validationRunId: null, passport: analyst.passport, metrics, model: analyst.model, cost, error: message };
+    return { validationRunId: null, passport: analyst.passport, metrics, model: analyst.model, cost, error: message, checks, verdict };
   }
 
   if (deps.recordCost) await deps.recordCost("validation", cost);
@@ -104,7 +152,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     error: null,
   });
 
-  return { validationRunId, passport: analyst.passport, metrics, model: analyst.model, cost, error: null };
+  return { validationRunId, passport: analyst.passport, metrics, model: analyst.model, cost, error: null, checks, verdict };
 }
 
 export * from "./types/validation-flow.types";
