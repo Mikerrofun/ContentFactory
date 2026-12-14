@@ -4,6 +4,7 @@ import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types
 import type { GeneratedPostMeta, GenerationResult, Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 import type { RunGenerationInput, RunGenerationOutput } from "@/features/generation/Generation";
 import type { EvalContext } from "@/features/generation/Generation/steps/cleaner/types";
+import type { RunValidationInput, RunValidationOutput, ValidationDeps } from "@/features/validation/Validation/types/validation-flow.types";
 import type { EvalResult } from "@/features/retrieval/eval/types";
 import type { CostStep, PipelineObserver, RunMode } from "./events";
 
@@ -35,6 +36,8 @@ export interface PipelineDeps {
   chat?: ChatFn;
   runGeneration?: (input: RunGenerationInput, deps?: import("@/features/generation/Generation/types/generation-flow.types").GenerationDeps) => Promise<RunGenerationOutput>;
   save?: (meta: GeneratedPostMeta, result: GenerationResult) => Promise<string>;
+  // Shadow-валидация после G7 (аналитик): необязательный DI-слот в стиле cache/retrieve.
+  runValidation?: (input: RunValidationInput, deps?: ValidationDeps) => Promise<RunValidationOutput>;
 }
 
 export interface PipelineOutput {
@@ -44,4 +47,6 @@ export interface PipelineOutput {
   topic: string | null;
   format: string | null;
   result: GenerationResult;
+  // Результат Shadow-валидации (аддитивно, обратно совместимо — потребители игнорируют).
+  validation?: RunValidationOutput;
 }

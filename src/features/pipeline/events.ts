@@ -23,9 +23,10 @@ export type RunStep =
   | "drafts"
   | "judge"
   | "title"
+  | "validation"
   | "final";
 
-export type CostStep = "eval" | "cleaned" | "drafts" | "judge" | "title";
+export type CostStep = "eval" | "cleaned" | "drafts" | "judge" | "title" | "validation";
 
 export interface RunStartEvent {
   type: "run_start";
@@ -99,6 +100,16 @@ export interface TitleEvent {
   files: PromptFileRef[];
 }
 
+// Shadow-валидация после G7: несёт наличие паспорта/модель/ошибку, цену — никогда
+// (цены читаются через GET /api/pipeline/run?id=, контракт SSE без cost).
+export interface ValidatedEvent {
+  type: "validated";
+  runId: string;
+  model: string | null;
+  hasPassport: boolean;
+  error: string | null;
+}
+
 export interface DoneEvent {
   type: "done";
   runId: string;
@@ -125,6 +136,7 @@ export type PipelineEvent =
   | DraftsEvent
   | JudgeEvent
   | TitleEvent
+  | ValidatedEvent
   | DoneEvent
   | ErrorEvent;
 

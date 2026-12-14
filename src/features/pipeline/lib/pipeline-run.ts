@@ -35,7 +35,7 @@ export async function createPipelineRun(meta: CreateRunMeta): Promise<string> {
 
 export type StepCosts = Partial<Record<CostStep, number>>;
 
-const COST_STEPS: readonly CostStep[] = ["eval", "cleaned", "drafts", "judge", "title"];
+const COST_STEPS: readonly CostStep[] = ["eval", "cleaned", "drafts", "judge", "title", "validation"];
 
 export function normalizeStepCosts(raw: unknown): StepCosts {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};

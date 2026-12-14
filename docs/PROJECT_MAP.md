@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 12.12.2026): 140 `.md` в `docs/`; 28 автоотчётов (27 `eval/report/`
+Покрытие (пересчёт 14.12.2026): 145 `.md` в `docs/`; 28 автоотчётов (27 `eval/report/`
 + 2 `Generation/runs/`) сгруппированы в §10, остальные перечислены по точным путям в §2–§11.
 
 ## 0. Легенда типов
@@ -45,9 +45,9 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (112 строк, без служебного `.gitkeep`):
-✅ Актуально 6 · ✅ Реализован 6 · ⚠️ Частично устарело 27 · ⚠️ Частично реализован 15 ·
-❌ Устарело 6 · 📋 Не реализован 6 · 🗄 Архив 17 · 📦 28.
+Сводка аудита по строкам таблиц §2–§11 (117 строк, без служебного `.gitkeep`):
+✅ Актуально 7 · ✅ Реализован 7 · ⚠️ Частично устарело 29 · ⚠️ Частично реализован 17 ·
+❌ Устарело 6 · 📋 Не реализован 5 · 🗄 Архив 17 · 📦 28.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
 
@@ -103,6 +103,7 @@
 ```
 docs/
 ├── PROJECT_MAP.md              ← этот файл (карта всей документации)
+├── DB_MIGRATIONS.md            ← БД и миграции: пулер 6543, Prisma CLI висит, ручной протокол миграции
 ├── models.md                   ← какие модели/провайдеры OpenRouter для каких задач (реестр кейсов)
 ├── TZ/                         ← исходный бриф и оглавление ТЗ
 ├── System/                     ← системные доки: план, архитектура, этапы 1–6, frontend (Pipeline-Run, SSE), Shared (рефакторинги)
@@ -111,7 +112,7 @@ docs/
 └── (eval/report, runs)         ← авто-генерируемые отчёты и прогоны (см. §10)
 ```
 
-Пустые подпапки (только `.gitkeep` — заметок этого типа пока нет): `System/Architecture/feature`, `System/Architecture/refactoring`, `System/Retrieval/refactoring`, `System/Eval/refactoring`, `System/Pipeline/plan`, `System/Pipeline/refactoring`, `System/frontend/refactoring`, `System/Validation/feature`, `System/Validation/refactoring`, `System/Metrics/feature`, `System/Metrics/refactoring`, `System/Learning/feature`, `System/Learning/refactoring`, `System/Accounting/feature`, `System/Accounting/refactoring`, `System/Prompt/feature`, `System/Prompt/refactoring`. Полностью заполнены все три типа только у Chunking и Generation.
+Пустые подпапки (только `.gitkeep` — заметок этого типа пока нет): `System/Architecture/feature`, `System/Architecture/refactoring`, `System/Retrieval/refactoring`, `System/Eval/refactoring`, `System/Pipeline/plan`, `System/Pipeline/refactoring`, `System/frontend/refactoring`, `System/Validation/feature`, `System/Validation/refactoring`, `System/Validation/AnalyticAgent/refactoring`, `System/Metrics/feature`, `System/Metrics/refactoring`, `System/Learning/feature`, `System/Learning/refactoring`, `System/Accounting/feature`, `System/Accounting/refactoring`, `System/Prompt/feature`, `System/Prompt/refactoring`. Полностью заполнены все три типа только у Chunking и Generation.
 
 Быстрые маршруты:
 - «Что за проект» → `TZ/brief.md`, `System/Architecture/plan/MainPlan.md` (исторический зонт).
@@ -254,8 +255,11 @@ docs/
 
 | Файл | Актуальность/реализация | Что устарело | Назначение |
 |---|---|---|---|
-| `System/Validation/plan/ValidationPlan.md` | 📋 План не реализован | кода валидации в `src/` нет; план — актуальный набросок (main plan), баннер «НЕ РЕАЛИЗОВАНО» в шапке файла честен | **Актуальный план валидации (Этап 2), кода нет.** Отдельный этап в `runPipeline` после G7 (G1–G7 без изменений; `GeneratedPost` — только артефакт генерации, не будущий основной пост) + перегенерация заголовка по итоговому телу. Главный аналитик (сильная модель) составляет паспорт текста — evidence, не вердикт; дальше изолированные субагенты-чекеры (groundedness с полным бандлом, compliance, voice_tone со срезом PILLARS по пиллару, ai_tells, structure, punctuation последним) со score 0..1 и якорями (0.8 хорошо / 0.2 плохо), вердикт считает код по порогам fail<0.3≤warn<0.7≤pass; синтезатор сводит чеки в единый отчёт валидации (дедуп, конфликты, заключение). Редактор-оркестратор только по единому отчёту возвращает полный исправленный текст JSON, diff считает код (хранение + фронт); одна итерация, второй раунд решает accept/rollback. Банк эталонов = паспорта BEST (64) с профилями по пилларам: калибровка score/порогов и защита от mode collapse уже в валидации. Хранение `ValidationRun`: ключевые метрики отдельными полями + JSON паспорта/чеков/единого отчёта/diff, запись одним объектом. Три режима: Shadow (наблюдаем) → Калибровка (настраиваем) → Боевой (исправляем), переходы по данным. Кода нет. |
-| `System/Validation/plan/ValidationPresentation.md` | 📋 План не реализован | описанное в коде отсутствует полностью | Презентация валидации (дубль простым языком); в коде отсутствует всё описываемое. |
+| `System/Validation/plan/ValidationPlan.md` | ⚠️ Частично реализован | реализован только первый субагент — главный аналитик (`src/features/validation/`, Shadow после G7); чекеры/синтезатор/редактор/второй раунд/перегенерация заголовка/фронт — вне этой реализации | **Актуальный план валидации (Этап 2):** отдельный этап в `runPipeline` после G7 (G1–G7 без изменений) + перегенерация заголовка по итоговому телу. Главный аналитик составляет паспорт текста — evidence, не вердикт (`thinkingmachines/inkling-2-small` primary в кейсе `analyst`); дальше изолированные субагенты-чекеры (groundedness с полным бандлом, compliance, voice_tone со срезом PILLARS, ai_tells, structure, punctuation последним) со score 0..1 и якорями (0.8 хорошо / 0.2 плохо), вердикт считает код по порогам fail&lt;0.3≤warn&lt;0.7≤pass; синтезатор сводит чеки в единый отчёт; редактор только по единому отчёту возвращает полный исправленный текст, diff считает код; одна итерация, второй раунд решает accept/rollback. Банк эталонов = паспорта BEST (64) с профилями по пилларам: калибровка score/порогов и защита от mode collapse. Хранение `ValidationRun` одним объектом (метрики — внутри JSON паспорта/чеков). Три режима: Shadow → Калибровка → Боевой. Реализован на сегодня только аналитик в Shadow (см. `AnalyticAgent/feature/AnalyticAgentFeature.md`); остальной план — спецификация будущих чекеров. |
+| `System/Validation/plan/ValidationPresentation.md` | ⚠️ Частично реализован | презентация переписана для собственника простым языком без технических деталей хранения; таблицы этапа уже в БД (миграция `20261212230000_add_validation_run`), аналитик реализован в Shadow (`src/features/validation/`), чекеров/синтезатора/редактора в коде нет | Презентация валидации для собственника: суть этапа без техники — кто проверяет готовый пост и в каком порядке, почему хороший текст не испортят (повторная проверка и откат), откуда берётся норма (64 эталонных поста), три режима запуска (наблюдение → настройка → исправление). Детали — в `ValidationPlan.md`, хранение — в `schema.md`. |
+| `System/Validation/schema.md` | ⚠️ Частично реализован | таблицы `ValidationRun`/`BestPassport` созданы (миграция `20261212230000_add_validation_run`, применена в БД), `ValidationFiles` создана отдельной миграцией `20261214012055_add_validation_files` (там же снят ошибочный `UNIQUE` с `ValidationRun.pipelineRunId`); аналитик реализован и пишет `ValidationRun`/`BestPassport` в Shadow, чекеров/синтезатора/редактора в коде нет | Схема БД этапа валидации: таблица `ValidationRun` (один прогон валидации: привязки `generatedPostId`/`pipelineRunId`, снапшот `inputText`+`inputHash`, JSON `analysis` (паспорт аналитика с кодовыми метриками внутри)/`checks` (заключения субагентов, у каждого своя метрика)/`summary` (сборка синтезатора)/`editorDiff`, `decision`/`verdict`, даты/id), таблица `BestPassport` (паспорт чанка BEST, основа профилей по пилларам) и таблица `ValidationFiles` (промпт каждого субагента валидации, зеркало `PromptGenerationsFiles`); связи с `PipelineRun`/`GeneratedPost`/`Chunk`, enum `Verdict`/`PostType`. Детали паспорта — в плане аналитика. |
+| `System/Validation/AnalyticAgent/plan/AnalyticAgentPlan.md` | ✅ Реализован | ручная регрессия §10 п.5–6 и полный батч по 64 BEST не запускались (скрипты есть, прогоны — ручная проверка владельца) | План главного аналитика — первого субагента валидации: составляет паспорт текста (evidence, не вердикт), семантику описывает LLM, числовые метрики считает код; встройка отдельным шагом в `runPipeline` после G7 в режиме Shadow, запись `ValidationRun` одним объектом, далее паспорта 64 BEST и профили по пилларам. Промпт аналитика — отдельной таблицей `ValidationFiles` (зеркало `PromptGenerationsFiles`: `name`/`text`/`fileVersion`, сид своим скриптом, версия строки пишется в каждый паспорт), не в `PromptGenerationsFiles` и не инлайн-константой. Чекеры, синтезатор, редактор и второй раунд — вне этого плана. Реализация: `src/features/validation/`, заметка — `AnalyticAgent/feature/AnalyticAgentFeature.md`. |
+| `System/Validation/AnalyticAgent/feature/AnalyticAgentFeature.md` | ✅ Актуально | — | Техническая заметка главного аналитика валидации (первый субагент, Shadow): паспорт текста §4, кодовые метрики, строгая валидация с привязкой цитат и кодовым добором чисел, `claims[].id` как якоря для чекеров, persist `ValidationRun`/`BestPassport`, встройка в `runPipeline` после G7 с изолированным `try/catch`, универсальный батч BEST по ID/диапазону. Код — `src/features/validation/`. |
 | `System/Metrics/plan/MetricsPlan.md` | 📋 План не реализован | 17 метрик в коде нет (только eval-шкалы 0–3) | 17 метрик: формулы/пороги/веса. В коде только retrieval-eval (4 шкалы 0–3); имён метрик спеки в `src/` нет. |
 | `System/Learning/plan/LearningPlan.md` | 📋 План не реализован | `prisma.rule/weight/episode` в коде не используются (0 обращений) | 3 слоя (правила/веса/эпизоды), жизненный цикл правила. Модели `Rule/Weight/Episode` в Prisma есть, обращений `prisma.rule/weight/episode` в коде — 0. |
 | `System/Learning/plan/LearningPresentation.md` | 📋 План не реализован | кодом не поддержана | Презентация обучения; кодом не поддержана. |
@@ -268,6 +272,7 @@ docs/
 
 | Файл | Тип | Актуальность/реализация | Что устарело | Назначение |
 |---|---|---|---|---|
+| `DB_MIGRATIONS.md` | Служебное | ⚠️ Частично устарело | скрипты `db:migrate`/`db:push` в `package.json` описывают нерабочий для пулера путь (CLI висит) — рабочий путь только ручной из §3 документа; прямой зависимости от кода нет, сверено с `src/db/prisma.ts` (`PrismaPg`+`pg.Pool`) и `prisma7.config.ts` (`DATABASE_URL` как есть, пулер 6543, `sslmode`) | Инструкция по БД/миграциям для агентов: приложение ходит через `@prisma/adapter-pg`, Prisma CLI по пулеру 6543 висит (`prepared statement "s1" already exists`, с `pgbouncer=true` — shadow-БД), прямой `:5432` недоступен (P1001); рабочий протокол — SQL миграции локально (`migrate diff`) → применение через `pg` в транзакции → регистрация в `_prisma_migrations` → `generate` + смок-тест. Читать до первой команды к БД. |
 | `models.md` | Служебное | ⚠️ Частично устарело | опущен `fallback2` у generation/title; текст про cleaner инвертирует основной/запасной | Реестр OpenRouter per-case: `chunking`/`retrieve` DeepSeek→GLM; `generation`/`title` GLM→DeepSeek→Qwen2; `cleaner` GLM→Qwen; все с прибитым провайдером; источник в коде — `src/config/model-registry.ts`. Расхождения: опущен `fallback2` у generation/title, текст про cleaner инвертирует основной/запасной vs таблицу и код. |
 | `TZ/brief.md` | План/TЗ | ⚠️ Частично устарело | обучение по правкам/отмена правила не реализованы (Learning — plan-only) | Задание разработчику: рабочее место копирайтера, обучение по правкам, отмена правила. Как спецификация частично не реализована (Learning — plan-only, см. §9). |
 | `TZ/README.md` | Служебное | ❌ Устарело | Python-шаблон и ссылки `rag-guide.md`/`extras/…` — файлов нет | Стартовый README (Python/contentgen-шаблон, `uv sync`, Anthropic) — против фактического TS-стека; внутренние ссылки (`rag-guide.md`, `extras/…`, `materials/sources.json`) в репозитории отсутствуют. |
@@ -303,6 +308,7 @@ docs/
 | `Info_ForGeneration/title-examples.md` | Контент | 📦 Сырьё/промпт в коде | парсер пишет в `Skills/title-examples.md` (файла нет), сид читает эту версию | да (⚠️ парсер по умолчанию пишет в `Skills/title-examples.md` — копирование вручную) |
 | `Info_ForGeneration/Generation_Judge_Rules.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (судья G5: 10 правил) |
 | `Info_ForGeneration/Generation_Cleaner_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | требуется пересид в БД (`--only=Generation_Cleaner_Prompt` упал по `ETIMEDOUT`) | да (cleaner G2: SEARCH/REPLACE, read-only якорь, смягчение внутриблочной чистки) |
+| `Info_ForGeneration/Validation_Analyst_Prompt.md` | 📦 Сырьё/промпт в коде | — | да, после сида (главный аналитик валидации: разбор текста — summary, карта абзацев, реестры, повторы, наблюдения; числа-метрики досчитывает код в блок `metrics` паспорта, score не ставит; вход — текст + `pillar/topic/format` + опциональный `title?`, без `PILLARS`/`VOICE`) |
 | `Info_ForGeneration/Markers/biomarkers.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (био-маркеры; также словарь regex-маркеров) |
 | `Info_ForGeneration/Markers/emotional_markers.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (эмоциональные маркеры; словарь regex-маркеров) |
 | `Info_ForGeneration/Markers/fear_markers.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (маркеры закрытия 7 страхов → `case.fearClosed`/`audience.fearType`; словарь regex) |
@@ -355,9 +361,10 @@ docs/
 
 - **6 типов чанков:** `knowledge`, `case` (изнашиваемые ядра) + `fact`, `best` (бывш. voice), `swipe`, `audience` (эталоны).
 - **5 типов постов / 4 пиллара:** HUMAN / PROOF / METHOD / TRUST (+PROOF-«мой путь»); подача — примеры стиля по пилларам.
-- **17 метрик / 5 тактов:** старая спека Этапов 2–4 (plan-only, заменена планом валидации v3; в коде — только retrieval-eval шкалы 0–3). Актуальная валидация: аналитик (паспорт) → чекеры 0..1 → синтезатор → редактор; см. `System/Validation/plan/ValidationPlan.md`.
+- **17 метрик / 5 тактов:** старая спека Этапов 2–4 (plan-only, заменена планом валидации v3; в коде — только retrieval-eval шкалы 0–3). Актуальная валидация: аналитик (паспорт) → чекеры 0..1 → синтезатор → редактор; см. `System/Validation/plan/ValidationPlan.md`. Схема БД — `System/Validation/schema.md`, план аналитика — `System/Validation/AnalyticAgent/plan/AnalyticAgentPlan.md`.
 - **Retrieval v6:** recall → rrf → depletion → mmr → rerank → assemble; бюджет 50k токенов.
 - **Generation G1–G7:** assemble → cleaner(diff) → multi×3 → judge×2 → title → persist; статусы `assembled→cleaned→drafted→judged→titled→done/failed`.
 - **Промпт:** 10 секций 00..09, статика из БД `PromptGenerationsFiles` (сид из `Facts:Case:Best` + `Info_ForGeneration`, см. `seed-prompt-files.ts`).
 - **Модели:** реестр `src/config/model-registry.ts` (per-case primary/fallback/fallback2, прибитый провайдер).
 - **Стек:** Next.js 16, Prisma 7, Neon + pgvector, grammY, AI SDK + OpenRouter, Zod, tsx.
+- **БД/миграции:** Supabase через пулер 6543; приложение — `@prisma/adapter-pg` (`src/db/prisma.ts`), Prisma CLI по пулеру висит — миграции только ручным протоколом (SQL локально → `pg` → регистрация); см. `DB_MIGRATIONS.md`.

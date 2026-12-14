@@ -4,6 +4,7 @@ import { prisma } from "@/features/retrieval/lib/prisma";
 import { retrieveBundle } from "@/features/retrieval";
 import { evalRetrieve } from "@/features/retrieval/eval";
 import { runGeneration } from "@/features/generation/Generation";
+import { runValidation } from "@/features/validation/Validation";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
 import { createPipelineRun, recordPipelineRunCost, updatePipelineRun } from "./lib/pipeline-run";
 import { saveRetrievalBundle } from "./lib/persist-bundle";
@@ -19,6 +20,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
   const createRun = deps.createRun ?? createPipelineRun;
   const updateRun = deps.updateRun ?? updatePipelineRun;
   const saveBundle = deps.saveBundle ?? saveRetrievalBundle;
+  const doValidation = deps.runValidation ?? runValidation;
   const recordCost = deps.recordCost ?? recordPipelineRunCost;
   // Eval всегда пишет EvalRun (force) — trace нужен всегда.
   const runEval = deps.eval ?? ((result, trace, pipelineRunId) => evalRetrieve(result, trace, {}, { force: true, pipelineRunId }));
@@ -100,6 +102,37 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
 
     await updateRun(runId, { status: "generated" });
 
+    // Shadow-валидация после G7: аддитивно, в собственном try/catch — падение аналитика
+    // (LLM/JSON/БД) никогда не теряет сгенерированный пост и не помечает прогон failed.
+    let validation: import("@/features/validation/Validation/types/validation-flow.types").RunValidationOutput | undefined;
+    try {
+      validation = await doValidation(
+        {
+          text: gen.body,
+          title: gen.title,
+          pillar,
+          topic: topic ?? null,
+          format: format ?? null,
+          generatedPostId: gen.generatedPostId,
+          pipelineRunId: runId,
+        },
+        {
+          chat: deps.chat,
+          recordCost: (step, cost) => recordCost(runId, step, cost),
+          onEvent: emit,
+        },
+      );
+      if (validation.error) {
+        // Событие validated уже эмитнул оркестратор валидации — pipeline только логирует.
+        console.warn(`[pipeline] валидация завершилась с ошибкой (Shadow): ${validation.error}`);
+      }
+    } catch (ve) {
+      const message = (ve as Error).message;
+      console.error(`[pipeline] Shadow-валидация упала (пост сохранён): ${message}`);
+      emit({ type: "validated", runId, model: null, hasPassport: false, error: message });
+      validation = { validationRunId: null, passport: null, metrics: null, model: null, cost: 0, error: message };
+    }
+
     const result: GenerationResult = {
       title: gen.title,
       body: gen.body,
@@ -119,7 +152,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       status: "done",
     });
 
-    return { id: gen.generatedPostId, anchorId, pillar, topic, format, result };
+    return { id: gen.generatedPostId, anchorId, pillar, topic, format, result, validation };
   } catch (e) {
     const message = (e as Error).message;
     emit({ type: "error", runId, step: lastStep, message });
