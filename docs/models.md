@@ -12,7 +12,7 @@
   `"provider": { "order": [<слаги>], "allow_fallbacks": false }`.
   `allow_fallbacks: false` + `order` → OpenRouter пробует **только** перечисленные
   дешёвые провайдеры и падает, если все недоступны; **на дорогих провайдеров не уводит**.
-- **Fallback — другая модель из трёх** (DeepSeek / GLM / Qwen), тоже с прибитым провайдером.
+- **Fallback / Fallback 2 — запасные модели** (DeepSeek 1214 / DeepSeek 1017 / Inkling / GLM), тоже с прибитыми провайдерами.
 - Обёртки-клиенты (3 шт.) прокидывают `provider` в тело запроса:
   - `src/features/generation/BodyGeneration/lib/openrouter.ts` (генерация, cleaner, title)
   - `src/scripts/chunking/lib/llm/openrouter.ts` (LLM-заполнение чанков)
@@ -20,15 +20,15 @@
 
 ## Кейсы (реестр `MODEL_REGISTRY`)
 
-| Кейс | Где | Primary | Fallback |
-|---|---|---|---|
-| `chunking` | LLM-заполнение полей чанков | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
-| `retrieve` | Retrieval-eval judge (EVALKIT) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
-| `generation` | Генерация тела + заголовков | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
-| `cleaner` | Cleaner (diff-агент промпта) | `qwen/qwen4-35b-a3b` (`primeintellect/flex`, `primeintellect/fp8`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
-| `title` | Генерация заголовков | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
-| `analyst` | Главный аналитик валидации (паспорт текста) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
-| `groundedness` | Чекер groundedness валидации (сверка текста с бандлом) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
+| Кейс | Где | Primary | Fallback | Fallback 2 |
+|---|---|---|---|---|
+| `chunking` | LLM-заполнение полей чанков | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
+| `retrieve` | Retrieval-eval judge (EVALKIT) | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
+| `generation` | Генерация тела | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
+| `cleaner` | Cleaner (diff-агент промпта) | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
+| `title` | Генерация заголовков | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
+| `analyst` | Главный аналитик валидации (паспорт текста) | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
+| `groundedness` | Чекер groundedness валидации (сверка текста с бандлом) | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
 
 > У всех моделей `allow_fallbacks: false`.
 
@@ -42,11 +42,19 @@
 - `temperature 0`, `max_tokens 200`, вход обрезается до 6000 символов, `AbortSignal.timeout(30s)`.
 - Stateless: в БД ничего не пишет, ключ `OPENROUTER_API_KEY` только на сервере.
 
-## Модели и цены (OpenRouter, на 06.12.2026)
+## Модели и цены (OpenRouter, на 14.12.2026)
 
 Цены за 1M токенов (вход / выход). Провайдеры — точные слаги для `provider.order`.
 
-### `thinkingmachines/inkling-2-small` — Inkling 2 Small (analyst primary)
+### `deepseek/deepseek-v4.1-flash-1214` — DeepSeek V4.1 Flash 1214 (primary: generation/title/cleaner/analyst/retrieve/groundedness)
+| Провайдер (слаг) | Вход | Выход | Cache read | Скорость | Uptime |
+|---|---|---|---|---|---|
+| Relace Prime (`relace/prime`, priority tier) — **единственный прибитый маршрут** | $0.02 | $0.50 | $0.015 | ~193 tok/s | 100% |
+| Relace (`relace/fp4`, обычный tier — не прибит) | $0.10 | $0.40 | $0.002 | ~191 tok/s | 100% |
+
+Контекст 1M, max completion 943 718. Обновление 14.12.2026 позиционируется под coding/computer-use агентов (параллельные вызовы инструментов, меньше времени на многошаговых задачах при схожей длине выхода); публичного прироста по чтению длинного текста/JSON не заявлено — поэтому массовая экстракция (`chunking`) осталась на 1017.
+
+### `thinkingmachines/inkling-2-small` — Inkling 2 Small (analyst fallback)
 | Провайдер (слаг) | Вход | Выход | Контекст |
 |---|---|---|---|
 | Prime Intellect Flex (`primeintellect/flex`) | $0.075 | $0.25 | 1M (max completion 943718) |
@@ -59,21 +67,15 @@
 | Relace (`relace/fp4`) | $0.0356 | $0.0815 | $0.03 | ниже | ~96% |
 | Pareto (`pareto-inference/nvfp4`) | $0.0375 | $0.125 | $0.0075 | средняя | 100% |
 
-### `deepseek/deepseek-v4.1-flash-1017` — DeepSeek V4.1 Flash 1017
+### `deepseek/deepseek-v4.1-flash-1017` — DeepSeek V4.1 Flash 1017 (primary: chunking; fallback у generation/title/analyst)
 | Провайдер (слаг) | Вход | Выход | Cache read | Скорость | Uptime |
 |---|---|---|---|---|---|
-| Sail Research (`sail-research`) | $0.02 | $0.20 | $0.001 | — | 93–98% |
-| Cohere (`cohere`) | $0.045 | $0.27 | $0.0025 | ~101 tok/s | 100% |
-| Tenstorrent (`tenstorrent`) | $0.051 | $0.25 | $0.0021 | ~75 tok/s | 99.7% |
-| Wafer (`wafer/us`) | $0.036 | $0.50 | $0.01 | ~133 tok/s | 100% |
+| Sail Research (`sail-research`) — основной прибитый маршрут (в реестре слаг указан без суффикса; фактический эндпоинт OpenRouter — `sail-research/fp4/us`) | $0.026 | $0.26 | $0.0013 | ~99–113 tok/s | 100% |
+| Cohere (`cohere`) — второй прибитый маршрут | $0.045 | $0.27 | $0.0025 | ~101 tok/s | 100% |
+| Tenstorrent (`tenstorrent`) — не прибит | $0.051 | $0.25 | $0.0021 | ~75 tok/s | 99.7% |
+| Wafer (`wafer/us`) — не прибит | $0.036 | $0.50 | $0.01 | ~133 tok/s | 100% |
 
-### `qwen/qwen4-35b-a3b` — Qwen4 35B A3B
-| Провайдер (слаг) | Вход | Выход | Cache read | Скорость | Uptime |
-|---|---|---|---|---|---|
-| Prime Intellect Flex (`primeintellect/flex`) | $0.03 | $0.18 | $0.0015 | ~157 tok/s | 99.9% |
-| Prime Intellect (`primeintellect/fp8`) | $0.06 | $0.36 | $0.003 | ~141 tok/s | 98.8% |
-| Venice (`venice`) | $0.04 | $0.30 | — | ~184 tok/s | 99.96% |
-| Chutes (`chutes`) | $0.04 | $0.25 | $0.003 | ~86 tok/s | 98.6% |
+Контекст 1M, max completion 384 000 (Sail), 943 718 (Relace-эндпоинты модели — не прибиты).
 
 ### Прочее (без изменений)
 - **Embeddings:** `qwen/qwen3-embedding-8b` (индексация чанков) — ключ `OPENROUTER_API_KEY_EMBEDING`.
@@ -81,12 +83,18 @@
 
 ## Почему такие модели (по соотношению вход/выход)
 
-- **retrieve / chunking** — вход доминирует (бандл до ~50k токенов, выход крошечный) →
-  самый дешёвый вход: DeepSeek 1017 на `sail-research` ($0.02), GLM как запас.
-- **generation / title** — важен баланс цены, скорости и качества русского текста →
-  GLM 5.3 Flash на `wafer/us` (быстро, 99.7%), DeepSeek как запас.
-- **cleaner** — статичный промпт переиспользуется → выгоден кэш: Qwen4 Flex
-  (cache read $0.0015), GLM как запас.
+- **chunking** — массовая экстракция полей чанков при доминирующем входе и большом объёме →
+  прежний DeepSeek 1017 на Sail Research (вход $0.026/1M), GLM как запас. Заявленный прирост
+  1214 (агентность/параллельные тулзы) задаче не нужен, а цена входа при единственном
+  маршруте Relace делает её неоправданно дорогой.
+- **retrieve / groundedness** — вход доминирует (бандл до ~50k токенов, выход крошечный) →
+  DeepSeek 1214 на единственном маршруте `relace/prime` (вход $0.02/1M), GLM как запас.
+- **generation / title** — баланс цены, скорости и качества русского текста →
+  DeepSeek 1214 (`relace/prime`) primary, далее DeepSeek 1017 и GLM 5.3 Flash как запасные уровни.
+- **cleaner** — diff-агент, важен точный формат SEARCH/REPLACE →
+  DeepSeek 1214 (`relace/prime`) primary, GLM как запас.
+- **analyst** — самая смысловая задача (паспорт текста, claims, числа, строгий JSON) →
+  DeepSeek 1214 (`relace/prime`) primary; Inkling 2 Small опущен в fallback, второй запасной — DeepSeek 1017.
 
 ## Как добавить/поменять кейс
 

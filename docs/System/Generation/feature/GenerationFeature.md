@@ -98,7 +98,7 @@ pending ──(G1 create)──▶ assembled ──(G2)──▶ cleaned ──(
 Все вызовы — через `chatWithFallback` (`BodyGeneration/lib/llm.ts`) поверх `withRetry`:
 
 - По модели: `withRetry` (default 3 попытки, **backoff 1000 мс**), затем fallback-модель **с контекстом ошибок** в след. user-сообщении (ошибка обрезается до 300 симв., вход не мутируется), затем опц. `fallback2`.
-- Модели/провайдеры — `src/config/model-registry.ts` по «случаям»: `generation` GLM→DeepSeek→Qwen2, `cleaner` GLM→Qwen, `title` GLM→DeepSeek→Qwen2 (⚠️ G6 сейчас ходит через случай `generation` — спеки идентичны, но при правке реестра это молча разойдётся).
+- Модели/провайдеры — `src/config/model-registry.ts` по «случаям»: `generation` DeepSeek 1214 (`relace/prime`)→DeepSeek 1017→GLM, `cleaner` DeepSeek 1214 (`relace/prime`)→GLM, `title` та же цепочка, что `generation` (⚠️ G6 сейчас ходит через случай `generation` — спеки идентичны, но при правке реестра это молча разойдётся).
 - Ошибку невалидного ответа не скипаем — текст ошибки идёт в следующий промпт того же шага (паттерн title/judge).
 - Дедлайны шагов: root 20 мин (env), cleaner/drafts/judge по 10 мин, title 5 мин (`withStepDeadline`).
 
@@ -231,8 +231,8 @@ updatePipelineRun(generated)
 
 | Случай | Primary | Fallback | Fallback2 |
 |---|---|---|---|
-| `generation` (G3/G4/G6 по факту проводки) | GLM 5.3 Flash (wafer/us) | DeepSeek V4.1 Flash 1017 (sail-research) | Qwen4 35B A3B (primeintellect/flex) |
-| `cleaner` (G2) | GLM 5.3 Flash (wafer/us) | Qwen4 35B A3B (primeintellect/flex) | — |
-| `title` (реестр; G6 сейчас использует `generation`) | GLM 5.3 Flash | DeepSeek | Qwen4 |
+| `generation` (G3/G4/G6 по факту проводки) | DeepSeek V4.1 Flash 1214 (relace/prime) | DeepSeek V4.1 Flash 1017 (sail-research) | GLM 5.3 Flash (wafer/us) |
+| `cleaner` (G2) | DeepSeek V4.1 Flash 1214 (relace/prime) | GLM 5.3 Flash (wafer/us) | — |
+| `title` (реестр; G6 сейчас использует `generation`) | DeepSeek V4.1 Flash 1214 | DeepSeek 1017 | GLM 5.3 Flash |
 
 У всех `provider.order` прибит + `allow_fallbacks:false`. (Старые версии этого дока местами писали cleaner=Qwen primary и backoff 1500 — неактуально, см. шапку.)

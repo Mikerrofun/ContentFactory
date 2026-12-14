@@ -31,7 +31,15 @@ export interface CaseSpec {
 // «Случаи» использования моделей в проекте.
 export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title" | "analyst" | "groundedness";
 
-// Три рабочие модели (только дешёвые провайдеры, allow_fallbacks:false).
+// Рабочие модели (только прибитые провайдеры, allow_fallbacks:false).
+// DeepSeek V4.1 Flash 1214 — основная модель кейсов generation/title/cleaner/analyst/
+// retrieve/groundedness: у неё ОДИН провайдер (Relace), маршрут — relace/prime
+// (priority tier того же Relace: вход $0.02/1M против $0.10 у обычного relace/fp4;
+// выход $0.50, cache read $0.015). Подробнее — docs/models.md.
+const DEEPSEEK_1214: ModelSpec = {
+  model: "deepseek/deepseek-v4.1-flash-1214",
+  provider: { order: ["relace/prime"], allow_fallbacks: false },
+};
 const DEEPSEEK: ModelSpec = {
   model: "deepseek/deepseek-v4.1-flash-1017",
   provider: { order: ["sail-research", "cohere"], allow_fallbacks: false },
@@ -40,12 +48,7 @@ const GLM: ModelSpec = {
   model: "z-ai/glm-5.3-flash",
   provider: { order: ["wafer/us", "relace/fp4"], allow_fallbacks: false },
 };
-const QWEN: ModelSpec = {
-  model: "qwen/qwen4-35b-a3b",
-  provider: { order: ["primeintellect/flex", "primeintellect/fp8"], allow_fallbacks: false },
-};
-
-// Inkling 2 Small: прайм для аналитика. Дешёвый маршрут primeintellect/flex
+// Inkling 2 Small: fallback аналитика (primary там DeepSeek 1214). Дешёвый маршрут primeintellect/flex
 // ($0.075/$0.25 за 1M; контекст 1M, response_format поддержан у flex/fp4/cloudflare).
 // Запасной маршрут primeintellect/fp4 — тот же провайдер, другая очередь.
 const INKLING: ModelSpec = {
@@ -53,25 +56,25 @@ const INKLING: ModelSpec = {
   provider: { order: ["primeintellect/flex", "primeintellect/fp4"], allow_fallbacks: false },
 };
 
-// Реестр по кейсам: primary — рабочая модель кейса, fallback — другая из трёх.
+// Реестр по кейсам: primary — рабочая модель кейса, fallback — запасная модель.
 export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
-  // LLM-заполнение чанков (вход большой, выход JSON) — самый дешёвый вход.
+  // LLM-заполнение чанков (вход большой, выход JSON) — массовая экстракция полей:
+  // primary остаётся прежний DeepSeek 1017 (дёшево на входе), запасной GLM.
   chunking: { primary: DEEPSEEK, fallback: GLM },
-  // Retrieval-eval judge (вход ~50k, выход крошечный) — дешёвый вход.
-  retrieve: { primary: DEEPSEEK, fallback: GLM },
-  // Генерация тела/заголовков (качество русского + скорость) — GLM на Wafer.
-  // Третий уровень — Qwen4 на PrimeIntellect: отдельный провайдер, отдельная квота.
-  generation: { primary: GLM, fallback: DEEPSEEK, fallback2: QWEN },
-  // Cleaner (diff-агент, статик. промпт → кэш) — GLM основной, Qwen4 Flex запасной.
-  cleaner: { primary: GLM, fallback: QWEN },
-  // Заголовки — тот же GLM/Wafer, что и генерация.
-  title: { primary: GLM, fallback: DEEPSEEK, fallback2: QWEN },
-  // Главный аналитик валидации — Inkling 2 Small primary (дешёвый PrimeIntellect flex);
-  // fallback-цепочка прежняя на случай недоступности primary. Отдельный кейс нужен,
+  // Retrieval-eval judge (вход ~50k, выход крошечный) — DeepSeek 1214, запасной GLM.
+  retrieve: { primary: DEEPSEEK_1214, fallback: GLM },
+  // Генерация тела: DeepSeek 1214 (Relace) → DeepSeek 1017 → GLM 5.3 Flash.
+  generation: { primary: DEEPSEEK_1214, fallback: DEEPSEEK, fallback2: GLM },
+  // Cleaner (diff-агент) — DeepSeek 1214 основной, GLM запасной.
+  cleaner: { primary: DEEPSEEK_1214, fallback: GLM },
+  // Заголовки — та же цепочка, что и генерация.
+  title: { primary: DEEPSEEK_1214, fallback: DEEPSEEK, fallback2: GLM },
+  // Главный аналитик валидации — DeepSeek 1214 primary; Inkling 2 Small остаётся
+  // запасным уровнем, второй запасной — прежний DeepSeek 1017. Отдельный кейс нужен,
   // чтобы смену модели аналитика делать без задевания генерации.
-  analyst: { primary: INKLING, fallback: DEEPSEEK, fallback2: QWEN },
-  // Чекер groundedness: primary DeepSeek 1017 (стоит по умолчанию в реестре), запасной — GLM 5.3 Flash.
-  groundedness: { primary: DEEPSEEK, fallback: GLM },
+  analyst: { primary: DEEPSEEK_1214, fallback: INKLING, fallback2: DEEPSEEK },
+  // Чекер groundedness: primary DeepSeek 1214, запасной — GLM 5.3 Flash.
+  groundedness: { primary: DEEPSEEK_1214, fallback: GLM },
 };
 
 // Спека кейса (primary + fallback).
