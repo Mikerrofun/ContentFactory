@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { PassportView, ValidationData } from "../../model/types";
 import { Badge } from "../common/Badge";
 import { KVTable } from "../common/KVTable";
+import { ValidationChecksBlock } from "./ValidationChecksBlock";
 
 function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return (
@@ -260,6 +261,8 @@ export function ValidationBlock({ data }: { data: ValidationData }) {
       ) : data.hasPassport ? (
         <div className="px-4 text-xs text-slate-500">идёт загрузка паспорта…</div>
       ) : null}
+
+      <ValidationChecksBlock checks={data.checks ?? []} verdict={data.verdict} />
     </div>
   );
 }
