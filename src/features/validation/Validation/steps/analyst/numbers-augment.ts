@@ -1,6 +1,7 @@
 // Кодовый добор чисел паспорта (v3): модель стабильно теряет длительности словами
 // («пять лет», «восемь месяцев») и суммы. Добор — только высокодостоверные паттерны
-// с цитатой-предложением; имена/события не трогаем. Дубли по (value, paragraphIndex) не добавляются.
+// с цитатой-предложением; имена/события не трогаем. Дубли по нормализованному ядру
+// значения и paragraphIndex не добавляются («600 000» == «600 000 рублей»).
 import { splitParagraphs } from "./metrics";
 import type { NumberRecord } from "./types";
 
@@ -35,14 +36,41 @@ function sentenceOf(flatParagraph: string, matchIndex: number): string {
   return sent.length >= 12 ? sent : flatParagraph.trim();
 }
 
+// Нормализованное числовое ядро значения для дедупа: «600 000» и «600 000 рублей» — один дубль.
+// Единицы (руб, тыс., млн., ₽, лет, месяцев) в ключ не входят; дедуп идёт внутри абзаца,
+// поэтому «5 лет» и «5 месяцев» в разных абзацах не слипаются, а внутри одного абзаца
+// повторы одного числа — шум, который добор и режет.
+function numberCoreKey(raw: string): string {
+  const s = raw
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^(?:больше чем|больше|более|около|примерно|~|>|≥)\s*/, "")
+    .replace(/[‐-―−]/g, "-")
+    .replace(/\s*-\s*/g, "-")
+    .replace(/[.,]\s*$/, "");
+  const digits = (t: string) => t.replace(/[\s.]/g, "");
+  const range = s.match(/^(\d[\d\s.]*\d|\d)-(\d[\d\s.]*\d|\d)/);
+  if (range) return `${digits(range[1])}-${digits(range[2])}`;
+  const single = s.match(/^(\d[\d\s.]*\d|\d)(?:[.,](\d+))?/);
+  if (single) return digits(single[1]) + (single[2] ? `.${single[2]}` : "");
+  return (s.match(/^[а-яё]+(?:\s+[а-яё]+)?/)?.[0] ?? s).trim();
+}
+
 export function augmentNumbers(sourceText: string, modelNumbers: NumberRecord[]): NumberRecord[] {
   const paragraphs = splitParagraphs(sourceText);
-  const seen = new Set(modelNumbers.map((n) => `${n.value.toLowerCase()}|${n.paragraphIndex}`));
-  const out: NumberRecord[] = [...modelNumbers];
+  const seen = new Set<string>();
+  const out: NumberRecord[] = [];
+  for (const n of modelNumbers) {
+    const key = `${numberCoreKey(n.value)}|${n.paragraphIndex}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(n);
+  }
   const push = (kind: NumberRecord["kind"], valueRaw: string, paragraphIndex: number, quote: string) => {
     const value = valueRaw.trim().replace(/\s+/g, " ");
     if (!value) return;
-    const key = `${value.toLowerCase()}|${paragraphIndex}`;
+    const key = `${numberCoreKey(value)}|${paragraphIndex}`;
     if (seen.has(key)) return;
     seen.add(key);
     out.push({ kind, value, quote, paragraphIndex });

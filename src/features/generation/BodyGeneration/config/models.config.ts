@@ -2,7 +2,7 @@
 import { config } from "@/config/env";
 import { getCase } from "@/config/model-registry";
 
-// Генерация: primary — GLM 5.3 Flash (wafer/us); fallback — DeepSeek 1017 (sail-research).
+// Генерация: primary — DeepSeek 1214 (relace/prime); fallback — DeepSeek 1017 (sail-research); fallback2 — GLM 5.3 Flash (wafer/us).
 const genCase = getCase("generation");
 
 export const GEN = {

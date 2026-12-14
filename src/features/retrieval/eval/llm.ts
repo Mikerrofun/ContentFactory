@@ -1,4 +1,4 @@
-// Eval-клиент: паттерн chatJSONWithFallback (primary deepseek → fallback glm),
+// Eval-клиент: паттерн chatJSONWithFallback (primary DeepSeek 1214 relace/prime → fallback GLM),
 // но читает ОТДЕЛЬНЫЙ ключ OPENROUTER_API_KEY_EVALKIT (деньги judge — отдельно).
 import { RETRY_DEFAULTS, RetryableError, isRetryableStatus, withRetry } from "../../../shared/lib/net/with-retry";
 import { getFallback, getPrimary } from "../../../config/model-registry";

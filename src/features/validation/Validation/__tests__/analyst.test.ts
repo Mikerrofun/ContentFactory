@@ -162,6 +162,22 @@ test("augmentNumbers: длительности словами добираютс
   assert.equal(again.length, augmented.length);
 });
 
+test("augmentNumbers: «600 000» и «600 000 рублей» в одном абзаце — один дубль по ядру", () => {
+  const text = "Свой первый сайт она продала за 600 000 рублей.";
+  const modelNumbers = [{ kind: "number" as const, value: "600 000", quote: "Свой первый сайт она продала за 600 000 рублей", paragraphIndex: 0 }];
+  const augmented = augmentNumbers(text, modelNumbers);
+  const sameParagraph = augmented.filter((n) => n.paragraphIndex === 0 && n.value.replace(/\s+/g, " ").includes("600"));
+  assert.equal(sameParagraph.length, 1, `ожидали 1 запись про 600 000 в абзаце 0, получили: ${JSON.stringify(sameParagraph)}`);
+});
+
+test("augmentNumbers: одно число в разных абзацах не слипается", () => {
+  const text = "Я ждал 5 лет.\n\nПотом работал 5 месяцев.";
+  const augmented = augmentNumbers(text, []);
+  const values = augmented.map((n) => n.value);
+  assert.ok(values.some((v) => v.includes("5 лет")), `ожидали «5 лет», получили: ${values.join(", ")}`);
+  assert.ok(values.some((v) => v.includes("5 месяцев")), `ожидали «5 месяцев», получили: ${values.join(", ")}`);
+});
+
 test("analyzeText (v3): тонкий паспорт на 1-й попытке -> повтор с подсказкой, успех на попытке 2", async () => {
   const thin = JSON.parse(JSON.stringify(golden.passport)) as { claims: unknown[] };
   thin.claims = thin.claims.slice(0, 2);
