@@ -1,22 +1,23 @@
-// Блок шага: статус + раскрытие + цена. Error намеренно зелёный — авария не нужна, есть подпись.
+// Блок шага: статус + раскрытие + цена.
 import type { ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import type { StepId, StepStatus } from "../model/types";
 import { formatCost, STEP_LABELS } from "../config";
 import { CopyButton } from "./common/CopyButton";
 import { cn } from "@/shared/lib/utils";
 
 const STATUS_RING: Record<StepStatus, string> = {
-  active: "border-blue-600 shadow-[0_0_0_1px_rgba(37,99,235,0.7)] animate-pulse",
-  done: "border-emerald-700",
-  error: "border-emerald-700",
-  pending: "border-slate-800",
+  active: "border-primary/50 bg-primary-softer shadow-[0_0_0_3px_var(--ring)]",
+  done: "border-line bg-surface",
+  error: "border-error/35 bg-error-soft/40",
+  pending: "border-line bg-surface-2/40",
 };
 
 const STATUS_DOT: Record<StepStatus, string> = {
-  active: "bg-blue-500",
-  done: "bg-emerald-500",
-  error: "bg-emerald-500",
-  pending: "bg-slate-600",
+  active: "bg-primary animate-pulse-dot",
+  done: "bg-success",
+  error: "bg-error",
+  pending: "bg-line-strong",
 };
 
 const STATUS_TEXT: Record<StepStatus, string> = {
@@ -44,36 +45,54 @@ export function StepBlock({
   const clickable = status === "done" || status === "error";
   return (
     <div
-      className={cn("rounded-xl border bg-slate-900/50 transition-colors", STATUS_RING[status])}
+      className={cn(
+        "overflow-hidden rounded-xl border transition-all duration-300",
+        STATUS_RING[status],
+        clickable && "hover:border-line-strong hover:shadow-sm",
+      )}
       data-step={stepId}
       data-clickable={clickable ? "true" : "false"}
     >
       <button
         type="button"
         onClick={clickable ? onToggle : undefined}
+        aria-expanded={clickable ? expanded : undefined}
         className={cn(
           "flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left",
           clickable ? "cursor-pointer" : "cursor-default",
         )}
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <span className={cn("h-2 w-2 shrink-0 rounded-full", STATUS_DOT[status])} />
-          <span className={cn("truncate text-sm font-medium", status === "pending" ? "text-slate-500" : "text-slate-100")}>
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", STATUS_DOT[status])} />
+          <span
+            className={cn(
+              "truncate text-[13px] font-medium",
+              status === "pending" ? "text-ink-3" : "text-ink",
+            )}
+          >
             {STEP_LABELS[stepId]}
           </span>
-          <span className="text-[11px] text-slate-600">{STATUS_TEXT[status]}</span>
+          <span className="text-[10px] font-medium uppercase tracking-[0.08em] text-ink-3">
+            {STATUS_TEXT[status]}
+          </span>
         </span>
         <span className="flex shrink-0 items-center gap-3">
-          <span className="font-mono text-[11px] text-slate-500">{formatCost(cost)}</span>
+          <span className="text-[11px] tabular-nums text-ink-2">{formatCost(cost)}</span>
           {clickable ? (
-            <span className="text-xs text-slate-500" data-copy-skip>
-              {expanded ? "▾" : "▸"}
+            <span
+              className={cn(
+                "text-ink-3 transition-transform duration-300",
+                expanded && "rotate-90",
+              )}
+              data-copy-skip
+            >
+              <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
             </span>
           ) : null}
         </span>
       </button>
       {expanded && clickable ? (
-        <div className="border-t border-slate-800">
+        <div className="animate-reveal border-t border-line">
           <div className="flex items-center justify-end px-4 pt-3" data-copy-skip>
             <CopyButton />
           </div>

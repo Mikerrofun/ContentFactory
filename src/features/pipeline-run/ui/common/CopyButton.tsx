@@ -5,6 +5,7 @@
 // В статичном снапшоте React не работает — там ту же кнопку обслуживает
 // inline-скрипт из lib/copy-script.ts (по атрибуту data-copy-btn).
 import { useState } from "react";
+import { Check, Copy, X } from "lucide-react";
 import { copyBlockText } from "../../lib/copy";
 
 type CopyState = "idle" | "ok" | "fail";
@@ -41,16 +42,19 @@ export function CopyButton({
     setTimeout(() => setState("idle"), 1600);
   };
 
+  const Icon = state === "ok" ? Check : state === "fail" ? X : Copy;
+
   return (
     <button
       type="button"
       onClick={handleClick}
       data-copy-btn
       data-copy-target={target}
-      className="rounded-md border border-slate-700 bg-slate-800/60 px-2.5 py-1 text-[11px] text-slate-300 transition-colors hover:border-slate-600 hover:text-slate-100"
+      className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-2 shadow-sm transition-all duration-200 hover:border-line-strong hover:text-ink hover:shadow active:scale-[0.97]"
       title={ariaLabel}
       aria-label={ariaLabel}
     >
+      <Icon size={12} strokeWidth={2} aria-hidden="true" />
       {state === "idle" ? label : STATE_LABELS[state]}
     </button>
   );

@@ -1,6 +1,7 @@
 // Блок 8: Validation (главный аналитик, Shadow). Паспорт — evidence, не вердикт:
 // score здесь нет по построению. Паспорт приезжает GET'ом из ValidationRun.
 import type { ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import type { PassportView, ValidationData } from "../../model/types";
 import { formatCost } from "../../config";
 import { Badge } from "../common/Badge";
@@ -9,10 +10,15 @@ import { ValidationChecksBlock } from "./ValidationChecksBlock";
 
 function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return (
-    <details open className="px-4">
-      <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-200">
+    <details open className="group px-4">
+      <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-ink-2 transition-colors hover:text-ink">
+        <ChevronRight size={12} strokeWidth={2} className="chev" aria-hidden="true" />
         {title}
-        {typeof count === "number" ? <span className="text-slate-600"> · {count}</span> : null}
+        {typeof count === "number" ? (
+          <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-ink-3">
+            {count}
+          </span>
+        ) : null}
       </summary>
       <div className="mt-2">{children}</div>
     </details>
@@ -20,11 +26,11 @@ function Section({ title, count, children }: { title: string; count?: number; ch
 }
 
 function Empty({ text }: { text: string }) {
-  return <div className="text-xs text-slate-600">{text}</div>;
+  return <div className="text-xs text-ink-3">{text}</div>;
 }
 
 function Quote({ children }: { children: ReactNode }) {
-  return <span className="text-slate-300">«{children}»</span>;
+  return <span className="font-display italic text-ink">«{children}»</span>;
 }
 
 // Абзацы в паспорте 1-based (префиксы [P1]…), остальные реестры — 0-based paragraphIndex.
@@ -49,11 +55,11 @@ function PassportBody({ passport }: { passport: PassportView }) {
   return (
     <div className="space-y-3">
       {passport.summary ? (
-        <div className="px-4 text-xs leading-relaxed text-slate-300">{passport.summary}</div>
+        <div className="px-4 text-xs leading-relaxed text-ink-2">{passport.summary}</div>
       ) : null}
 
       <Section title="метрики (код)" count={metricRows.length}>
-        <div className="rounded-lg border border-slate-800">
+        <div className="overflow-hidden rounded-xl border border-line">
           <KVTable rows={metricRows} />
         </div>
         {m.fearClosed.length > 0 ? (
@@ -65,7 +71,7 @@ function PassportBody({ passport }: { passport: PassportView }) {
             ))}
           </div>
         ) : null}
-        <div className="mt-1 text-[11px] text-slate-600">
+        <div className="mt-1.5 text-[11px] text-ink-3">
           Счётчики — разные найденные метки (distinct, кап 20/ключ); считает код, не модель.
         </div>
       </Section>
@@ -76,11 +82,11 @@ function PassportBody({ passport }: { passport: PassportView }) {
         ) : (
           <div className="space-y-1">
             {passport.paragraphs.map((p) => (
-              <div key={p.index} className="flex items-baseline gap-2 text-xs">
+              <div key={p.index} className="flex flex-wrap items-baseline gap-2 text-xs">
                 <Badge tone="blue">P{p.index}</Badge>
-                <span className="text-slate-200">{p.function || "—"}</span>
-                <span className="text-slate-500">{p.chars} симв.</span>
-                {p.linkToNeighbor ? <span className="text-slate-400">→ {p.linkToNeighbor}</span> : null}
+                <span className="text-ink">{p.function || "—"}</span>
+                <span className="tabular-nums text-ink-3">{p.chars} симв.</span>
+                {p.linkToNeighbor ? <span className="text-ink-2">→ {p.linkToNeighbor}</span> : null}
               </div>
             ))}
           </div>
@@ -93,11 +99,11 @@ function PassportBody({ passport }: { passport: PassportView }) {
         ) : (
           <div className="space-y-1.5">
             {passport.claims.map((c) => (
-              <div key={c.id} className="text-xs">
+              <div key={c.id} className="text-xs leading-relaxed">
                 <Badge tone="neutral">{c.id}</Badge>{" "}
                 <Badge tone="violet">{c.type}</Badge>{" "}
-                <span className="text-slate-300">{c.text}</span>{" "}
-                <span className="text-slate-500">
+                <span className="text-ink-2">{c.text}</span>{" "}
+                <span className="text-ink-3">
                   ({pLabel(c.paragraphIndex)}) <Quote>{c.quote}</Quote>
                 </span>
               </div>
@@ -114,7 +120,7 @@ function PassportBody({ passport }: { passport: PassportView }) {
             {passport.numbers.map((n, i) => (
               <div key={`${n.value}-${i}`} className="flex flex-wrap items-baseline gap-x-2 text-xs">
                 <Badge tone="neutral">{n.kind}: {n.value}</Badge>
-                <span className="text-slate-500">({pLabel(n.paragraphIndex)})</span>
+                <span className="text-ink-3">({pLabel(n.paragraphIndex)})</span>
                 <Quote>{n.quote}</Quote>
               </div>
             ))}
@@ -128,9 +134,9 @@ function PassportBody({ passport }: { passport: PassportView }) {
         ) : (
           <div className="space-y-1.5">
             {passport.timeline.map((t, i) => (
-              <div key={i} className="text-xs">
+              <div key={i} className="text-xs leading-relaxed">
                 <Badge tone="blue">{t.kind}</Badge>{" "}
-                <span className="text-slate-500">({pLabel(t.paragraphIndex)})</span>{" "}
+                <span className="text-ink-3">({pLabel(t.paragraphIndex)})</span>{" "}
                 {t.quotes.map((q, j) => (
                   <span key={j}>
                     {j > 0 ? " → " : ""}
@@ -149,9 +155,9 @@ function PassportBody({ passport }: { passport: PassportView }) {
         ) : (
           <div className="space-y-1.5">
             {passport.repetitions.map((r, i) => (
-              <div key={i} className="text-xs">
+              <div key={i} className="text-xs leading-relaxed">
                 <Badge tone="amber">{r.kind}</Badge>{" "}
-                <span className="text-slate-500">({r.paragraphIndexes.map(pLabel).join(", ")})</span>{" "}
+                <span className="text-ink-3">({r.paragraphIndexes.map(pLabel).join(", ")})</span>{" "}
                 {r.quotes.map((q, j) => (
                   <span key={j}>
                     {j > 0 ? " · " : ""}
@@ -171,7 +177,7 @@ function PassportBody({ passport }: { passport: PassportView }) {
         {passport.transitions.openings.length === 0 && passport.transitions.finale.length === 0 ? (
           <Empty text="нет переходов" />
         ) : (
-          <div className="space-y-1 text-xs">
+          <div className="space-y-1 text-xs leading-relaxed">
             {passport.transitions.openings.map((q, i) => (
               <div key={`o-${i}`}>
                 <Badge tone="neutral">открытие</Badge> <Quote>{q}</Quote>
@@ -192,9 +198,9 @@ function PassportBody({ passport }: { passport: PassportView }) {
         ) : (
           <div className="space-y-1.5">
             {passport.voiceObservations.map((v, i) => (
-              <div key={i} className="text-xs">
+              <div key={i} className="text-xs leading-relaxed">
                 <Badge tone="violet">{v.tag}</Badge>{" "}
-                <span className="text-slate-500">({pLabel(v.paragraphIndex)})</span> <Quote>{v.quote}</Quote>
+                <span className="text-ink-3">({pLabel(v.paragraphIndex)})</span> <Quote>{v.quote}</Quote>
               </div>
             ))}
           </div>
@@ -207,10 +213,10 @@ function PassportBody({ passport }: { passport: PassportView }) {
         ) : (
           <div className="space-y-1.5">
             {passport.suspicious.map((s, i) => (
-              <div key={i} className="text-xs">
-                <span className="text-slate-500">({pLabel(s.paragraphIndex)})</span>{" "}
+              <div key={i} className="text-xs leading-relaxed">
+                <span className="text-ink-3">({pLabel(s.paragraphIndex)})</span>{" "}
                 <Quote>{s.quote}</Quote>
-                <div className="mt-0.5 text-slate-400">{s.reason}</div>
+                <div className="mt-0.5 text-ink-2">{s.reason}</div>
               </div>
             ))}
           </div>
@@ -219,10 +225,10 @@ function PassportBody({ passport }: { passport: PassportView }) {
 
       {passport.title ? (
         <Section title="заголовок">
-          <div className="text-xs">
+          <div className="text-xs leading-relaxed">
             <Quote>{passport.title.quote}</Quote>
             {passport.title.observations.map((o, i) => (
-              <div key={i} className="mt-0.5 text-slate-400">
+              <div key={i} className="mt-0.5 text-ink-2">
                 {o}
               </div>
             ))}
@@ -252,39 +258,45 @@ export function ValidationBlock({
     <div className="space-y-3 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4">
         <div className="flex flex-wrap items-center gap-2">
-          {data.verdict ? <Badge tone={data.verdict === "pass" ? "green" : data.verdict === "warn" ? "amber" : "red"}>итог: {data.verdict}</Badge> : null}
-          <span className="text-xs text-slate-500">аналитик и отдельные проверки</span>
+          {data.verdict ? (
+            <Badge tone={data.verdict === "pass" ? "green" : data.verdict === "warn" ? "amber" : "red"} className="text-[12px] font-semibold">
+              итог: {data.verdict}
+            </Badge>
+          ) : null}
+          <span className="text-xs text-ink-3">аналитик и отдельные проверки</span>
         </div>
-        <div className="text-xs text-slate-400">
-          Итого Validation: <span className="font-mono text-emerald-300">{formatCost(validationTotal)}</span>
+        <div className="text-xs text-ink-2">
+          Итого Validation:{" "}
+          <span className="font-semibold tabular-nums text-primary">{formatCost(validationTotal)}</span>
         </div>
       </div>
 
-      <details className="mx-4 overflow-hidden rounded-xl border border-slate-800 bg-slate-950/40">
-        <summary className="cursor-pointer px-4 py-3 hover:bg-slate-900/60">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium text-slate-100">Аналитик · паспорт текста</span>
-              {data.model ? (
-                <Badge tone="blue">модель: {data.model}</Badge>
-              ) : (
-                <Badge tone="neutral">модель не указана</Badge>
-              )}
+      <details className="group mx-4 overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
+        <summary className="cursor-pointer px-4 py-3 transition-colors hover:bg-primary-softer/50">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <ChevronRight size={14} strokeWidth={2} className="chev shrink-0 text-ink-3" aria-hidden="true" />
+              <span className="text-sm font-semibold text-ink">Аналитик · паспорт текста</span>
             </div>
-            <span className="font-mono text-xs text-slate-400">цена: {formatCost(data.cost)}</span>
+            <span className="shrink-0 text-xs tabular-nums text-ink-2">цена: {formatCost(data.cost)}</span>
           </div>
-          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-[11px] text-ink-3">
+            {data.model ? (
+              <Badge tone="blue">модель: {data.model}</Badge>
+            ) : (
+              <Badge tone="neutral">модель не указана</Badge>
+            )}
             <span>паспорт — разбор, не вердикт</span>
             {data.promptVersion ? <span>промпт v{data.promptVersion}</span> : null}
             {data.round != null ? <span>round {data.round}</span> : null}
           </div>
         </summary>
 
-        <div className="space-y-3 border-t border-slate-800 py-3">
+        <div className="space-y-3 border-t border-line py-3">
           {data.error ? (
             <div className="px-4">
               <Badge tone="red">ошибка аналитика: {data.error}</Badge>
-              <div className="mt-1 text-[11px] text-slate-600">
+              <div className="mt-1 text-[11px] text-ink-3">
                 Shadow: пост сохранён как после G7, прогон продолжился до Final.
               </div>
             </div>
@@ -293,16 +305,16 @@ export function ValidationBlock({
           {data.passport ? (
             <PassportBody passport={data.passport} />
           ) : data.fetchState === "loading" ? (
-            <div className="px-4 text-xs text-slate-500">загружаю полный паспорт из ValidationRun…</div>
+            <div className="px-4 text-xs text-ink-3">загружаю полный паспорт из ValidationRun…</div>
           ) : data.fetchState === "error" ? (
-            <div className="px-4 text-xs text-slate-500">
+            <div className="px-4 text-xs text-ink-3">
               Паспорт не пришёл из БД{data.fetchError ? `: ${data.fetchError}` : ""}. Он записан в
               ValidationRun — перезапусти прогон, чтобы подтянуть.
             </div>
           ) : data.hasPassport ? (
-            <div className="px-4 text-xs text-slate-500">идёт загрузка полного паспорта…</div>
+            <div className="px-4 text-xs text-ink-3">идёт загрузка полного паспорта…</div>
           ) : (
-            <div className="px-4 text-xs text-slate-500">паспорт не создан</div>
+            <div className="px-4 text-xs text-ink-3">паспорт не создан</div>
           )}
         </div>
       </details>
@@ -311,5 +323,3 @@ export function ValidationBlock({
     </div>
   );
 }
-
-

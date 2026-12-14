@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Info, X } from "lucide-react";
 import type { ExpandedState, RunState, StepId } from "../model/types";
 import { formatCost, MODE_LABELS, STEP_ORDER, sumStepCosts } from "../config";
 import { expandRun } from "../model/store";
@@ -50,28 +51,34 @@ function stepCost(run: RunState, stepId: StepId): number | undefined {
   return run.costs?.[stepId as keyof RunState["costs"]];
 }
 
-const RUN_STATUS: Record<RunState["status"], { tone: "blue" | "green" | "red"; label: string }> = {
-  running: { tone: "blue", label: "выполняется" },
-  done: { tone: "green", label: "готово" },
-  error: { tone: "green", label: "ошибка" },
+const RUN_STATUS: Record<RunState["status"], { tone: "blue" | "green" | "red"; label: string; dot: string }> = {
+  running: { tone: "blue", label: "выполняется", dot: "bg-info" },
+  done: { tone: "green", label: "готово", dot: "bg-success" },
+  error: { tone: "red", label: "ошибка", dot: "bg-error" },
 };
 
-// Сворачиваемая ошибка: крестик прячется в снапшоте (data-snapshot-hide).
+// Сворачиваемое уведомление об ошибке: крестик прячется в снапшоте (data-snapshot-hide).
 function ErrorBanner({ message }: { message: string }) {
   const [open, setOpen] = useState(true);
   if (!open) return null;
   return (
-    <div className="flex items-start justify-between gap-2 border-b border-slate-800 bg-emerald-950/30 px-4 py-2 text-xs text-emerald-300">
-      <span className="min-w-0 break-words">{message}</span>
+    <div
+      role="alert"
+      className="flex items-start justify-between gap-2 border-b border-warning/25 bg-warning-soft px-4 py-2 text-xs leading-relaxed text-warning"
+    >
+      <span className="flex min-w-0 items-start gap-2">
+        <Info size={13} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 break-words">{message}</span>
+      </span>
       <button
         type="button"
         onClick={() => setOpen(false)}
-        className="shrink-0 text-emerald-500/70 transition-colors hover:text-emerald-300"
+        className="shrink-0 rounded p-0.5 text-warning/70 transition-colors hover:text-warning"
         title="Свернуть ошибку"
         aria-label="Свернуть ошибку"
         data-snapshot-hide
       >
-        ✕
+        <X size={13} strokeWidth={2} aria-hidden="true" />
       </button>
     </div>
   );
@@ -101,40 +108,49 @@ export function RunCard({
   return (
     <div
       data-run={run.runId}
-      className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/40 shadow-xl shadow-black/40"
+      className="flex h-full flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-[var(--shadow-card)] transition-shadow duration-300 hover:shadow-[var(--shadow-lift)]"
     >
-      <div className="flex items-start justify-between gap-2 border-b border-slate-800 px-4 py-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="truncate font-mono text-sm text-slate-200">{run.runId}</span>
-            <Badge tone={st.tone}>{st.label}</Badge>
+      <div className="border-b border-line bg-gradient-to-b from-primary-softer/80 to-transparent px-4 py-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${st.dot}`} />
+              <span className="truncate font-mono text-[13px] font-semibold text-ink">{run.runId}</span>
+              <Badge tone={st.tone}>{st.label}</Badge>
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <Badge tone="neutral">{MODE_LABELS[run.mode] ?? run.mode}</Badge>
+              <Badge tone="blue">{run.pillar}</Badge>
+              <Badge tone="neutral">{run.anchorId ?? "—"}</Badge>
+            </div>
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <Badge tone="neutral">{MODE_LABELS[run.mode] ?? run.mode}</Badge>
-            <Badge tone="blue">{run.pillar}</Badge>
-            <Badge tone="neutral">{run.anchorId ?? "—"}</Badge>
-          </div>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <span className="font-mono text-sm text-emerald-300">{formatCost(sumStepCosts(run.costs))}</span>
-          <div className="flex items-center gap-2">
-            <span data-copy-skip>
-              <CopyButton
-                target="[data-run]"
-                label="копировать карточку"
-                ariaLabel="Скопировать весь текст карточки"
-                prepare={prepareCardCopy}
-              />
-            </span>
-            <button
-              type="button"
-              onClick={onRemove}
-              className="text-[11px] text-slate-600 hover:text-red-400"
-              title="Убрать карточку"
-              data-snapshot-hide
-            >
-              ✕
-            </button>
+          <div className="flex shrink-0 flex-col items-end gap-1.5">
+            <div className="text-right">
+              <div className="text-[9px] font-semibold uppercase tracking-[0.1em] text-ink-3">стоимость</div>
+              <div className="text-base font-semibold tabular-nums leading-tight text-primary">
+                {formatCost(sumStepCosts(run.costs))}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span data-copy-skip>
+                <CopyButton
+                  target="[data-run]"
+                  label="копировать карточку"
+                  ariaLabel="Скопировать весь текст карточки"
+                  prepare={prepareCardCopy}
+                />
+              </span>
+              <button
+                type="button"
+                onClick={onRemove}
+                className="rounded-lg border border-transparent p-1.5 text-ink-3 transition-all duration-200 hover:border-error/30 hover:bg-error-soft hover:text-error"
+                title="Убрать карточку"
+                aria-label="Убрать карточку"
+                data-snapshot-hide
+              >
+                <X size={14} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

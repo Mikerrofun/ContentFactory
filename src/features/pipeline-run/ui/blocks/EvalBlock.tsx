@@ -19,15 +19,15 @@ function scoreTone(v: number | null): "green" | "amber" | "red" | "neutral" {
 export function EvalBlock({ data }: { data: EvalData }) {
   return (
     <div className="space-y-3 py-3">
-      <div className="flex flex-wrap items-center gap-2 px-4">
-        <span className="text-xs text-slate-500">Заключение:</span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4">
+        <span className="text-xs font-medium text-ink-2">Заключение:</span>
         {SCALES.map((s) => (
-          <span key={s.key} className="inline-flex items-center gap-1">
-            <span className="text-[11px] text-slate-500">{s.label}</span>
+          <span key={s.key} className="inline-flex items-center gap-1.5">
+            <span className="text-[11px] text-ink-3">{s.label}</span>
             <Badge tone={scoreTone(data[s.key])}>{data[s.key] ?? "—"}</Badge>
           </span>
         ))}
-        <Badge tone="blue">composite {data.composite ?? "—"}</Badge>
+        <Badge tone="blue" className="text-[12px] font-semibold">composite {data.composite ?? "—"}</Badge>
       </div>
 
       {data.error ? (
@@ -35,15 +35,18 @@ export function EvalBlock({ data }: { data: EvalData }) {
           <Badge tone="red">judge error: {data.error}</Badge>
         </div>
       ) : (
-        <div className="px-4 text-[11px] text-slate-600">judgeModel: {data.judgeModel ?? "—"}</div>
+        <div className="px-4 text-[11px] text-ink-3">judgeModel: {data.judgeModel ?? "—"}</div>
       )}
 
       {data.reasoning ? (
-        <div className="space-y-2 px-4">
+        <div className="grid grid-cols-1 gap-2 px-4 md:grid-cols-2">
           {SCALES.map((s) => (
-            <div key={s.key} className="rounded-lg border border-slate-800 p-2">
-              <div className="mb-0.5 text-[11px] font-medium text-slate-400">{s.label}</div>
-              <div className="text-xs text-slate-300">{data.reasoning?.[s.key] ?? "—"}</div>
+            <div key={s.key} className="rounded-xl border border-line bg-surface-2/40 p-2.5">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">{s.label}</span>
+                <Badge tone={scoreTone(data[s.key])}>{data[s.key] ?? "—"}</Badge>
+              </div>
+              <div className="text-xs leading-relaxed text-ink-2">{data.reasoning?.[s.key] ?? "—"}</div>
             </div>
           ))}
         </div>
