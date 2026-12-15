@@ -35,10 +35,11 @@
 ├── model/from-db.ts         — маппинг RunFromDb → CompareRun (RunState + anchor + promptDraft/prompt)
 ├── CompareRunCard ×2        — StepBlock ×9 + blocks/* (cleaned — CleanedFromDbBlock: промпты G1/G2 целиком)
 └── AiCompareBlock           — POST /api/compare { aId, bId } → GLM 5.3 Flash → текст разбора
+                               (кэш в localStorage cf.compare.v1 — открывается в любой момент)
 
 POST /api/compare (route.ts)
 └── getRunFromDb ×2 → serializeRunForCompare ×2 (полный дамп, как «копировать карточку», cap 80k симв. на прогон)
-    → OpenRouter z-ai/glm-5.3-flash (wafer/us → relace/fp4) → { comparison }
+    → OpenRouter z-ai/glm-5.3-flash (wafer/us → relace/fp4, allow_fallbacks: true) → { comparison }
 ```
 
 | Модуль / функция | Ответственность | Принимает → возвращает | Взаимодействия |
@@ -51,7 +52,8 @@ POST /api/compare (route.ts)
 | `runFromDbToCompare` (`model/from-db.ts`) | Маппинг сырого JSON в view-модель (`RunState` + `CompareRun`); легенда драфтов восстанавливается из драфтов (в БД не хранится) | `RunFromDb` → `CompareRun` | `normalizeEntry` |
 | `ComparePicker` (`ui/compare/`) | Список прогонов, выбор ровно двух, переход на /compare | — | `fetchRunsList`, `useRouter` |
 | `CompareRunCard` (`ui/compare/`) | Карточка прогона из БД: локальное раскрытие шагов, копирование карточки | `CompareRun`, `label: "A" \| "B"` | `StepBlock`, `blocks/*`, `CopyButton` |
-| `AiCompareBlock` (`ui/compare/`) | Кнопка «Сравнить с GLM 5.3» + состояния idle/loading/error/done | `aId`, `bId` | `requestCompare` |
+| `AiCompareBlock` (`ui/compare/`) | Кнопка «Сравнить с GLM 5.3» + состояния checking/idle/loading/error/done; авто-показ сохранённого разбора | `aId`, `bId` | `requestCompare`, `compare-store` |
+| `compare-store` (`model/compare-store.ts`) | localStorage-кэш разборов (`cf.compare.v1`): load/list/save/remove по паре `aId::bId` | — | `window.localStorage` |
 
 ## 4. Реализация
 
@@ -66,16 +68,18 @@ POST /api/compare (route.ts)
 
 ### 4.2. AI-разбор
 
-- Модель: `z-ai/glm-5.3-flash` (OpenRouter, `wafer/us → relace/fp4`, `allow_fallbacks: false`) — та же, что в `/api/summarize`; в реестре моделей проекта другой GLM 5.3 нет.
+- Модель: `z-ai/glm-5.3-flash` (OpenRouter, `wafer/us → relace/fp4`, `allow_fallbacks: true` — при недоступности основных провайдеров OpenRouter переключается на другие той же модели) — та же, что в `/api/summarize`; в реестре моделей проекта другой GLM 5.3 нет.
 - Вход: полные дампы обоих прогонов (`serializeRunForCompare`, cap 80 000 символов на прогон с маркером обрезки).
 - Промпт просит: что поменялось → что стало лучше/хуже → оценка текстов (заголовок/тело/структура/голос/конкретика) → метрики (eval, валидация, цена) → итоговый вывод.
-- Stateless: в БД ничего не пишет; `max_tokens` 2500, таймаут 120 с, `temperature: 0`.
+- Stateless на сервере: в БД ничего не пишет; `max_tokens` 2500, таймаут 120 с, `temperature: 0`.
+- Клиент (`requestCompare`): вызов тяжёлый, поэтому ретраи — до 3 попыток с backoff 2 с; ретраебельны сеть (TypeError), 408/429/5xx и пустой ответ; 4xx показываются как есть. Таймаут попытки 150 с (сервер ждёт LLM до 120 с + запас). В UI — «Попытка N из 3».
+- Разбор сохраняется в localStorage (`cf.compare.v1`, ключ `aId::bId`): при открытии `/compare` сохранённый разбор показывается сразу, без вызова GLM; «Сравнить заново» перезаписывает; «Удалить» убирает из кэша. Список сохранённых разборов — в вкладке «Сравнение» (открыть/удалить).
 - Ошибки наружу — санитизированные (`БД недоступна`, `GLM 5.3 ответил <status>`); детали — в `console.error` на сервере.
 
 ### 4.3. UI
 
-- Вкладка «Сравнение» в лаунчере (`role="tablist"`): список прогонов (id, пиллар, якорь + topic из Chunk, дата, цена, статус), выбор ровно двух (третий не выбирается), кнопка «Сравнить» → `/compare?a=…&b=…`.
-- `/compare`: шапка с возвратом, AI-разбор сверху, side-by-side карточки (`grid xl:grid-cols-2`), шаг `final` раскрыт по умолчанию.
+- Вкладка «Сравнение» в лаунчере (`role="tablist"`): список прогонов (id, пиллар, якорь + topic из Chunk, дата, цена, статус), выбор ровно двух (третий не выбирается), кнопка «Сравнить» → `/compare?a=…&b=…`. Ниже — «Сохранённые разборы» из localStorage (пара id, дата, модель; открыть/удалить).
+- `/compare`: шапка с возвратом, AI-разбор сверху (авто-показ сохранённого), side-by-side карточки (`grid xl:grid-cols-2`), шаг `final` раскрыт по умолчанию.
 - Карточки — те же блоки, что в живом дашборде; раскрытие локальное (`useState`), стор и localStorage не трогаются.
 
 ## 5. Проверка

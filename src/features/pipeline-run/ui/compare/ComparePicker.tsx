@@ -1,10 +1,18 @@
 "use client";
 // Вкладка «Сравнение» в лаунчере: список прогонов из БД, выбор ровно двух,
 // переход на /compare?a=…&b=…. Read-only: ничего не пишет в БД.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { Check, GitCompareArrows, RefreshCw } from "lucide-react";
+import { Check, GitCompareArrows, RefreshCw, Trash2 } from "lucide-react";
 import { fetchRunsList, type RunListItem } from "../../api/runs";
+import {
+  getSnapshot,
+  hydrateFromStorage,
+  listSavedCompares,
+  removeSavedCompare,
+  subscribe,
+  type SavedCompare,
+} from "../../model/compare-store";
 import { formatCost, sumStepCosts } from "../../config";
 import { Badge } from "../common/Badge";
 import { cn } from "@/shared/lib/utils";
@@ -19,6 +27,21 @@ export function ComparePicker() {
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
+  const savedMap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const saved = useMemo(() => listSavedCompares(savedMap), [savedMap]);
+
+  // Гидратация только на клиенте — иначе hydration mismatch.
+  useEffect(() => {
+    hydrateFromStorage();
+  }, []);
+
+  const removeSaved = (entry: SavedCompare) => {
+    removeSavedCompare(entry.aId, entry.bId);
+  };
+
+  const openSaved = (entry: SavedCompare) => {
+    router.push(`/compare?a=${encodeURIComponent(entry.aId)}&b=${encodeURIComponent(entry.bId)}`);
+  };
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -159,6 +182,42 @@ export function ComparePicker() {
               : "Выбрано 2 из 2"}
         </p>
       </div>
+
+      {saved.length > 0 ? (
+        <div className="border-t border-line px-5 py-3">
+          <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-ink-3">
+            Сохранённые разборы · {saved.length}
+          </p>
+          <ul className="mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface-2/50">
+            {saved.map((entry) => (
+              <li key={`${entry.aId}::${entry.bId}`} className="flex items-center gap-2 px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => openSaved(entry)}
+                  className="min-w-0 flex-1 text-left transition-colors hover:text-primary"
+                  title="Открыть сохранённый разбор"
+                >
+                  <span className="block truncate font-mono text-[11px] font-semibold text-ink">
+                    {entry.aId} <span aria-hidden="true">↔</span> {entry.bId}
+                  </span>
+                  <span className="mt-0.5 block text-[10px] text-ink-3">
+                    {entry.savedAt ? formatRunDate(entry.savedAt) : "без даты"} · {entry.model}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeSaved(entry)}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line text-ink-3 transition-colors hover:border-error/40 hover:text-error"
+                  title="Удалить разбор"
+                  aria-label={`Удалить разбор ${entry.aId} и ${entry.bId}`}
+                >
+                  <Trash2 size={13} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-3 border-t border-line bg-primary-softer/60 px-5 py-3">
         <button

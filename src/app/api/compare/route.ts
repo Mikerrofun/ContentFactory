@@ -5,7 +5,9 @@
 import { getRunFromDb, serializeRunForCompare } from "@/features/pipeline-run/server/run-from-db";
 
 const MODEL = "z-ai/glm-5.3-flash";
-const PROVIDER = { order: ["wafer/us", "relace/fp4"], allow_fallbacks: false };
+// allow_fallbacks: true — вызов тяжёлый, при недоступности wafer/us и relace/fp4
+// OpenRouter переключается на другие провайдеры той же модели, а не падает.
+const PROVIDER = { order: ["wafer/us", "relace/fp4"], allow_fallbacks: true };
 const MAX_TOKENS = 2500;
 const TIMEOUT_MS = 120_000;
 

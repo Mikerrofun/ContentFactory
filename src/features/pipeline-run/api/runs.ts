@@ -1,6 +1,6 @@
 // Клиент для сравнения прогонов: список из БД, полный прогон, AI-разбор (GLM 5.3).
 // Read-only: ничего не пишет в БД. Ошибки не глотаем — вызывающий код показывает их в UI.
-import { RetryableError, RETRY_DEFAULTS, withRetry } from "@/shared/lib/net/with-retry";
+import { RetryableError, RETRY_DEFAULTS, isRetryableStatus, withRetry } from "@/shared/lib/net/with-retry";
 import type { RunFromDb } from "../model/from-db";
 
 export interface RunListItem {
@@ -73,20 +73,55 @@ export async function fetchRunFromDb(id: string, opts: { signal?: AbortSignal } 
   return body.run;
 }
 
-// AI-разбор: сервер сам собирает дампы из БД и зовёт GLM 5.3. Без ретраев —
-// вызов дорогой и долгий; ошибку показываем как есть.
-export async function requestCompare(aId: string, bId: string): Promise<string> {
-  const res = await fetch("/api/compare", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ aId, bId }),
-  });
-  const body = (await res.json().catch(() => null)) as { comparison?: unknown; error?: unknown } | null;
-  if (!res.ok) {
-    const msg = typeof body?.error === "string" && body.error.trim() ? body.error : `HTTP ${res.status}`;
-    throw new Error(msg);
-  }
-  const comparison = typeof body?.comparison === "string" ? body.comparison.trim() : "";
-  if (!comparison) throw new Error("GLM 5.3 вернул пустой ответ");
-  return comparison;
+// AI-разбор: сервер сам собирает дампы из БД и зовёт GLM 5.3. Вызов тяжёлый
+// (до ~2 мин), поэтому ретраим ретраебельные ошибки (сеть, 408/429/5xx, пустой
+// ответ); 4xx показываем как есть. onAttempt — для «Попытка N из M» в UI.
+const COMPARE_ATTEMPT_TIMEOUT_MS = 150_000; // сервер ждёт LLM до 120 с + запас
+const COMPARE_ATTEMPTS = 3;
+const COMPARE_BACKOFF_MS = 2_000;
+
+export async function requestCompare(
+  aId: string,
+  bId: string,
+  opts: { onAttempt?: (attempt: number, attempts: number) => void; signal?: AbortSignal } = {},
+): Promise<string> {
+  return withRetry(
+    async (attempt) => {
+      opts.onAttempt?.(attempt, COMPARE_ATTEMPTS);
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), COMPARE_ATTEMPT_TIMEOUT_MS);
+      const onAbort = () => ctrl.abort();
+      opts.signal?.addEventListener("abort", onAbort, { once: true });
+      try {
+        let res: Response;
+        try {
+          res = await fetch("/api/compare", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ aId, bId }),
+            signal: ctrl.signal,
+          });
+        } catch (e) {
+          if (opts.signal?.aborted) throw e;
+          if (ctrl.signal.aborted) {
+            throw new RetryableError(`GLM 5.3: нет ответа за ${COMPARE_ATTEMPT_TIMEOUT_MS / 1000} c`, 408);
+          }
+          throw e; // TypeError (сеть) — ретраебельно по isRetryableError
+        }
+        const body = (await res.json().catch(() => null)) as { comparison?: unknown; error?: unknown } | null;
+        if (!res.ok) {
+          const msg = typeof body?.error === "string" && body.error.trim() ? body.error : `HTTP ${res.status}`;
+          if (isRetryableStatus(res.status)) throw new RetryableError(msg, res.status);
+          throw new Error(msg);
+        }
+        const comparison = typeof body?.comparison === "string" ? body.comparison.trim() : "";
+        if (!comparison) throw new RetryableError("GLM 5.3 вернул пустой ответ", 502);
+        return comparison;
+      } finally {
+        clearTimeout(timer);
+        opts.signal?.removeEventListener("abort", onAbort);
+      }
+    },
+    { attempts: COMPARE_ATTEMPTS, backoffMs: COMPARE_BACKOFF_MS, signal: opts.signal },
+  );
 }
