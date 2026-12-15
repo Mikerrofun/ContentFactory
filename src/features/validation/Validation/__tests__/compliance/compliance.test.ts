@@ -3,15 +3,15 @@ import "dotenv/config";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { checkCompliance, complianceEntry } from "../steps/checkers/compliance";
-import { computeVerdict } from "../steps/checkers/verdict";
-import { validateCheckerAnswer } from "../steps/checkers/validate";
-import { runValidation } from "../index";
+import { checkCompliance, complianceEntry } from "../../steps/checkers/compliance";
+import { computeVerdict } from "../../steps/checkers/verdict";
+import { validateCheckerAnswer } from "../../steps/checkers/validate";
+import { runValidation } from "../../index";
 import { buildMarkerRules, type MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
 import { MARKER_REFERENCES } from "@/scripts/chunking/best/llm-validating/config";
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
-import type { CheckerEntry } from "../steps/checkers/types";
-import type { TextPassport } from "../steps/analyst/types";
+import type { CheckerEntry } from "../../steps/checkers/types";
+import type { TextPassport } from "../../steps/analyst/types";
 
 // Синтетический пост: история конкретного человека (не обещание) + обещание читателю.
 const TEXT = [
@@ -20,7 +20,7 @@ const TEXT = [
   "Да это элементарно, чего тут бояться.",
 ].join("\n\n");
 
-const golden = JSON.parse(readFileSync(new URL("./fixtures/golden-passport.json", import.meta.url), "utf8")) as {
+const golden = JSON.parse(readFileSync(new URL("../fixtures/golden-passport.json", import.meta.url), "utf8")) as {
   text: string;
   passport: Record<string, unknown>;
 };
@@ -171,9 +171,9 @@ test("computeVerdict(compliance): high(hard)->fail при 0.9, medium->warn, ч�
 });
 
 
-// 5. Сквозной runValidation: аналитик (golden) -> groundedness -> compliance -> voice_tone.
-// voice_tone тут — чистый (ничего не находит), вердикт по-прежнему решает high у compliance.
-test("runValidation: groundedness + compliance + voice_tone в checks[], вердикт по всем трём, persist один раз", async () => {
+// 5. Сквозной runValidation: аналитик (golden) -> groundedness -> compliance -> voice_tone -> ai_tells.
+// voice_tone и ai_tells тут — чистые (ничего не находят), вердикт по-прежнему решает high у compliance.
+test("runValidation: groundedness + compliance + voice_tone + ai_tells в checks[], вердикт по всем четырём, persist один раз", async () => {
   const groundedConclusion = { checkerId: "groundedness", score: 0.85, issues: [] };
   let persistedChecks: CheckerEntry[] = [];
   let persistedVerdict: string | null = null;
@@ -204,14 +204,22 @@ test("runValidation: groundedness + compliance + voice_tone в checks[], вер�
         cost: 0.02,
       };
     }
+    if (/AI-TELLS-PROMPT/.test(sys)) {
+      // Ai_tells: третья часть system ему не положена, GUARDRAILS в запросе нет.
+      assert.doesNotMatch(sys, /GUARDRAILS-TEXT/);
+      assert.doesNotMatch(sys, /VOICE-TONE-PROMPT/);
+      return { text: JSON.stringify({ checkerId: "ai_tells", score: 1.0, issues: [] }), model: "tells-m", fallback: false, cost: 0.01 };
+    }
     if (/VOICE-TONE-PROMPT/.test(sys)) {
       // Voice_tone: третья часть system ему не положена, GUARDRAILS в запросе нет.
       assert.doesNotMatch(sys, /GUARDRAILS-TEXT/);
+      assert.doesNotMatch(sys, /AI-TELLS-PROMPT/);
       return { text: JSON.stringify({ checkerId: "voice_tone", score: 1.0, issues: [] }), model: "voice-m", fallback: false, cost: 0.01 };
     }
     // Groundedness: base + specific, GUARDRAILS в system нет.
     assert.match(sys, /BASE-PROMPT/);
     assert.doesNotMatch(sys, /GUARDRAILS-TEXT/);
+    assert.doesNotMatch(sys, /AI-TELLS-PROMPT/);
     return { text: JSON.stringify(groundedConclusion), model: "grounded-m", fallback: false, cost: 0.01 };
   };
 
@@ -233,6 +241,7 @@ test("runValidation: groundedness + compliance + voice_tone в checks[], вер�
       loadGroundednessPrompt: async () => ({ text: "SPECIFIC-PROMPT", version: "1" }),
       loadCompliancePrompt: async () => ({ text: "SPECIFIC-PROMPT", version: "1" }),
       loadVoiceTonePrompt: async () => ({ text: "VOICE-TONE-PROMPT", version: "1" }),
+      loadAiTellsPrompt: async () => ({ text: "AI-TELLS-PROMPT", version: "1" }),
       loadGuardrails: async () => ({ text: "GUARDRAILS-TEXT", version: "4" }),
       loadSubAgentsBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
       persistValidationRun: async (report) => {
@@ -245,14 +254,15 @@ test("runValidation: groundedness + compliance + voice_tone в checks[], вер�
   );
 
   assert.equal(out.validationRunId, "vr1");
-  assert.equal(persistedChecks.length, 3, "groundedness + compliance + voice_tone");
+  assert.equal(persistedChecks.length, 4, "groundedness + compliance + voice_tone + ai_tells");
   assert.equal(persistedChecks[0].checkerId, "groundedness");
   assert.equal(persistedChecks[1].checkerId, "compliance");
   assert.equal(persistedChecks[2].checkerId, "voice_tone");
-  assert.equal(persistedVerdict, "fail", "high у compliance (hard) -> fail, хотя groundedness чистый 0.85, voice_tone чистый");
+  assert.equal(persistedChecks[3].checkerId, "ai_tells");
+  assert.equal(persistedVerdict, "fail", "high у compliance (hard) -> fail, хотя groundedness чистый 0.85, voice_tone и ai_tells чистые");
   assert.equal(out.verdict, "fail");
   assert.equal(costs.length, 1);
   assert.equal(costs[0][0], "validation");
-  assert.ok(costs[0][1] >= 0.05, `цена аналитика+всех чекеров в одном recordCost, получено ${costs[0][1]}`);
+  assert.ok(costs[0][1] >= 0.06, `цена аналитика+всех чекеров в одном recordCost, получено ${costs[0][1]}`);
 });
 

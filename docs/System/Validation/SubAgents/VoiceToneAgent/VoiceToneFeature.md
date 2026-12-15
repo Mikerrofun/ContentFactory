@@ -1,4 +1,4 @@
-> **Статус: РЕАЛИЗОВАНО (код, 15.12.2026; живого прогона ещё не было).** Третий субагент-чекер валидации по образцу groundedness/compliance: шаг `src/features/validation/Validation/steps/checkers/voice-tone/` (тонкая обёртка над общим раннером), встроен в `runValidation` после compliance (Shadow) с отдельным кейсом модели `"voice_tone"` (DeepSeek 1214 → DeepSeek 1017). System рантайма — две части: base-промт субагентов + специфичный `Validation_Voice_Tone_Prompt` (без третьей части и без `loadExtraSystem`). Тесты `checker-voice-tone.test.ts` зелёные (7 тестов, DI-моки без сети). План — `VoiceToneAgentPlan.md` в этой папке; источников правды два: эта фича (по коду) и сам промт (`docs/Info_ForGeneration/Validation_Voice_Tone_Prompt.md`) — расхождения плана §4/§5 с промтом ниже помечены как снятые.
+> **Статус: РЕАЛИЗОВАНО (код, 15.12.2026; живого прогона ещё не было).** Третий субагент-чекер валидации по образцу groundedness/compliance: шаг `src/features/validation/Validation/steps/checkers/voice-tone/` (тонкая обёртка над общим раннером), встроен в `runValidation` после compliance (Shadow) с отдельным кейсом модели `"voice_tone"` (DeepSeek 1214 → DeepSeek 1017). System рантайма — две части: base-промт субагентов + специфичный `Validation_Voice_Tone_Prompt` (без третьей части и без `loadExtraSystem`). Тесты `voice-tone/voice-tone.test.ts` зелёные (7 тестов, DI-моки без сети). План — `VoiceToneAgentPlan.md` в этой папке; источников правды два: эта фича (по коду) и сам промт (`docs/Info_ForGeneration/Validation_Voice_Tone_Prompt.md`) — расхождения плана §4/§5 с промтом ниже помечены как снятые.
 
 ---
 **Дата:** 15.12.2026 (реализация)
@@ -190,7 +190,7 @@ Severity ставит агент по якорям промта; код их н�
 
 ## 10. Проверки (тесты зелёные 15.12.2026; живого прогона voice_tone ещё не было)
 
-Тесты `node:test` с DI-моками `Validation/__tests__/checker-voice-tone.test.ts` (7 тестов, без сети) покрывают:
+Тесты `node:test` с DI-моками `Validation/__tests__/voice-tone/voice-tone.test.ts` (7 тестов, без сети) покрывают:
 
 1. Счастливый путь: синтетический пост с канцелярской фразой и обращением «ты» к читателю → две находки `medium` с именами групп в `reason` («канцелярская фраза целиком», «обращение „ты“ к читателю»); чистый пост → находок нет, score ровно `1.0`. Дополнительно зафиксировано: system ровно из двух частей (один разделитель, третьей нет, GUARDRAILS в запросе нет), бандла в user нет, заголовка нет, голосовые опоры паспорта (`voiceObservations`, `transitions`) попадают в user.
 2. Гигиена общая: цитата вне текста — дроп; чужой `claimId` — дроп; severity вне allowlist — дроп; score вне [0,1] — ретрай. Отдельно зафиксировано, что `high` валидацию проходит (код severity не гейтит — гейтит промт).

@@ -2,14 +2,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { analyzeText } from "../steps/analyst";
-import { computePassportMetrics } from "../steps/analyst/metrics";
-import { validateAnalystAnswer } from "../steps/analyst/validate";
+import { analyzeText } from "../../steps/analyst";
+import { computePassportMetrics } from "../../steps/analyst/metrics";
+import { validateAnalystAnswer } from "../../steps/analyst/validate";
 import { buildMarkerRules, type MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
 import { MARKER_REFERENCES } from "@/scripts/chunking/best/llm-validating/config";
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
 
-const golden = JSON.parse(readFileSync(new URL("./fixtures/golden-passport.json", import.meta.url), "utf8")) as {
+const golden = JSON.parse(readFileSync(new URL("../fixtures/golden-passport.json", import.meta.url), "utf8")) as {
   text: string;
   passport: Record<string, unknown>;
 };
@@ -140,8 +140,8 @@ test("validate: cause без причинного оборота -> отброс
 });
 
 // v3: привязка цитат, добор чисел, тонкий паспорт.
-import { resolveQuote, buildQuoteIndex } from "../steps/analyst/validate";
-import { augmentNumbers } from "../steps/analyst/numbers-augment";
+import { resolveQuote, buildQuoteIndex } from "../../steps/analyst/validate";
+import { augmentNumbers } from "../../steps/analyst/numbers-augment";
 
 test("resolveQuote: пересказанная цитата привязывается к точному фрагменту", () => {
   const text = "После того как я перестал употреблять алкоголь, прошло уже больше 5 лет.";

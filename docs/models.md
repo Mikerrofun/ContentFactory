@@ -35,10 +35,13 @@
 | `groundedness` | Чекер groundedness валидации (сверка текста с бандлом) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
 | `compliance` | Чекер compliance валидации (красные линии формулировок, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
 | `voice_tone` | Чекер voice_tone валидации (тон и разговорность, warn-only, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
+| `ai_tells` | Чекер ai_tells валидации (признаки машинного письма, warn-only, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
 
 > Кейс `compliance` заведён 14.12.2026 при реализации чекера (отдельный кейс по решению владельца: primary — новый DeepSeek 1214, fallback — прежний DeepSeek 1017; смена модели независимо от groundedness; см. `System/Validation/SubAgents/ComplianceAgent/ComplianceFeature.md`). Живых прогонов compliance пока не было; живые прогоны 14.12.2026 аналитик/groundedness фиксировали историчные модели (`thinkingmachines/inkling-2-small`, `deepseek/deepseek-v4.1-flash-1017`) — сверять по `ValidationRun.analysis[].model` / `checks[].model`.
 
 > Кейс `voice_tone` заведён при реализации чекера (решение владельца: primary — новый DeepSeek 1214, fallback — прежний DeepSeek 1017, провайдеры те же, что у compliance; смена модели независимо). Живых прогонов voice_tone пока не было.
+
+> Кейс `ai_tells` заведён при реализации четвёртого чекера (решение владельца: primary — новый DeepSeek 1214, fallback — прежний DeepSeek 1017, провайдеры те же, что у compliance/voice_tone; смена модели независимо). Промт чекера уже в БД (`ValidationFiles`, v3, пересид 15.12.2026); живые прогоны 15.12.2026 выполнялись на primary `deepseek/deepseek-v4.1-flash-1214` (3 поста: score 1.0 и два по 0.68 с находками М02/М04/М10/М19 — см. `AiTellsFeature.md` §9).
 
 > У всех моделей `allow_fallbacks: false`.
 
@@ -56,7 +59,7 @@
 
 Цены за 1M токенов (вход / выход). Провайдеры — точные слаги для `provider.order`.
 
-### `deepseek/deepseek-v4.1-flash-1214` — DeepSeek V4.1 Flash 1214 (primary: generation/title/cleaner/analyst/retrieve/groundedness/compliance/voice_tone)
+### `deepseek/deepseek-v4.1-flash-1214` — DeepSeek V4.1 Flash 1214 (primary: generation/title/cleaner/analyst/retrieve/groundedness/compliance/voice_tone/ai_tells)
 | Провайдер (слаг) | Вход | Выход | Cache read | Скорость | Uptime |
 |---|---|---|---|---|---|
 | Relace (`relace/fp4`, обычный tier) — **прибитый маршрут №1** | $0.08 | $0.10 | $0.006 | ~184 tok/s | 100% |
@@ -77,7 +80,7 @@
 | Relace (`relace/fp4`) | $0.0356 | $0.0815 | $0.03 | ниже | ~96% |
 | Pareto (`pareto-inference/nvfp4`) | $0.0375 | $0.125 | $0.0075 | средняя | 100% |
 
-### `deepseek/deepseek-v4.1-flash-1017` — DeepSeek V4.1 Flash 1017 (primary: chunking; fallback у generation/title/analyst/compliance/voice_tone)
+### `deepseek/deepseek-v4.1-flash-1017` — DeepSeek V4.1 Flash 1017 (primary: chunking; fallback у generation/title/analyst/compliance/voice_tone/ai_tells)
 | Провайдер (слаг) | Вход | Выход | Cache read | Скорость | Uptime |
 |---|---|---|---|---|---|
 | Sail Research (`sail-research`) — основной прибитый маршрут (в реестре слаг указан без суффикса; фактический эндпоинт OpenRouter — `sail-research/fp4/us`) | $0.026 | $0.26 | $0.0013 | ~99–113 tok/s | 100% |
@@ -109,6 +112,8 @@
   DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary, прежний DeepSeek 1017 запасной (решение владельца 14.12.2026).
 - **voice_tone** — чекер тона и разговорности (warn-only) →
   DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary, прежний DeepSeek 1017 запасной (решение владельца при реализации; провайдеры те же, что у compliance).
+- **ai_tells** — чекер признаков машинного письма (warn-only) →
+  DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary, прежний DeepSeek 1017 запасной (решение владельца при реализации; провайдеры те же, что у compliance/voice_tone).
 
 ## Как добавить/поменять кейс
 

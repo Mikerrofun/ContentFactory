@@ -1,4 +1,4 @@
-> **Статус: РЕАЛИЗОВАНО (код, 14.12.2026; живого прогона ещё не было).** Второй субагент-чекер валидации по образцу groundedness (`../GroundednessAgent/GroundednessFeature.md`): шаг `src/features/validation/Validation/steps/checkers/compliance/` (тонкая обёртка над общим раннером), встроен в `runValidation` после groundedness (Shadow) с отдельным кейсом модели `"compliance"` (новый DeepSeek 1214 → прежний DeepSeek 1017). System рантайма — три части: base-промт субагентов + полный `GUARDRAILS` (строка `PromptGenerationsFiles`) + специфичный `Validation_Compliance_Prompt` (`ValidationFiles` v2). Тесты `checker-compliance.test.ts` зелёные (6 тестов, DI-моки без сети). Отдельных плана и рефакторинга у субагентов валидации нет: одна фича на агента.
+> **Статус: РЕАЛИЗОВАНО (код, 14.12.2026; живого прогона ещё не было).** Второй субагент-чекер валидации по образцу groundedness (`../GroundednessAgent/GroundednessFeature.md`): шаг `src/features/validation/Validation/steps/checkers/compliance/` (тонкая обёртка над общим раннером), встроен в `runValidation` после groundedness (Shadow) с отдельным кейсом модели `"compliance"` (новый DeepSeek 1214 → прежний DeepSeek 1017). System рантайма — три части: base-промт субагентов + полный `GUARDRAILS` (строка `PromptGenerationsFiles`) + специфичный `Validation_Compliance_Prompt` (`ValidationFiles` v2). Тесты `compliance/compliance.test.ts` зелёные (6 тестов, DI-моки без сети). Отдельных плана и рефакторинга у субагентов валидации нет: одна фича на агента.
 
 ---
 **Дата:** 14.12.2026 (черновик спеки)
@@ -80,7 +80,7 @@
 
 ## 8. Проверки (тесты зелёные 14.12.2026; живого прогона compliance ещё не было)
 
-Тесты `node:test` с DI-моками `Validation/__tests__/checker-compliance.test.ts` (6 тестов, без сети) покрывают:
+Тесты `node:test` с DI-моками `Validation/__tests__/compliance/compliance.test.ts` (6 тестов, без сети) покрывают:
 
 1. Счастливый путь: синтетический пост с историей-цифрами («она вышла на 300 тысяч») → находок нет; с «ты будешь получать 30–60 тысяч» → high с `claimId` обещания и названием антипаттерна в `reason`.
 2. Граница история/обещание по самой цитате (рассказ о прошлом человека без запрещённой формы — не находка; сумма/срок/гарантия предстоящего результата в цитате — находка) и смягчения «может/обычно» внутри гарантии; обесценивание («да это элементарно») → находка compliance с названием антипаттерна, а не `voice_tone`.

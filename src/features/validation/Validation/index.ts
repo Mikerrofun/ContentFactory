@@ -4,11 +4,12 @@
 import { readFileSync } from "node:fs";
 import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
 import { saveValidationRun } from "../lib/persist-validation";
-import { ANALYST_MAX_TOKENS, ANALYST_STEP_TIMEOUT_MS, COMPLIANCE_MAX_TOKENS, COMPLIANCE_STEP_TIMEOUT_MS, GROUNDEDNESS_MAX_TOKENS, GROUNDEDNESS_STEP_TIMEOUT_MS, VOICE_TONE_MAX_TOKENS, VOICE_TONE_STEP_TIMEOUT_MS } from "./config/validation.config";
+import { ANALYST_MAX_TOKENS, ANALYST_STEP_TIMEOUT_MS, COMPLIANCE_MAX_TOKENS, COMPLIANCE_STEP_TIMEOUT_MS, GROUNDEDNESS_MAX_TOKENS, GROUNDEDNESS_STEP_TIMEOUT_MS, VOICE_TONE_MAX_TOKENS, VOICE_TONE_STEP_TIMEOUT_MS, AI_TELLS_MAX_TOKENS, AI_TELLS_STEP_TIMEOUT_MS } from "./config/validation.config";
 import { analyzeText } from "./steps/analyst";
 import { checkGroundedness, GROUNDEDNESS_CHECKER_ID, groundednessEntry } from "./steps/checkers/groundedness";
 import { checkCompliance, COMPLIANCE_CHECKER_ID, complianceEntry } from "./steps/checkers/compliance";
 import { checkVoiceTone, VOICE_TONE_CHECKER_ID, voiceToneEntry } from "./steps/checkers/voice-tone";
+import { checkAiTells, AI_TELLS_CHECKER_ID, aiTellsEntry } from "./steps/checkers/ai-tells";
 import { computeVerdict } from "./steps/checkers/verdict";
 import type { CheckerEntry } from "./steps/checkers/types";
 import { computePassportMetrics } from "./steps/analyst/metrics";
@@ -80,7 +81,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     return { validationRunId: null, passport: null, metrics, model: null, cost, error: message, checks: [], verdict: null };
   }
 
-  // --- Субагенты-чеки после аналитика (Shadow: groundedness + compliance + voice_tone) ---
+  // --- Субагенты-чеки после аналитика (Shadow: groundedness + compliance + voice_tone + ai_tells) ---
   // Семантика падения (решение владельца): упал любой субагент после всех ретраев /
   // нет бандла / дедлайн — ВЕСЬ шаг валидации падает исключением, пустых заключений
   // дальше не уходит и запись в ValidationRun не пишется. Пайплайн ловит это в своём
@@ -161,6 +162,30 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       );
     });
     checks.push(voiceToneEntry(1, voiceTone));
+
+    // Ai_tells — четвёртый чекер тем же паттерном: отдельный дедлайн, цена в общий
+    // checkerCost, запись в checks[] до computeVerdict. Бандл ему не нужен: судит
+    // только форму изложения (warn-only; две части system — base + специфичный).
+    const aiTells = await withStepDeadline(AI_TELLS_CHECKER_ID, AI_TELLS_STEP_TIMEOUT_MS, async (sig) => {
+      const base: ChatFn =
+        deps.chat ?? ((m) => chatWithFallback(m, { case: "ai_tells", temperature: 0, maxTokens: AI_TELLS_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
+      const tracked: ChatFn = async (m) => {
+        const r = await base(m);
+        checkerCost += r.cost ?? 0;
+        return r;
+      };
+      return checkAiTells(
+        { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+        tracked,
+        {
+          loadCheckerPrompt: deps.loadAiTellsPrompt,
+          loadBasePrompt: deps.loadSubAgentsBasePrompt,
+          extractJsonObject: deps.extractJsonObject,
+        },
+        1,
+      );
+    });
+    checks.push(aiTellsEntry(1, aiTells));
   } catch (e) {
     // Падение шага целиком: цена попыток не теряется, событие validated несёт ошибку
     // (с паспортом, если аналитик успел), затем честный throw наверх в catch пайплайна.

@@ -64,6 +64,16 @@ export const VOICE_TONE_MAX_TOKENS = 32000;
 // Дедлайн шага voice_tone (мс); переопределяется env, как у compliance.
 export const VOICE_TONE_STEP_TIMEOUT_MS = Number(process.env.VOICE_TONE_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
 
+// --- Чекер ai_tells (четвёртый субагент; warn-only, последний из v1-набора чекеров, без бандла) ---
+export const AI_TELLS_PROMPT_FILE = "Validation_AI_Tells_Prompt";
+
+// Вывод ai_tells: полные объяснения находок при высокой полноте обнаружения.
+// Единый лимит чекеров 32000 — решение владельца 15.12.2026.
+export const AI_TELLS_MAX_TOKENS = 32000;
+
+// Дедлайн шага ai_tells (мс); переопределяется env, как у voice_tone.
+export const AI_TELLS_STEP_TIMEOUT_MS = Number(process.env.AI_TELLS_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
+
 // Закрытый словарь severity находок чекеров (whitelist валидатора + подсказка в промте).
 export const SEVERITIES = ["high", "medium", "low"] as const;
 

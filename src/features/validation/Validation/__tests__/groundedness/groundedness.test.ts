@@ -3,18 +3,18 @@ import "dotenv/config";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { checkGroundedness } from "../steps/checkers/groundedness";
-import { computeVerdict } from "../steps/checkers/verdict";
-import { validateCheckerAnswer } from "../steps/checkers/validate";
-import { runValidation } from "../index";
-import { inputHash, saveValidationRun } from "../../lib/persist-validation";
+import { checkGroundedness } from "../../steps/checkers/groundedness";
+import { computeVerdict } from "../../steps/checkers/verdict";
+import { validateCheckerAnswer } from "../../steps/checkers/validate";
+import { runValidation } from "../../index";
+import { inputHash, saveValidationRun } from "../../../lib/persist-validation";
 import { buildMarkerRules, type MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
 import { MARKER_REFERENCES } from "@/scripts/chunking/best/llm-validating/config";
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
-import type { CheckerEntry } from "../steps/checkers/types";
-import type { TextPassport } from "../steps/analyst/types";
+import type { CheckerEntry } from "../../steps/checkers/types";
+import type { TextPassport } from "../../steps/analyst/types";
 
-const golden = JSON.parse(readFileSync(new URL("./fixtures/golden-passport.json", import.meta.url), "utf8")) as {
+const golden = JSON.parse(readFileSync(new URL("../fixtures/golden-passport.json", import.meta.url), "utf8")) as {
   text: string;
   passport: Record<string, unknown>;
 };

@@ -7,7 +7,7 @@ import type { BundleResult } from "@/features/retrieval";
 import type { EvalResult } from "@/features/retrieval/eval/types";
 import type { PipelineDeps } from "@/features/pipeline/types";
 import type { PipelineEvent } from "@/features/pipeline/events";
-import type { RunValidationOutput } from "../types/validation-flow.types";
+import type { RunValidationOutput } from "../../types/validation-flow.types";
 
 const okEval = (): EvalResult => ({
   ok: true,
