@@ -8,6 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
+Покрытие (пересчёт 15.12.2026): 151 `.md` в `docs/`; 28 автоотчётов (27 `eval/report/`
 Покрытие (пересчёт 15.12.2026): 157 `.md` в `docs/`; 32 автоотчёта (30 `eval/report/`
 + 2 `Generation/runs/`) сгруппированы в §10, остальные перечислены по точным путям в §2–§11.
 
@@ -45,6 +46,9 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
+Сводка аудита по строкам таблиц §2–§11 (124 строки, без служебного `.gitkeep`):
+✅ Актуально 12 · ✅ Реализован 10 · ⚠️ Частично устарело 26 · ⚠️ Частично реализован 17 ·
+❌ Устарело 6 · 📋 Не реализован 4 · 🗄 Архив 17 · 📦 32.
 Сводка аудита по строкам таблиц §2–§11 (123 строки, без служебного `.gitkeep`):
 ✅ Актуально 11 · ✅ Реализован 13 · ⚠️ Частично устарело 26 · ⚠️ Частично реализован 17 ·
 ❌ Устарело 6 · 📋 Не реализован 3 · 🗄 Архив 17 · 📦 33.
@@ -121,7 +125,7 @@ docs/
 - «Как генерируется пост» → `System/Generation/feature/GenerationFeature.md` (КАНОН, включая judge/cleaner).
 - «Заголовки» → `System/Generation/feature/TitleGenerationFeature.md`, парсер — `System/Generation/feature/TitleParserFeature.md`.
 - «Цены прогона» → `System/Pipeline/feature/PipelineCostsFeature.md`.
-- «Фронт/SSE» → `System/frontend/feature/FrontendPipelineFeature.md`; визуальная система «Editorial Studio» → `System/frontend/refactoring/FrontendRedesignRefactoring.md`.
+- «Фронт/SSE» → `System/frontend/feature/FrontendPipelineFeature.md`; сравнение прогонов → `System/frontend/feature/CompareRunsFeature.md`; визуальная система «Editorial Studio» → `System/frontend/refactoring/FrontendRedesignRefactoring.md`.
 - «Качество/стиль/правила» → `System/Metrics/plan/MetricsPlan.md` (план), тексты — `Info_ForGeneration/` + `Facts:Case:Best/{PILLARS,VOICE,STANDARD,GUARDRAILS}.md`.
 
 ---
@@ -249,6 +253,7 @@ docs/
 | Файл | Тип | Актуальность/реализация | Что устарело | Назначение |
 |---|---|---|---|---|
 | `System/frontend/feature/FrontendPipelineFeature.md` | Feature (канон) | ✅ Актуально | — | Техническая заметка фичи Pipeline Run (v2, 14.12.2026): SSE-контракт девяти шагов без цены и паспорта в событиях, цена из `PipelineRun.costs`, паспорт аналитика GET'ом из `ValidationRun.analysis` после `validated`, стор/localStorage, блоки ленты, копирование и HTML-снапшот, дедлайны и кап стрима 60 мин. Код — `src/features/pipeline-run/`, роуты — `src/app/api/`. |
+| `System/frontend/feature/CompareRunsFeature.md` | Feature | ✅ Актуально | — | Сравнение прогонов (15.12.2026): вкладка «Сравнение» в лаунчере (список прогонов из БД, выбор двух, список сохранённых AI-разборов из localStorage), роут `/compare?a=…&b=…` (side-by-side карточки из БД, те же блоки шагов), AI-разбор GLM 5.3 Flash (`POST /api/compare`, полные дампы прогонов, stateless на сервере; клиент — ретраи до 3 попыток, провайдер-fallback `allow_fallbacks: true`; разбор кэшируется в localStorage `cf.compare.v1` и открывается в любой момент). Read-only: `GET /api/runs`, `GET /api/runs/[id]`; бэкенд-пайплайн не трогается. Код — `src/features/pipeline-run/{server,ui/compare,model/from-db.ts,model/compare-store.ts,api/runs.ts}`, роуты — `src/app/api/{runs,compare}/`, `src/app/compare/`. |
 | `System/frontend/refactoring/FrontendRedesignRefactoring.md` | Рефакторинг (визуальный) | ✅ Актуально | — | Редизайн фронта «Editorial Studio» (14.12.2026, коммит `b1dee8f`): светлая тема — тёплая бумага `#f4f3ee`, сосновый primary `#175e4c`, Spectral (display) + Inter (UI/данные, tabular-nums), токены в `globals.css` (`@theme inline`), иконки `lucide-react`, анимации rise/reveal/pulse-dot + `prefers-reduced-motion`. Только визуал: данные, API-контракты, стор, бизнес-логика и роуты не менялись. |
 | `System/frontend/plan/FrontendPipelinePlan.md` | Plan (частично реализован) | ⚠️ Частично реализован | «в БД ничего не пишем»→пишется `PipelineRun.costs`; `cost` убран из SSE; cleaner-токены 45000 | Полный план фичи реализован с изменениями: в плане «в БД ничего не пишем» и события с `cost/totalCost` — в коде цена пишется в `PipelineRun.costs` и читается GET'ом, из SSE-событий убрана; cleaner-токены 45000 (не 15000). |
 
