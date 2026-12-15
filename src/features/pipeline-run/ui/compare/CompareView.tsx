@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { MotionConfig } from "motion/react";
 import { ArrowLeft, GitCompareArrows } from "lucide-react";
 import { fetchRunFromDb } from "../../api/runs";
 import { runFromDbToCompare, type CompareRun } from "../../model/from-db";
@@ -50,6 +51,7 @@ export function CompareView() {
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 border-b border-line bg-surface/85 backdrop-blur-md">
         <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 md:px-6">
@@ -126,5 +128,6 @@ export function CompareView() {
         ) : null}
       </div>
     </div>
+    </MotionConfig>
   );
 }

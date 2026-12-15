@@ -3,6 +3,7 @@
 // переход на /compare?a=…&b=…. Read-only: ничего не пишет в БД.
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
 import { Check, GitCompareArrows, RefreshCw, Trash2 } from "lucide-react";
 import { fetchRunsList, type RunListItem } from "../../api/runs";
 import {
@@ -125,26 +126,43 @@ export function ComparePicker() {
                 const anchorLabel = run.anchor?.topic?.trim() ? run.anchor.topic : run.anchorId;
                 return (
                   <li key={run.id}>
-                    <button
+                    <motion.button
                       type="button"
                       onClick={() => toggle(run.id)}
                       disabled={disabled}
                       aria-pressed={isSelected}
+                      whileTap={disabled ? undefined : { scale: 0.985 }}
+                      transition={{ type: "spring", stiffness: 500, damping: 35 }}
                       className={cn(
-                        "flex w-full items-center gap-3 px-3 py-2 text-left transition-colors duration-150",
+                        "flex w-full items-center gap-3 px-3 py-2 text-left transition-colors duration-200",
                         isSelected ? "bg-primary-soft/70" : "hover:bg-surface",
                         disabled && "cursor-not-allowed opacity-45",
                       )}
                     >
-                      <span
+                      <motion.span
                         aria-hidden="true"
+                        animate={isSelected ? { scale: [1, 1.35, 1] } : { scale: 1 }}
+                        transition={{ duration: 0.4, ease: "easeOut" }}
                         className={cn(
-                          "flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors",
+                          "flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors duration-200",
                           isSelected ? "border-primary bg-primary text-white" : "border-line-strong bg-surface",
                         )}
                       >
-                        {isSelected ? <Check size={11} strokeWidth={3} /> : null}
-                      </span>
+                        <AnimatePresence initial={false}>
+                          {isSelected ? (
+                            <motion.span
+                              key="check"
+                              initial={{ scale: 0, opacity: 0, rotate: -45 }}
+                              animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                              exit={{ scale: 0, opacity: 0 }}
+                              transition={{ type: "spring", stiffness: 600, damping: 28 }}
+                              className="flex"
+                            >
+                              <Check size={11} strokeWidth={3} />
+                            </motion.span>
+                          ) : null}
+                        </AnimatePresence>
+                      </motion.span>
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate font-mono text-[11px] font-semibold text-ink">{run.id}</span>
@@ -165,7 +183,7 @@ export function ComparePicker() {
                           {formatCost(sumStepCosts(run.costs as Partial<Record<string, number>> | null))}
                         </span>
                       </span>
-                    </button>
+                    </motion.button>
                   </li>
                 );
               })}
@@ -173,11 +191,22 @@ export function ComparePicker() {
           )}
         </div>
         <p className="text-[11px] tabular-nums text-ink-3" aria-live="polite">
-          {selected.length === 0
-            ? "Выбрано 0 из 2"
-            : selected.length === 1
-              ? "Выбрано 1 из 2 — выбери второй прогон"
-              : "Выбрано 2 из 2"}
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.span
+              key={selected.length}
+              initial={{ opacity: 0, y: 6, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.9 }}
+              transition={{ type: "spring", stiffness: 500, damping: 32 }}
+              className="inline-block"
+            >
+              {selected.length === 0
+                ? "Выбрано 0 из 2"
+                : selected.length === 1
+                  ? "Выбрано 1 из 2 — выбери второй прогон"
+                  : "Выбрано 2 из 2"}
+            </motion.span>
+          </AnimatePresence>
         </p>
       </div>
 
@@ -218,15 +247,17 @@ export function ComparePicker() {
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3 border-t border-line bg-primary-softer/60 px-5 py-3.5 md:px-6">
-        <button
+        <motion.button
           type="button"
           onClick={compare}
           disabled={!ready}
-          className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-primary-strong hover:shadow-md active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40"
+          whileTap={ready ? { scale: 0.97, y: 1 } : undefined}
+          transition={{ type: "spring", stiffness: 500, damping: 32 }}
+          className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors duration-200 hover:bg-primary-strong hover:shadow-md disabled:cursor-not-allowed disabled:opacity-40"
         >
           <GitCompareArrows size={15} strokeWidth={2.2} aria-hidden="true" />
           Сравнить
-        </button>
+        </motion.button>
       </div>
     </>
   );

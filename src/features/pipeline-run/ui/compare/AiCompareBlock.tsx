@@ -4,6 +4,7 @@
 // Разбор сохраняется в localStorage (cf.compare.v1) — открывается в любой момент
 // без повторного вызова GLM; «Сравнить заново» перезаписывает сохранённый.
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { motion } from "motion/react";
 import { Loader2, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { requestCompare } from "../../api/runs";
 import {
@@ -99,14 +100,16 @@ export function AiCompareBlock({ aId, bId }: { aId: string; bId: string }) {
       <div className="px-5 py-4">
         {local.phase === "idle" && !saved ? (
           <div className="flex flex-wrap items-center gap-4">
-            <button
+            <motion.button
               type="button"
               onClick={run}
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-primary-strong hover:shadow-md active:translate-y-px"
+              whileTap={{ scale: 0.97, y: 1 }}
+              transition={{ type: "spring", stiffness: 500, damping: 32 }}
+              className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors duration-200 hover:bg-primary-strong hover:shadow-md"
             >
               <Sparkles size={15} strokeWidth={2} aria-hidden="true" />
               Сравнить с GLM 5.3
-            </button>
+            </motion.button>
             <p className="max-w-md text-[11px] leading-relaxed text-ink-3">
               Отличия, что стало лучше/хуже, оценка текстов и метрик, итоговый вывод. Запрос тяжёлый — при сбое
               повторим автоматически (до 3 попыток). Разбор сохранится в этом браузере.
@@ -149,7 +152,7 @@ export function AiCompareBlock({ aId, bId }: { aId: string; bId: string }) {
         ) : null}
 
         {showDone && saved ? (
-          <div>
+          <div className="animate-reveal">
             <div className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{saved.text}</div>
             <p className="mt-4 border-t border-line pt-3 text-[10px] uppercase tracking-[0.08em] text-ink-3">
               {persistFailed

@@ -1,6 +1,7 @@
 // Лаунчер: режим (exact/random/batch), пиллар, список якорей (группы по pillar), запуск.
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Crosshair, GitCompareArrows, Layers, Play, Rocket, Shuffle } from "lucide-react";
 import type { AnchorsByPillar, Pillar, RunMode } from "../model/types";
 import { MAX_RUNS, PILLAR_LEGEND } from "../config";
@@ -8,6 +9,7 @@ import { fetchAnchors } from "../api/anchors";
 import { startRuns, type RunHandle } from "../api/sse";
 import { upsert } from "../model/store";
 import { ComparePicker } from "./compare/ComparePicker";
+import { SegmentedControl } from "./common/SegmentedControl";
 import { cn } from "@/shared/lib/utils";
 
 const PILLARS: Pillar[] = ["PROOF", "METHOD", "TRUST", "HUMAN"];
@@ -38,6 +40,7 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
   const [anchorId, setAnchorId] = useState<string>("");
   const [count, setCount] = useState(3);
   const handles = useRef<RunHandle[]>([]);
+  const anchorRingId = useId();
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -99,13 +102,35 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
         <div className="flex min-w-0 items-center gap-3">
           <div
             aria-hidden="true"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary"
+            className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary-soft text-primary"
           >
-            {tab === "run" ? <Rocket size={19} strokeWidth={1.8} /> : <GitCompareArrows size={19} strokeWidth={1.8} />}
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.span
+                key={tab}
+                initial={{ opacity: 0, rotate: -35, scale: 0.5, y: 6 }}
+                animate={{ opacity: 1, rotate: 0, scale: 1, y: 0 }}
+                exit={{ opacity: 0, rotate: 30, scale: 0.5, y: -6 }}
+                transition={{ type: "spring", stiffness: 480, damping: 30 }}
+                className="flex"
+              >
+                {tab === "run" ? <Rocket size={19} strokeWidth={1.8} /> : <GitCompareArrows size={19} strokeWidth={1.8} />}
+              </motion.span>
+            </AnimatePresence>
           </div>
           <div className="min-w-0">
             <h2 className="font-display text-base font-semibold leading-tight text-ink">
-              {tab === "run" ? "Новый прогон" : "Сравнение прогонов"}
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={tab}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.18, ease: "easeOut" }}
+                  className="inline-block"
+                >
+                  {tab === "run" ? "Новый прогон" : "Сравнение прогонов"}
+                </motion.span>
+              </AnimatePresence>
             </h2>
             <p className="text-xs text-ink-3">
               {tab === "run" ? "режим · пиллар · якорь" : "два прогона из БД · AI-разбор"}
@@ -114,36 +139,17 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 pt-3 md:px-6">
-        <div className="inline-flex gap-1 rounded-xl border border-line bg-surface-2 p-1" role="tablist" aria-label="Раздел лаунчера">
-          {(
-            [
-              { id: "run", label: "Новый прогон", icon: Rocket },
-              { id: "compare", label: "Сравнение", icon: GitCompareArrows },
-            ] as const
-          ).map((t) => {
-            const Icon = t.icon;
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setTab(t.id)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-all duration-200",
-                  active
-                    ? "bg-surface text-primary shadow-sm ring-1 ring-line-strong"
-                    : "text-ink-2 hover:text-ink",
-                )}
-              >
-                <Icon size={14} strokeWidth={2} aria-hidden="true" />
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 pb-3 pt-3 md:px-6">
+        <SegmentedControl
+          role="tablist"
+          ariaLabel="Раздел лаунчера"
+          options={[
+            { id: "run", label: "Новый прогон", icon: Rocket },
+            { id: "compare", label: "Сравнение", icon: GitCompareArrows },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
       </div>
 
       {tab === "compare" ? <ComparePicker /> : null}
@@ -153,30 +159,13 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
       <div className="space-y-4 px-5 py-5 md:px-6">
         <div className="flex flex-wrap items-center gap-3">
           <span className="w-16 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">режим</span>
-          <div className="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1" role="group" aria-label="Режим запуска">
-            {MODES.map((m) => {
-              const Icon = m.icon;
-              const active = mode === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setMode(m.id)}
-                  aria-pressed={active}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-all duration-200",
-                    active
-                      ? "bg-surface text-primary shadow-sm ring-1 ring-line-strong"
-                      : "text-ink-2 hover:text-ink",
-                  )}
-                  title={m.hint}
-                >
-                  <Icon size={14} strokeWidth={2} aria-hidden="true" />
-                  {m.label}
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedControl
+            role="group"
+            ariaLabel="Режим запуска"
+            options={MODES}
+            value={mode}
+            onChange={setMode}
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -185,7 +174,7 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
             {PILLARS.map((p) => {
               const active = pillar === p;
               return (
-                <button
+                <motion.button
                   key={p}
                   type="button"
                   onClick={() => {
@@ -193,16 +182,23 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
                     setAnchorId("");
                   }}
                   aria-pressed={active}
+                  whileTap={{ scale: 0.92 }}
+                  transition={{ type: "spring", stiffness: 500, damping: 32 }}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold tracking-wide transition-all duration-200",
+                    "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold tracking-wide transition-colors duration-200",
                     active
                       ? "border-primary/50 bg-primary-soft text-primary-strong shadow-sm"
                       : "border-line bg-surface text-ink-2 hover:border-line-strong hover:text-ink",
                   )}
                 >
-                  <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", PILLAR_DOT[p])} />
+                  <motion.span
+                    aria-hidden="true"
+                    animate={active ? { scale: [1, 1.6, 1] } : { scale: 1 }}
+                    transition={{ duration: 0.45, ease: "easeOut" }}
+                    className={cn("h-1.5 w-1.5 rounded-full", PILLAR_DOT[p])}
+                  />
                   {p}
-                </button>
+                </motion.button>
               );
             })}
           </div>
@@ -239,23 +235,33 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
                   const label = a.topic?.trim() ? a.topic : a.id;
                   const active = anchorId === a.id;
                   return (
-                    <button
+                    <motion.button
                       key={a.id}
                       type="button"
                       onClick={() => setAnchorId(a.id)}
                       aria-pressed={active}
+                      whileTap={{ scale: 0.93 }}
+                      transition={{ type: "spring", stiffness: 500, damping: 32 }}
                       className={cn(
-                        "rounded-lg border px-2 py-1 text-left text-[11px] leading-snug transition-all duration-150",
+                        "relative rounded-lg border px-2 py-1 text-left text-[11px] leading-snug transition-colors duration-200",
                         active
                           ? "border-primary/50 bg-primary-soft text-primary-strong shadow-sm"
                           : "border-line bg-surface text-ink-2 hover:border-line-strong hover:text-ink",
                       )}
                       title={a.topic ? `${a.id} · ${a.topic}` : a.id}
                     >
-                      <span>{label}</span>
-                      <span className="ml-1 tabular-nums text-ink-3">· {a.id}</span>
-                      <span className="ml-1 text-ink-3">· {a.type}</span>
-                    </button>
+                      {active ? (
+                        <motion.span
+                          layoutId={anchorRingId}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -inset-[3px] rounded-[10px] border-2 border-primary/55"
+                          transition={{ type: "spring", stiffness: 480, damping: 38 }}
+                        />
+                      ) : null}
+                      <span className="relative">{label}</span>
+                      <span className="relative ml-1 tabular-nums text-ink-3">· {a.id}</span>
+                      <span className="relative ml-1 text-ink-3">· {a.type}</span>
+                    </motion.button>
                   );
                 })
               )}
@@ -279,20 +285,22 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
               {[2, 3].map((n) => {
                 const active = count === n;
                 return (
-                  <button
+                  <motion.button
                     key={n}
                     type="button"
                     onClick={() => setCount(Math.min(n, MAX_RUNS))}
                     aria-pressed={active}
+                    whileTap={{ scale: 0.88 }}
+                    transition={{ type: "spring", stiffness: 500, damping: 30 }}
                     className={cn(
-                      "h-8 w-9 rounded-lg border text-xs font-semibold tabular-nums transition-all duration-150",
+                      "h-8 w-9 rounded-lg border text-xs font-semibold tabular-nums transition-colors duration-200",
                       active
                         ? "border-primary/50 bg-primary-soft text-primary-strong shadow-sm"
                         : "border-line bg-surface text-ink-2 hover:border-line-strong hover:text-ink",
                     )}
                   >
                     {n}
-                  </button>
+                  </motion.button>
                 );
               })}
             </div>
@@ -301,16 +309,18 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
       </div>
 
       <div className="flex flex-wrap items-center gap-3 border-t border-line bg-primary-softer/60 px-5 py-3.5 md:px-6">
-        <button
+        <motion.button
           type="button"
           onClick={start}
           disabled={mode === "exact" && (anchorsStatus !== "ready" || !anchorId)}
-          className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-primary-strong hover:shadow-md active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40"
+          whileTap={{ scale: 0.97, y: 1 }}
+          transition={{ type: "spring", stiffness: 500, damping: 32 }}
+          className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors duration-200 hover:bg-primary-strong hover:shadow-md disabled:cursor-not-allowed disabled:opacity-40"
           title={mode === "exact" && anchorsStatus === "error" ? "Сначала загрузи якоря (Повторить)" : undefined}
         >
           <Play size={15} strokeWidth={2.2} fill="currentColor" aria-hidden="true" />
           Запустить прогон
-        </button>
+        </motion.button>
       </div>
       </>
       ) : null}

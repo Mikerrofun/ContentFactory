@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { MotionConfig } from "motion/react";
 import { Download, Feather, Trash2 } from "lucide-react";
 import type { StepId } from "../model/types";
 import { formatCost, sumStepCosts } from "../config";
@@ -62,6 +63,7 @@ export function Dashboard() {
   const snapshotDisabled = snapshotBusy || (runs.length === 0 && compareCount === 0);
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 border-b border-line bg-surface/85 backdrop-blur-md">
         <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-3 px-4 py-3 md:px-6">
@@ -124,5 +126,6 @@ export function Dashboard() {
         />
       </div>
     </div>
+    </MotionConfig>
   );
 }
