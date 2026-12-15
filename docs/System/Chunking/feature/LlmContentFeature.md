@@ -51,7 +51,8 @@ export async function chatJSONWithFallback<T = unknown>(
   deps: FallbackDeps = {},
 ): Promise<ChatJSONResult<T>>
 // { data, model, fallback }. deps.primary/deps.fallback — для тестов (мок).
-// Основная: withRetry(3) → фоллбэк без ретраев → throw наверх.
+// Основная: провайдеры по одному (runProviderFallback, 15.12.2026; плохой ответ ->
+// следующий провайдер ТОЙ ЖЕ модели) → фоллбэк-модель → throw наверх.
 ```
 
 ```ts

@@ -2,7 +2,7 @@
 // Модели/лимиты берём из реестра моделей (дубли не хардкодим).
 import { getCase } from "../../../config/model-registry";
 
-// Judge: primary — DeepSeek 1214 (relace/prime); fallback — GLM 5.3 Flash (wafer/us).
+// Judge: primary — DeepSeek 1214 (relace/fp4, deepinfra/fp8); fallback — GLM 5.3 Flash (wafer/us).
 const judgeCase = getCase("retrieve");
 export const JUDGE_MODEL = judgeCase.primary.model;
 export const JUDGE_FALLBACK_MODEL = judgeCase.fallback.model;

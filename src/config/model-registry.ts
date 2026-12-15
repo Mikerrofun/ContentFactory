@@ -1,7 +1,9 @@
 // Реестр моделей OpenRouter: для каждого «случая» — primary + fallback,
-// у обеих моделей ЖЁСТКО прибит провайдер.
-// provider.order + allow_fallbacks:false → OpenRouter НЕ уводит запрос на дорогих
-// провайдеров, а пробует только перечисленные (дёшево) и падает, если все недоступны.
+// у каждой модели перечислены провайдеры в порядке попытки.
+// provider.order + allow_fallbacks:false → запрос уходит только перечисленным
+// (дёшево) провайдерам, на дорогих не уводит. Наш код (runProviderFallback)
+// дополнительно перебирает эти провайдеры по одному: плохой (пустой/не-JSON)
+// ответ ведёт к следующему провайдеру ТОЙ ЖЕ модели, и только потом — к fallback-модели.
 // Подробности/цены/провайдеры — docs/models.md. Менять модели/провайдеров — здесь.
 
 // Маршрут к провайдеру OpenRouter (provider-объект запроса).
@@ -33,12 +35,16 @@ export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "ti
 
 // Рабочие модели (только прибитые провайдеры, allow_fallbacks:false).
 // DeepSeek V4.1 Flash 1214 — основная модель кейсов generation/title/cleaner/analyst/
-// retrieve/groundedness/compliance: у неё ОДИН провайдер (Relace), маршрут — relace/prime
-// (priority tier того же Relace: вход $0.02/1M против $0.10 у обычного relace/fp4;
-// выход $0.50, cache read $0.015). Подробнее — docs/models.md.
+// retrieve/groundedness/compliance: маршруты — обычный Relace (relace/fp4; вход $0.08,
+// выход $0.10) первым и DeepInfra (deepinfra/fp8; вход $0.098/1M, выход $0.294 —
+// live-цена со скидкой 51%) фолбэком. Порядок поменян решением владельца 15.12.2026:
+// на полном паспорте аналитика DeepInfra стабильно отвечала 380–448с пустыми/
+// не-JSON ответами и залипала батч, а Relace fp4 проходил заметно живее.
+// Priority-маршрут relace/prime убран тем же решением.
+// Подробнее — docs/models.md.
 const DEEPSEEK_1214: ModelSpec = {
   model: "deepseek/deepseek-v4.1-flash-1214",
-  provider: { order: ["relace/prime"], allow_fallbacks: false },
+  provider: { order: ["relace/fp4", "deepinfra/fp8"], allow_fallbacks: false },
 };
 const DEEPSEEK: ModelSpec = {
   model: "deepseek/deepseek-v4.1-flash-1017",
@@ -76,7 +82,7 @@ export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   // Чекер groundedness: primary DeepSeek 1214, запасной — GLM 5.3 Flash.
   groundedness: { primary: DEEPSEEK_1214, fallback: GLM },
   // Чекер compliance валидации — отдельный кейс (решение владельца): primary —
-  // новый DeepSeek 1214 (relace/prime), fallback — прежний DeepSeek 1017
+  // новый DeepSeek 1214 (relace/fp4, deepinfra/fp8), fallback — прежний DeepSeek 1017
   // (sail-research, cohere). Меняется независимо от groundedness.
   compliance: { primary: DEEPSEEK_1214, fallback: DEEPSEEK },
 };

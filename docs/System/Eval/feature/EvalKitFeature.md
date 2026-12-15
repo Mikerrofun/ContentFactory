@@ -84,10 +84,12 @@ export async function evalChatJSON(messages, opts) {
 }
 
 export async function evalChatJSONWithFallback(messages, opts, deps) {
-  try { /* primary через withRetry(3) */ return { data, model: JUDGE_MODEL, fallback: false, cost }; }
+  // Провайдеры каждой модели — по одному (runProviderFallback, 15.12.2026):
+  // пустой/не-JSON ответ провайдера -> следующий провайдер ТОЙ ЖЕ модели.
+  try { /* primary: провайдеры по одному, внутри провайдера withRetry(3) на retryable */ return { data, model: JUDGE_MODEL, fallback: false, cost }; }
   catch (err) {
-    // fallback получает копию messages + контекст ошибки и тоже идёт через withRetry(3)
-    const fallbackMessages = [...messages, { role: "user", content: `Основная модель ${JUDGE_MODEL} не ответила после 3 попыток: ${reason}. Выполни задачу и верни строго JSON.` }];
+    // fallback-модель получает копию messages + контекст ошибки; у неё своя лесенка провайдеров
+    const fallbackMessages = [...messages, { role: "user", content: `Основная модель ${JUDGE_MODEL} не ответила после перебора провайдеров: ${reason}. Выполни задачу и верни строго JSON.` }];
     return { data, model: JUDGE_FALLBACK_MODEL, fallback: true, cost };
   }
 }
