@@ -49,11 +49,20 @@ function renderBody(run: CompareRun, stepId: StepId) {
   }
 }
 
-export function CompareRunCard({ run, label }: { run: CompareRun; label: "A" | "B" }) {
+export function CompareRunCard({
+  run,
+  label,
+  expandAll = false,
+}: {
+  run: CompareRun;
+  label: "A" | "B";
+  // Снапшот: рендерим все шаги сразу — в статике React не раскроет их по клику.
+  expandAll?: boolean;
+}) {
   const { state } = run;
   const [expanded, setExpanded] = useState<Record<StepId, boolean>>(() => {
     const init = {} as Record<StepId, boolean>;
-    for (const stepId of STEP_ORDER) init[stepId] = stepId === "final";
+    for (const stepId of STEP_ORDER) init[stepId] = expandAll || stepId === "final";
     return init;
   });
   const st = dbStatusMeta(run.dbStatus);

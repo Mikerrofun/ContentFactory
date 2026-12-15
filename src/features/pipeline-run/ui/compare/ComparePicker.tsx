@@ -82,15 +82,13 @@ export function ComparePicker() {
 
   return (
     <>
-      <div className="space-y-3 px-5 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[11px] text-ink-3">
-            Все прогоны из БД · выбери два — откроется сравнение side-by-side с AI-разбором
-          </p>
+      <div className="space-y-3 px-5 py-5 md:px-6">
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 text-[11px] text-ink-3">Все прогоны из БД · выбери два</p>
           <button
             type="button"
             onClick={reload}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1 text-[11px] font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1 text-[11px] font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
             title="Обновить список"
             aria-label="Обновить список прогонов"
           >
@@ -174,17 +172,17 @@ export function ComparePicker() {
             </ul>
           )}
         </div>
-        <p className="text-[11px] text-ink-3" aria-live="polite">
+        <p className="text-[11px] tabular-nums text-ink-3" aria-live="polite">
           {selected.length === 0
-            ? "Ничего не выбрано"
+            ? "Выбрано 0 из 2"
             : selected.length === 1
-              ? "Выбран 1 из 2 — выбери второй прогон"
+              ? "Выбрано 1 из 2 — выбери второй прогон"
               : "Выбрано 2 из 2"}
         </p>
       </div>
 
       {saved.length > 0 ? (
-        <div className="border-t border-line px-5 py-3">
+        <div className="border-t border-line px-5 py-4 md:px-6">
           <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-ink-3">
             Сохранённые разборы · {saved.length}
           </p>
@@ -219,7 +217,7 @@ export function ComparePicker() {
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-line bg-primary-softer/60 px-5 py-3">
+      <div className="flex flex-wrap items-center gap-3 border-t border-line bg-primary-softer/60 px-5 py-3.5 md:px-6">
         <button
           type="button"
           onClick={compare}
@@ -229,7 +227,6 @@ export function ComparePicker() {
           <GitCompareArrows size={15} strokeWidth={2.2} aria-hidden="true" />
           Сравнить
         </button>
-        <span className="text-[11px] text-ink-3">Откроется /compare — side-by-side + AI-разбор (GLM 5.3)</span>
       </div>
     </>
   );

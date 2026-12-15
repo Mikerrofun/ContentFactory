@@ -7,7 +7,6 @@ import { MAX_RUNS, PILLAR_LEGEND } from "../config";
 import { fetchAnchors } from "../api/anchors";
 import { startRuns, type RunHandle } from "../api/sse";
 import { upsert } from "../model/store";
-import { Badge } from "./common/Badge";
 import { ComparePicker } from "./compare/ComparePicker";
 import { cn } from "@/shared/lib/utils";
 
@@ -96,29 +95,26 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
       data-snapshot-hide
       aria-label="Запуск нового прогона"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 md:px-6">
+        <div className="flex min-w-0 items-center gap-3">
           <div
             aria-hidden="true"
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary"
           >
             {tab === "run" ? <Rocket size={19} strokeWidth={1.8} /> : <GitCompareArrows size={19} strokeWidth={1.8} />}
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 className="font-display text-base font-semibold leading-tight text-ink">
               {tab === "run" ? "Новый прогон" : "Сравнение прогонов"}
             </h2>
             <p className="text-xs text-ink-3">
-              {tab === "run"
-                ? "Режим, пиллар и якорь — карточки наполнятся в реальном времени"
-                : "Два прогона из БД — side-by-side и AI-разбор"}
+              {tab === "run" ? "режим · пиллар · якорь" : "два прогона из БД · AI-разбор"}
             </p>
           </div>
         </div>
-        <Badge tone="neutral">{tab === "run" ? `до ${MAX_RUNS} карточек · SSE` : "2 прогона · БД"}</Badge>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 pt-3">
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 pt-3 md:px-6">
         <div className="inline-flex gap-1 rounded-xl border border-line bg-surface-2 p-1" role="tablist" aria-label="Раздел лаунчера">
           {(
             [
@@ -154,7 +150,7 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
 
       {tab === "run" ? (
       <>
-      <div className="space-y-4 px-5 py-4">
+      <div className="space-y-4 px-5 py-5 md:px-6">
         <div className="flex flex-wrap items-center gap-3">
           <span className="w-16 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">режим</span>
           <div className="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1" role="group" aria-label="Режим запуска">
@@ -226,7 +222,7 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
                 <span className="px-1 py-1 text-xs text-ink-3">Загрузка якорей…</span>
               ) : anchorsStatus === "error" ? (
                 <span className="flex flex-wrap items-center gap-2 px-1 py-1 text-xs text-error" role="alert">
-                  <span>Не удалось загрузить якоря: {anchorsError ?? "неизвестная ошибка"}</span>
+                  <span>Не удалось загрузить якоря — БД недоступна.</span>
                   <button
                     type="button"
                     onClick={retryAnchors}
@@ -265,9 +261,13 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
               )}
             </div>
             {anchorsStatus === "error" ? (
-              <div className="mt-1.5 text-[11px] text-ink-3">
-                Если повтор не помогает — проверь доступность БД (Supabase pooler), затем снова «Повторить».
-              </div>
+              <details className="mt-1.5 text-[11px] text-ink-3">
+                <summary className="cursor-pointer select-none hover:text-ink-2">Подробности ошибки</summary>
+                <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface-2/60 p-2 font-mono text-[10px] leading-relaxed text-ink-2">
+                  {anchorsError ?? "неизвестная ошибка"}
+                </pre>
+                <p className="mt-1.5">Если повтор не помогает — проверь доступность БД (Supabase pooler), затем снова «Повторить».</p>
+              </details>
             ) : null}
           </div>
         ) : null}
@@ -300,7 +300,7 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-line bg-primary-softer/60 px-5 py-3">
+      <div className="flex flex-wrap items-center gap-3 border-t border-line bg-primary-softer/60 px-5 py-3.5 md:px-6">
         <button
           type="button"
           onClick={start}
@@ -311,7 +311,6 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
           <Play size={15} strokeWidth={2.2} fill="currentColor" aria-hidden="true" />
           Запустить прогон
         </button>
-        <span className="text-[11px] text-ink-3">Прогон стримится по SSE — шаги раскрываются по мере готовности</span>
       </div>
       </>
       ) : null}

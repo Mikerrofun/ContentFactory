@@ -16,7 +16,7 @@ export function RunGrid({
 }) {
   if (runs.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong bg-surface/60 px-6 py-16 text-center">
+      <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong bg-surface/60 px-6 py-20 text-center">
         <div
           aria-hidden="true"
           className="flex h-14 w-14 items-center justify-center rounded-2xl bg-surface-2 text-ink-3"
@@ -24,7 +24,7 @@ export function RunGrid({
           <Inbox size={26} strokeWidth={1.5} />
         </div>
         <div className="font-display text-lg font-semibold text-ink">Прогонов пока нет</div>
-        <p className="max-w-md text-sm leading-relaxed text-ink-3">
+        <p className="max-w-md text-balance text-sm leading-relaxed text-ink-3">
           Запусти прогон — карточки появятся здесь и будут наполняться в реальном времени.
         </p>
       </div>
