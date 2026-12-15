@@ -74,6 +74,16 @@ export const AI_TELLS_MAX_TOKENS = 32000;
 // Дедлайн шага ai_tells (мс); переопределяется env, как у voice_tone.
 export const AI_TELLS_STEP_TIMEOUT_MS = Number(process.env.AI_TELLS_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
 
+// --- Чекер structure (пятый субагент; warn-only, без бандла, две части system как ai_tells) ---
+export const STRUCTURE_PROMPT_FILE = "Validation_Structure_Prompt";
+
+// Вывод structure: полные объяснения находок при высокой полноте обнаружения.
+// Лимит 64000 (НЕ единый 32000 соседей) — прямое указание владельца 16.12.2026.
+export const STRUCTURE_MAX_TOKENS = 64000;
+
+// Дедлайн шага structure (мс); переопределяется env, как у ai_tells.
+export const STRUCTURE_STEP_TIMEOUT_MS = Number(process.env.STRUCTURE_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
+
 // Закрытый словарь severity находок чекеров (whitelist валидатора + подсказка в промте).
 export const SEVERITIES = ["high", "medium", "low"] as const;
 

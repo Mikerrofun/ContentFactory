@@ -12,6 +12,7 @@ const FILES: { name: string; path: string }[] = [
   { name: "Validation_Compliance_Prompt", path: "docs/Info_ForGeneration/Validation_Compliance_Prompt.md" },
   { name: "Validation_Voice_Tone_Prompt", path: "docs/Info_ForGeneration/Validation_Voice_Tone_Prompt.md" },
   { name: "Validation_AI_Tells_Prompt", path: "docs/Info_ForGeneration/Validation_AI_Tells_Prompt.md" },
+  { name: "Validation_Structure_Prompt", path: "docs/Info_ForGeneration/Validation_Structure_Prompt.md" },
 ];
 
 async function main() {
