@@ -152,6 +152,15 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
         />
       </div>
 
+      {/* Контент вкладки: при переключении мягко проявляется, а не подменяется резко */}
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={tab}
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -8, transition: { duration: 0.16, ease: "easeIn" } }}
+          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+        >
       {tab === "compare" ? <ComparePicker /> : null}
 
       {tab === "run" ? (
@@ -324,6 +333,8 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
       </div>
       </>
       ) : null}
+        </motion.div>
+      </AnimatePresence>
     </section>
   );
 }

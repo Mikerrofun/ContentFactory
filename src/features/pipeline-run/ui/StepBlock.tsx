@@ -103,10 +103,16 @@ export function StepBlock({
             className="overflow-hidden"
           >
             <div className="border-t border-line">
-              <div className="flex items-center justify-end px-4 pt-3" data-copy-skip>
-                <CopyButton />
-              </div>
-              {children}
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3, delay: 0.09, ease: "easeOut" }}
+              >
+                <div className="flex items-center justify-end px-4 pt-3" data-copy-skip>
+                  <CopyButton />
+                </div>
+                {children}
+              </motion.div>
             </div>
           </motion.div>
         ) : null}
