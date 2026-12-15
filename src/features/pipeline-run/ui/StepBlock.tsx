@@ -1,5 +1,6 @@
 // Блок шага: статус + раскрытие + цена.
 import type { ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight } from "lucide-react";
 import type { StepId, StepStatus } from "../model/types";
 import { formatCost, STEP_LABELS } from "../config";
@@ -91,14 +92,31 @@ export function StepBlock({
           ) : null}
         </span>
       </button>
-      {expanded && clickable ? (
-        <div className="animate-reveal border-t border-line">
-          <div className="flex items-center justify-end px-4 pt-3" data-copy-skip>
-            <CopyButton />
-          </div>
-          {children}
-        </div>
-      ) : null}
+      <AnimatePresence initial={false}>
+        {expanded && clickable ? (
+          <motion.div
+            key="step-body"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <div className="border-t border-line">
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3, delay: 0.09, ease: "easeOut" }}
+              >
+                <div className="flex items-center justify-end px-4 pt-3" data-copy-skip>
+                  <CopyButton />
+                </div>
+                {children}
+              </motion.div>
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

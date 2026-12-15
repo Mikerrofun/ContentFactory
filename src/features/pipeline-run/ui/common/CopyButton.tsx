@@ -5,6 +5,7 @@
 // В статичном снапшоте React не работает — там ту же кнопку обслуживает
 // inline-скрипт из lib/copy-script.ts (по атрибуту data-copy-btn).
 import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Check, Copy, X } from "lucide-react";
 import { copyBlockText } from "../../lib/copy";
 
@@ -54,7 +55,18 @@ export function CopyButton({
       title={ariaLabel}
       aria-label={ariaLabel}
     >
-      <Icon size={12} strokeWidth={2} aria-hidden="true" />
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={state}
+          initial={{ scale: 0.4, opacity: 0, rotate: -30 }}
+          animate={{ scale: 1, opacity: 1, rotate: 0 }}
+          exit={{ scale: 0.4, opacity: 0, rotate: 30 }}
+          transition={{ type: "spring", stiffness: 600, damping: 28 }}
+          className="flex"
+        >
+          <Icon size={12} strokeWidth={2} aria-hidden="true" />
+        </motion.span>
+      </AnimatePresence>
       {state === "idle" ? label : STATE_LABELS[state]}
     </button>
   );

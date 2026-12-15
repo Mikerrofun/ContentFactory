@@ -64,7 +64,7 @@ function ErrorBanner({ message }: { message: string }) {
   return (
     <div
       role="alert"
-      className="flex items-start justify-between gap-2 border-b border-warning/25 bg-warning-soft px-4 py-2 text-xs leading-relaxed text-warning"
+      className="animate-reveal flex items-start justify-between gap-2 border-b border-warning/25 bg-warning-soft px-4 py-2 text-xs leading-relaxed text-warning"
     >
       <span className="flex min-w-0 items-start gap-2">
         <Info size={13} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden="true" />

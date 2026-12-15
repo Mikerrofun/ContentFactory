@@ -1,0 +1,327 @@
+// Маппинг прогона из БД (GET /api/runs/[id]) в view-модель для /compare.
+// Чистые функции, без fetch — сеть живёт в api/runs.ts.
+import type {
+  BundleData,
+  ContextChunkView,
+  DraftView,
+  DraftsData,
+  FinalData,
+  JudgeData,
+  Pillar,
+  RunState,
+  StepCosts,
+  StepId,
+  StepStatus,
+  TitleData,
+  TraceStage,
+  ValidationData,
+} from "./types";
+import { STEP_ORDER } from "../config";
+import { normalizeEntry } from "../api/validation";
+
+// Зеркало RunFromDbPayload из server/run-from-db.ts (фронт бэкенд не импортирует).
+export interface RunFromDb {
+  id: string;
+  type: string;
+  anchorId: string | null;
+  topic: string | null;
+  format: string | null;
+  status: string;
+  error: string | null;
+  costs: unknown;
+  createdAt: string;
+  anchor: { id: string; type: string; topic: string | null } | null;
+  bundle: {
+    context: string;
+    chunks: unknown;
+    composition: unknown;
+    counters: unknown;
+    proxy: unknown;
+    truncated: boolean;
+    trace: unknown;
+  } | null;
+  eval: {
+    coherence: number | null;
+    coverage: number | null;
+    legibility: number | null;
+    noise: number | null;
+    composite: number | null;
+    reasoning: unknown;
+    judgeModel: string | null;
+    error: boolean;
+    errorMsg: string | null;
+  } | null;
+  post: {
+    title: string;
+    body: string;
+    model: string;
+    fallback: boolean;
+    status: string;
+    promptDraft: string | null;
+    prompt: string | null;
+    promptFiles: Array<{ name: string; version: string }>;
+    draftJudge: {
+      winnerLabel: string;
+      promptFileVersion: string;
+      drafts: unknown;
+      steps: Array<{
+        step: number;
+        leftLabel: string;
+        rightLabel: string;
+        winnerLabel: string;
+        justification: string;
+      }>;
+    } | null;
+  } | null;
+  validation: {
+    analysis: unknown;
+    checks: unknown;
+    verdict: string | null;
+    summary: unknown;
+  } | null;
+}
+
+export interface CompareRun {
+  state: RunState;
+  anchor: RunFromDb["anchor"];
+  createdAt: string;
+  dbStatus: string;
+  promptDraft: string | null;
+  prompt: string | null;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function asNumber(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function asNumberRecord(v: unknown): Record<string, number> {
+  if (!isRecord(v)) return {};
+  const out: Record<string, number> = {};
+  for (const [k, val] of Object.entries(v)) {
+    const n = asNumber(val);
+    if (n !== null) out[k] = n;
+  }
+  return out;
+}
+
+function asStringRecord(v: unknown): Record<string, string> | null {
+  if (!isRecord(v)) return null;
+  const out: Record<string, string> = {};
+  for (const [k, val] of Object.entries(v)) {
+    if (typeof val === "string") out[k] = val;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function normalizeChunks(v: unknown): ContextChunkView[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((c) => {
+    if (!isRecord(c) || typeof c.id !== "string") return [];
+    return [{
+      id: c.id,
+      type: typeof c.type === "string" ? c.type : "",
+      role: typeof c.role === "string" ? c.role : "",
+      score: asNumber(c.score) ?? 0,
+    }];
+  });
+}
+
+function normalizeProxy(v: unknown): BundleData["proxy"] {
+  const rec = isRecord(v) ? v : {};
+  return {
+    typeCoverage: asNumber(rec.typeCoverage) ?? 0,
+    perType: asNumberRecord(rec.perType),
+    nearDupSurvived: asNumber(rec.nearDupSurvived) ?? 0,
+    paragraphDupSurvived: asNumber(rec.paragraphDupSurvived) ?? 0,
+  };
+}
+
+function normalizeTrace(v: unknown): TraceStage[] | null {
+  if (!Array.isArray(v)) return null;
+  const stages = v.flatMap((s) => {
+    if (!isRecord(s) || typeof s.stage !== "string") return [];
+    const items = Array.isArray(s.items)
+      ? s.items.flatMap((it) => {
+          if (!isRecord(it) || typeof it.id !== "string") return [];
+          return [{
+            id: it.id,
+            type: typeof it.type === "string" ? it.type : "",
+            score: asNumber(it.score) ?? 0,
+          }];
+        })
+      : [];
+    return [{ stage: s.stage, items }];
+  });
+  return stages.length > 0 ? stages : null;
+}
+
+function normalizeDrafts(v: unknown): DraftView[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((d) => {
+    if (!isRecord(d) || typeof d.label !== "string") return [];
+    return [{
+      label: d.label,
+      angleId: typeof d.angleId === "string" ? d.angleId : "",
+      pillars: Array.isArray(d.pillars) ? d.pillars.filter((p): p is string => typeof p === "string") : [],
+      text: typeof d.text === "string" ? d.text : "",
+      temperature: asNumber(d.temperature) ?? 0,
+      instruction: typeof d.instruction === "string" ? d.instruction : "",
+      model: typeof d.model === "string" ? d.model : "",
+      fallback: d.fallback === true,
+    }];
+  });
+}
+
+// Легенда (пиллар → углы) в БД не хранится — восстанавливаем из драфтов.
+function deriveLegend(drafts: DraftView[]): Record<string, string[]> {
+  const legend: Record<string, string[]> = {};
+  for (const d of drafts) {
+    for (const p of d.pillars) {
+      const list = legend[p] ?? (legend[p] = []);
+      if (d.angleId && !list.includes(d.angleId)) list.push(d.angleId);
+    }
+  }
+  return legend;
+}
+
+function normalizeCosts(v: unknown): StepCosts {
+  const rec = isRecord(v) ? v : {};
+  const out: StepCosts = {};
+  for (const key of ["eval", "cleaned", "drafts", "judge", "title", "validation"] as const) {
+    const n = asNumber(rec[key]);
+    if (n !== null) out[key] = n;
+  }
+  return out;
+}
+
+function lastAnalysisEntry(analysis: unknown): unknown {
+  if (!Array.isArray(analysis) || analysis.length === 0) return null;
+  return analysis[analysis.length - 1] ?? null;
+}
+
+function normalizeValidation(raw: RunFromDb["validation"]): ValidationData | null {
+  if (!raw) return null;
+  const entry = normalizeEntry(lastAnalysisEntry(raw.analysis), raw.checks, raw.verdict);
+  if (!entry) return null;
+  return {
+    model: entry.model,
+    cost: entry.cost,
+    hasPassport: !!entry.passport,
+    error: null,
+    passport: entry.passport,
+    checks: entry.checks,
+    verdict: entry.verdict,
+    promptVersion: entry.promptVersion,
+    round: entry.round,
+    fetchState: "loaded",
+    fetchError: null,
+  };
+}
+
+const PILLARS: Pillar[] = ["PROOF", "METHOD", "TRUST", "HUMAN"];
+
+function normalizePillar(type: string): Pillar {
+  const upper = type.toUpperCase() as Pillar;
+  return PILLARS.includes(upper) ? upper : "PROOF";
+}
+
+export function runFromDbToCompare(raw: RunFromDb): CompareRun {
+  const steps: RunState["steps"] = {};
+  const stepStatus = {} as Record<StepId, StepStatus>;
+  const failed = raw.status === "failed";
+  const mark = (stepId: StepId, present: boolean) => {
+    stepStatus[stepId] = present ? "done" : failed ? "error" : "pending";
+  };
+
+  if (raw.bundle) {
+    steps.bundle = {
+      context: raw.bundle.context,
+      chunks: normalizeChunks(raw.bundle.chunks),
+      composition: asNumberRecord(raw.bundle.composition),
+      counters: asNumberRecord(raw.bundle.counters),
+      proxy: normalizeProxy(raw.bundle.proxy),
+      truncated: raw.bundle.truncated,
+      trace: normalizeTrace(raw.bundle.trace),
+    };
+  }
+  mark("bundle", !!steps.bundle);
+
+  if (raw.eval) {
+    steps.eval = {
+      coherence: raw.eval.coherence,
+      coverage: raw.eval.coverage,
+      legibility: raw.eval.legibility,
+      noise: raw.eval.noise,
+      composite: raw.eval.composite,
+      reasoning: asStringRecord(raw.eval.reasoning),
+      judgeModel: raw.eval.judgeModel,
+      error: raw.eval.error ? (raw.eval.errorMsg ?? "eval judge упал") : null,
+    };
+  }
+  mark("eval", !!steps.eval);
+
+  if (raw.post) {
+    steps.assembled = { promptFiles: raw.post.promptFiles };
+  }
+  mark("assembled", !!steps.assembled);
+
+  // Cleaned: diff-блоки в БД не хранятся — шаг рендерится отдельным блоком (promptDraft vs prompt).
+  mark("cleaned", !!(raw.post?.prompt || raw.post?.promptDraft));
+
+  if (raw.post?.draftJudge) {
+    const drafts = normalizeDrafts(raw.post.draftJudge.drafts);
+    steps.drafts = { legend: deriveLegend(drafts), drafts } satisfies DraftsData;
+    steps.judge = {
+      winnerLabel: raw.post.draftJudge.winnerLabel,
+      promptFileVersion: raw.post.draftJudge.promptFileVersion,
+      steps: raw.post.draftJudge.steps,
+    } satisfies JudgeData;
+  }
+  mark("drafts", !!steps.drafts);
+  mark("judge", !!steps.judge);
+
+  if (raw.post) {
+    steps.title = { title: raw.post.title, model: raw.post.model, files: raw.post.promptFiles } satisfies TitleData;
+    steps.final = {
+      title: raw.post.title,
+      body: raw.post.body,
+      model: raw.post.model,
+      fallback: raw.post.fallback,
+      status: "done",
+    } satisfies FinalData;
+  }
+  mark("title", !!steps.title);
+  mark("final", !!steps.final);
+
+  const validation = normalizeValidation(raw.validation);
+  if (validation) steps.validation = validation;
+  mark("validation", !!steps.validation);
+
+  // На случай рассинхрона STEP_ORDER и mark(): все шаги должны иметь статус.
+  for (const stepId of STEP_ORDER) {
+    if (!stepStatus[stepId]) stepStatus[stepId] = "pending";
+  }
+
+  return {
+    state: {
+      runId: raw.id,
+      mode: "exact", // в БД режим не хранится; в /compare не показывается
+      pillar: normalizePillar(raw.type),
+      anchorId: raw.anchorId,
+      status: raw.status === "generated" ? "done" : failed ? "error" : "running",
+      error: raw.error,
+      costs: normalizeCosts(raw.costs),
+      steps,
+      stepStatus,
+    },
+    anchor: raw.anchor,
+    createdAt: raw.createdAt,
+    dbStatus: raw.status,
+    promptDraft: raw.post?.promptDraft ?? null,
+    prompt: raw.post?.prompt ?? null,
+  };
+}
