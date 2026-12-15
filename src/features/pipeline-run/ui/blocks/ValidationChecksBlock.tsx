@@ -20,6 +20,7 @@ const CHECKER_LABELS: Record<string, string> = {
   compliance: "Проверка обещаний и ограничений",
   voice_tone: "Тон и разговорность формулировок",
   ai_tells: "Признаки машинного письма",
+  structure: "Структурная целостность хода мысли",
 };
 
 export function ValidationChecksBlock({

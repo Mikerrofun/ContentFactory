@@ -273,34 +273,43 @@ test("checkAiTells: без заголовка даже при title в пасп�
 
 
 // Маршрутизатор mock-chat сквозных тестов: аналитик (SYSTEM-PROMPT) -> groundedness
-// (SPECIFIC-PROMPT, без GUARDRAILS/VOICE-TONE/AI-TELLS) -> compliance (GUARDRAILS-TEXT)
-// -> voice_tone -> ai_tells (AI-TELLS-PROMPT).
+// (SPECIFIC-PROMPT, без GUARDRAILS/VOICE-TONE/AI-TELLS/STRUCTURE) -> compliance (GUARDRAILS-TEXT)
+// -> voice_tone -> ai_tells (AI-TELLS-PROMPT) -> structure (STRUCTURE-PROMPT, чистый).
 function orchestratorChat(aiTells: "clean" | "garbage"): ChatFn {
   return async (messages) => {
     const sys = messages[0].content;
     if (/SYSTEM-PROMPT/.test(sys)) {
       return { text: JSON.stringify(golden.passport), model: "analyst-m", fallback: false, cost: 0.01 };
     }
+    if (/STRUCTURE-PROMPT/.test(sys)) {
+      assert.doesNotMatch(sys, /GUARDRAILS-TEXT/, "третьей части system у structure нет");
+      assert.doesNotMatch(sys, /AI-TELLS-PROMPT/, "чужих специфичных промтов в system нет");
+      return { text: JSON.stringify({ checkerId: "structure", score: 1.0, issues: [] }), model: "struct-m", fallback: false, cost: 0.01 };
+    }
     if (/AI-TELLS-PROMPT/.test(sys)) {
       assert.doesNotMatch(sys, /GUARDRAILS-TEXT/, "третьей части system у ai_tells нет");
       assert.doesNotMatch(sys, /VOICE-TONE-PROMPT/, "чужих специфичных промтов в system нет");
+      assert.doesNotMatch(sys, /STRUCTURE-PROMPT/);
       if (aiTells === "garbage") return { text: "мусор без json", model: "tells-m", fallback: false, cost: 0.01 };
       return { text: JSON.stringify(cleanConclusion), model: "tells-m", fallback: false, cost: 0.01 };
     }
     if (/VOICE-TONE-PROMPT/.test(sys)) {
       assert.doesNotMatch(sys, /GUARDRAILS-TEXT/, "третьей части system у voice_tone нет");
       assert.doesNotMatch(sys, /AI-TELLS-PROMPT/);
+      assert.doesNotMatch(sys, /STRUCTURE-PROMPT/);
       return { text: JSON.stringify({ checkerId: "voice_tone", score: 1.0, issues: [] }), model: "voice-m", fallback: false, cost: 0.01 };
     }
     if (/GUARDRAILS-TEXT/.test(sys)) {
       assert.doesNotMatch(sys, /VOICE-TONE-PROMPT/);
       assert.doesNotMatch(sys, /AI-TELLS-PROMPT/);
+      assert.doesNotMatch(sys, /STRUCTURE-PROMPT/);
       return { text: JSON.stringify({ checkerId: "compliance", score: 1.0, issues: [] }), model: "compliance-m", fallback: false, cost: 0.01 };
     }
     assert.match(sys, /BASE-PROMPT/);
     assert.doesNotMatch(sys, /GUARDRAILS-TEXT/);
     assert.doesNotMatch(sys, /VOICE-TONE-PROMPT/);
     assert.doesNotMatch(sys, /AI-TELLS-PROMPT/);
+    assert.doesNotMatch(sys, /STRUCTURE-PROMPT/);
     return { text: JSON.stringify({ checkerId: "groundedness", score: 0.85, issues: [] }), model: "grounded-m", fallback: false, cost: 0.01 };
   };
 }
@@ -317,6 +326,7 @@ function skillsDeps(
     loadGuardrails: async () => ({ text: "GUARDRAILS-TEXT", version: "4" }),
     loadVoiceTonePrompt: async () => ({ text: "VOICE-TONE-PROMPT", version: "1" }),
     loadAiTellsPrompt: async () => ({ text: "AI-TELLS-PROMPT", version: "1" }),
+    loadStructurePrompt: async () => ({ text: "STRUCTURE-PROMPT", version: "1" }),
     loadSubAgentsBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
     persistValidationRun,
     recordCost,
@@ -334,10 +344,10 @@ const e2eInput = {
   bundleContext: "БАНДЛ: 18 000 и 70 000 есть.",
 };
 
-// 5. Сквозной runValidation: аналитик (golden) -> groundedness -> compliance -> voice_tone -> ai_tells,
-// четыре entry в checks[] (аналитик — в analysis[]), persist один раз,
+// 5. Сквозной runValidation: аналитик (golden) -> groundedness -> compliance -> voice_tone -> ai_tells -> structure,
+// пять entry в checks[] (аналитик — в analysis[]), persist один раз,
 // цена всех шагов в одном recordCost.
-test("runValidation: groundedness + compliance + voice_tone + ai_tells в checks[], вердикт pass, persist один раз, цена одним recordCost", async () => {
+test("runValidation: groundedness + compliance + voice_tone + ai_tells + structure в checks[], вердикт pass, persist один раз, цена одним recordCost", async () => {
   let persistedChecks: CheckerEntry[] = [];
   let persistedVerdict: string | null = null;
   let persistCalls = 0;
@@ -358,16 +368,17 @@ test("runValidation: groundedness + compliance + voice_tone + ai_tells в checks
 
   assert.equal(out.validationRunId, "vr1");
   assert.equal(persistCalls, 1, "persistValidationRun вызван ровно один раз");
-  assert.equal(persistedChecks.length, 4, "groundedness + compliance + voice_tone + ai_tells");
+  assert.equal(persistedChecks.length, 5, "groundedness + compliance + voice_tone + ai_tells + structure");
   assert.equal(persistedChecks[0].checkerId, "groundedness");
   assert.equal(persistedChecks[1].checkerId, "compliance");
   assert.equal(persistedChecks[2].checkerId, "voice_tone");
   assert.equal(persistedChecks[3].checkerId, "ai_tells");
+  assert.equal(persistedChecks[4].checkerId, "structure");
   assert.equal(persistedVerdict, "pass");
   assert.equal(out.verdict, "pass");
   assert.equal(costs.length, 1);
   assert.equal(costs[0][0], "validation");
-  assert.ok(costs[0][1] >= 0.05, `цена аналитика+всех чекеров в одном recordCost, получено ${costs[0][1]}`);
+  assert.ok(costs[0][1] >= 0.06, `цена аналитика+всех чекеров в одном recordCost, получено ${costs[0][1]}`);
 });
 
 // 5b. Падение ai_tells после ретраев в сквозном прогоне: весь шаг падает исключением,
