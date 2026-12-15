@@ -36,7 +36,7 @@ export const SUBAGENTS_BASE_PROMPT_FILE = "Validation_SubAgents_Base_Prompt";
 export const GROUNDEDNESS_PROMPT_FILE = "Validation_Groundedness_Prompt";
 
 // Вывод чекера: полные объяснения находок длиннее, чем у судьи, но короче паспорта.
-export const GROUNDEDNESS_MAX_TOKENS = 16000;
+export const GROUNDEDNESS_MAX_TOKENS = 32000;
 
 // Дедлайн шага чекера (мс); переопределяется env, как ANALYST_STEP_TIMEOUT_MS.
 export const GROUNDEDNESS_STEP_TIMEOUT_MS = Number(process.env.GROUNDEDNESS_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
@@ -49,10 +49,20 @@ export const COMPLIANCE_PROMPT_FILE = "Validation_Compliance_Prompt";
 export const GUARDRAILS_FILE = "GUARDRAILS";
 
 // Вывод compliance: полные объяснения находок, как у groundedness.
-export const COMPLIANCE_MAX_TOKENS = 16000;
+export const COMPLIANCE_MAX_TOKENS = 32000;
 
 // Дедлайн шага compliance (мс); переопределяется env, как у groundedness.
 export const COMPLIANCE_STEP_TIMEOUT_MS = Number(process.env.COMPLIANCE_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
+
+// --- Чекер voice_tone (третий субагент; warn-only, без бандла, две части system как groundedness) ---
+export const VOICE_TONE_PROMPT_FILE = "Validation_Voice_Tone_Prompt";
+
+// Вывод voice_tone: полные объяснения находок при высокой полноте обнаружения.
+// Единый лимит чекеров 32000 — решение владельца 15.12.2026 (было 16000; 45000 по той же команде, затем выровнено на 32000).
+export const VOICE_TONE_MAX_TOKENS = 32000;
+
+// Дедлайн шага voice_tone (мс); переопределяется env, как у compliance.
+export const VOICE_TONE_STEP_TIMEOUT_MS = Number(process.env.VOICE_TONE_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
 
 // Закрытый словарь severity находок чекеров (whitelist валидатора + подсказка в промте).
 export const SEVERITIES = ["high", "medium", "low"] as const;

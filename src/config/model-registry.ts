@@ -31,11 +31,11 @@ export interface CaseSpec {
 }
 
 // «Случаи» использования моделей в проекте.
-export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title" | "analyst" | "groundedness" | "compliance";
+export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title" | "analyst" | "groundedness" | "compliance" | "voice_tone";
 
 // Рабочие модели (только прибитые провайдеры, allow_fallbacks:false).
 // DeepSeek V4.1 Flash 1214 — основная модель кейсов generation/title/cleaner/analyst/
-// retrieve/groundedness/compliance: маршруты — обычный Relace (relace/fp4; вход $0.08,
+// retrieve/groundedness/compliance/voice_tone: маршруты — обычный Relace (relace/fp4; вход $0.08,
 // выход $0.10) первым и DeepInfra (deepinfra/fp8; вход $0.098/1M, выход $0.294 —
 // live-цена со скидкой 51%) фолбэком. Порядок поменян решением владельца 15.12.2026:
 // на полном паспорте аналитика DeepInfra стабильно отвечала 380–448с пустыми/
@@ -85,6 +85,10 @@ export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   // новый DeepSeek 1214 (relace/fp4, deepinfra/fp8), fallback — прежний DeepSeek 1017
   // (sail-research, cohere). Меняется независимо от groundedness.
   compliance: { primary: DEEPSEEK_1214, fallback: DEEPSEEK },
+  // Чекер voice_tone валидации — отдельный кейс (решение владельца): primary —
+  // новый DeepSeek 1214 (relace/fp4, deepinfra/fp8), fallback — прежний DeepSeek 1017
+  // (sail-research, cohere). Меняется независимо от compliance.
+  voice_tone: { primary: DEEPSEEK_1214, fallback: DEEPSEEK },
 };
 
 // Спека кейса (primary + fallback).
