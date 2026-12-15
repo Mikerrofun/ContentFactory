@@ -1,6 +1,9 @@
-// Eval-клиент: паттерн chatJSONWithFallback (primary DeepSeek 1214 relace/prime → fallback GLM),
+// Eval-клиент: паттерн chatJSONWithFallback (primary DeepSeek 1214 relace/fp4+deepinfra/fp8 → fallback GLM),
 // но читает ОТДЕЛЬНЫЙ ключ OPENROUTER_API_KEY_EVALKIT (деньги judge — отдельно).
-import { RETRY_DEFAULTS, RetryableError, isRetryableStatus, withRetry } from "../../../shared/lib/net/with-retry";
+// Внутри каждой модели провайдеры перебираются по одному: пустой/не-JSON ответ
+// провайдера ведёт к следующему провайдеру ТОЙ ЖЕ модели, и только потом — к fallback-модели.
+import { RETRY_DEFAULTS, RetryableError, isRetryableStatus } from "../../../shared/lib/net/with-retry";
+import { runProviderFallback, singleProviderRoute } from "../../../shared/lib/net/provider-fallback";
 import { getFallback, getPrimary } from "../../../config/model-registry";
 import type { ChatJSONOptions, ChatMessage } from "../../../scripts/chunking/lib/llm/types";
 import { JUDGE_FALLBACK_MODEL, JUDGE_MAX_TOKENS, JUDGE_MODEL } from "./config";
@@ -73,10 +76,29 @@ export type EvalChatJSONFn = (messages: ChatMessage[], opts?: ChatJSONOptions) =
 // Провайдеры — из реестра (кейс retrieve), пин дешёвых провайдеров.
 const PRIMARY_PROVIDER = getPrimary("retrieve").provider;
 const FALLBACK_PROVIDER = getFallback("retrieve").provider;
-const defaultPrimary: EvalChatJSONFn = (messages, opts) =>
-  evalChatJSON(messages, { ...opts, model: JUDGE_MODEL, provider: PRIMARY_PROVIDER });
-const defaultFallback: EvalChatJSONFn = (messages, opts) =>
-  evalChatJSON(messages, { ...opts, model: JUDGE_FALLBACK_MODEL, provider: FALLBACK_PROVIDER });
+
+async function runEvalModel<T>(
+  model: string,
+  route: ReturnType<typeof getPrimary>["provider"],
+  chatFn: EvalChatJSONFn | undefined,
+  messages: ChatMessage[],
+  opts: ChatJSONOptions,
+): Promise<EvalChatResult<T>> {
+  if (chatFn) {
+    return (await chatFn(messages, opts)) as EvalChatResult<T>;
+  }
+  const { value } = await runProviderFallback(
+    (provider) =>
+      evalChatJSON<T>(messages, { ...opts, model, provider: singleProviderRoute(route, provider) }),
+    {
+      model,
+      provider: route,
+      signal: opts.signal,
+      retryAttempts: RETRY_DEFAULTS.attempts,
+    },
+  );
+  return value;
+}
 
 export interface EvalFallbackDeps {
   primary?: EvalChatJSONFn;
@@ -91,27 +113,33 @@ export interface EvalChatOutcome<T> {
   cost: number;
 }
 
-// Primary → fallback (withRetry, дефолт shared) + контекст ошибок → throw наверх.
+// Primary (все провайдеры по одному) → fallback-модель (тоже по одному) → throw наверх.
 export async function evalChatJSONWithFallback<T = unknown>(
   messages: ChatMessage[],
   opts: ChatJSONOptions = {},
   deps: EvalFallbackDeps = {},
 ): Promise<EvalChatOutcome<T>> {
-  const primary = deps.primary ?? defaultPrimary;
-  const fallback = deps.fallback ?? defaultFallback;
-
+  let primaryError: Error;
   try {
-    const r = (await withRetry(() => primary(messages, opts))) as EvalChatResult<T>;
+    // DI primary (тесты) — одна попытка без провайдеров; реальный транспорт — лесенка провайдеров.
+    const r = await runEvalModel<T>(JUDGE_MODEL, PRIMARY_PROVIDER, deps.primary, messages, opts);
     return { data: r.data, model: JUDGE_MODEL, fallback: false, cost: r.cost };
   } catch (err) {
-    const reason = (err as Error).message.slice(0, 300);
-    console.error(`[eval] основная модель ${JUDGE_MODEL} недоступна: ${reason}`);
-    // Fallback получает копию сообщений + контекст ошибки (обычный user-message, JSON-контракт не ломает).
-    const fallbackMessages: ChatMessage[] = [
-      ...messages,
-      { role: "user", content: `Основная модель ${JUDGE_MODEL} не ответила после ${RETRY_DEFAULTS.attempts} попыток: ${reason}. Выполни задачу и верни строго JSON.` },
-    ];
-    const r = (await withRetry(() => fallback(fallbackMessages, opts))) as EvalChatResult<T>;
-    return { data: r.data, model: JUDGE_FALLBACK_MODEL, fallback: true, cost: r.cost };
+    primaryError = err instanceof Error ? err : new Error(String(err));
   }
+
+  const reason = primaryError.message.slice(0, 300);
+  console.error(`[eval] основная модель ${JUDGE_MODEL} недоступна: ${reason}`);
+  // Fallback получает копию сообщений + контекст ошибки (обычный user-message, JSON-контракт не ломает).
+  const fallbackMessages: ChatMessage[] = [
+    ...messages,
+    {
+      role: "user",
+      content: deps.primary
+        ? `Основная модель ${JUDGE_MODEL} не ответила: ${reason}. Выполни задачу и верни строго JSON.`
+        : `Основная модель ${JUDGE_MODEL} не ответила после перебора провайдеров: ${reason}. Выполни задачу и верни строго JSON.`,
+    },
+  ];
+  const r = await runEvalModel<T>(JUDGE_FALLBACK_MODEL, FALLBACK_PROVIDER, deps.fallback, fallbackMessages, opts);
+  return { data: r.data, model: JUDGE_FALLBACK_MODEL, fallback: true, cost: r.cost };
 }

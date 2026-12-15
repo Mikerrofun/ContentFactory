@@ -56,7 +56,7 @@ export async function analyzeText(
     const verdict = validateAnalystAnswer(parsed, input.text, paragraphs.length, hasTitle, quoteIndex);
     lastDropped = verdict.droppedQuotes;
     if (verdict.ok) {
-      // Тонкий паспорт (v3): утверждений меньше, чем абзацев, — попытка неполная.
+      // Тонкий паспорт (v3): утверждений меньше 90% от числа абзацев — попытка неполная.
       // До последней попытки повторяем с подсказкой; на последней принимаем как есть.
       const thin = verdict.value.claims.length < paragraphs.length * MIN_CLAIMS_PER_PARAGRAPH;
       if (thin && attempt < RETRY_DEFAULTS.validateAttempts) {

@@ -192,3 +192,35 @@ test("analyzeText (v3): тонкий паспорт на 1-й попытке -> 
   assert.equal(result.attempts, 2);
   assert.ok(result.passport.claims.length >= 4);
 });
+
+// Граница 90% (15.12.2026): 9 claims на 10 абзацев — уже не тонкий, принимается с 1-й попытки.
+test("analyzeText: покрытие claims >=90% абзацев принимается без повтора", async () => {
+  const words = ["один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять"];
+  const text90 = words.map((w) => `Предложение номер ${w}.`).join("\n\n");
+  const passport90 = {
+    summary: "Текст из десяти предложений.",
+    paragraphs: words.map((_, i) => ({ index: i + 1, function: "абзац", linkToNeighbor: null })),
+    claims: words.slice(0, 9).map((w, i) => ({
+      id: `C${i + 1}`,
+      type: "fact",
+      text: `предложение ${w}`,
+      quote: `Предложение номер ${w}`,
+      paragraphIndex: i,
+    })),
+    numbers: [],
+    timeline: [],
+    repetitions: [],
+    transitions: { openings: [], finale: [] },
+    voiceObservations: [],
+    suspicious: [],
+  };
+  const chat: ChatFn = async () => ({ text: JSON.stringify(passport90), model: "m", fallback: false, cost: 0.01 });
+  const result = await analyzeText(
+    { text: text90, title: null, pillar: "PROOF" as const, topic: null, format: null },
+    chat,
+    { loadAnalystPrompt: loadPrompt },
+    [],
+  );
+  assert.equal(result.attempts, 1);
+  assert.equal(result.passport.claims.length, 9);
+});

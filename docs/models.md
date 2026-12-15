@@ -2,17 +2,21 @@
 
 Единый справочник: какие модели использует проект, для каких задач и через каких
 провайдеров OpenRouter. Источник правды в коде — `src/config/model-registry.ts`
-(реестр «случаев» → primary + fallback, у обеих моделей прибит провайдер). Менять
+(реестр «случаев» → primary + fallback, у каждой модели перечислены провайдеры). Менять
 модели/провайдеров нужно там, а затем обновлять эту страницу.
 
 ## Как это работает
 
-- **Primary — рабочая модель кейса** (per-task), с **жёстко прибитым провайдером**:
-  в запрос OpenRouter уходит объект
-  `"provider": { "order": [<слаги>], "allow_fallbacks": false }`.
-  `allow_fallbacks: false` + `order` → OpenRouter пробует **только** перечисленные
-  дешёвые провайдеры и падает, если все недоступны; **на дорогих провайдеров не уводит**.
-- **Fallback / Fallback 2 — запасные модели** (DeepSeek 1214 / DeepSeek 1017 / Inkling / GLM), тоже с прибитыми провайдерами.
+- **Primary — рабочая модель кейса** (per-task), с перечисленными провайдерами:
+  наш транспорт (`runProviderFallback`, `src/shared/lib/net/provider-fallback.ts`)
+  шлёт запросы по одному провайдеру с `"provider": { "order": [<один слаг>], "allow_fallbacks": false }`.
+  `allow_fallbacks: false` → **на дорогих провайдеров не уводит**.
+- **Умная смена провайдера (15.12.2026):** если провайдер вернул пустой ответ,
+  HTTP 200 с не-JSON текстом или транспортную ошибку — пробуем **следующего
+  провайдера той же модели**, а не повторяем того же провайдера и не уходим сразу
+  на следующую модель. Только после всех провайдеров модели включается
+  существующая цепочка **Fallback / Fallback 2** (DeepSeek 1214 / DeepSeek 1017 / Inkling / GLM).
+  Ретраи `withRetry` внутри провайдера — только на retryable HTTP/сетевых ошибках.
 - Обёртки-клиенты (3 шт.) прокидывают `provider` в тело запроса:
   - `src/features/generation/BodyGeneration/lib/openrouter.ts` (генерация, cleaner, title)
   - `src/scripts/chunking/lib/llm/openrouter.ts` (LLM-заполнение чанков)
@@ -23,15 +27,18 @@
 | Кейс | Где | Primary | Fallback | Fallback 2 |
 |---|---|---|---|---|
 | `chunking` | LLM-заполнение полей чанков | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
-| `retrieve` | Retrieval-eval judge (EVALKIT) | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
-| `generation` | Генерация тела | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
-| `cleaner` | Cleaner (diff-агент промпта) | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
-| `title` | Генерация заголовков | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
-| `analyst` | Главный аналитик валидации (паспорт текста) | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
-| `groundedness` | Чекер groundedness валидации (сверка текста с бандлом) | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
-| `compliance` | Чекер compliance валидации (красные линии формулировок, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/prime`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
+| `retrieve` | Retrieval-eval judge (EVALKIT) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
+| `generation` | Генерация тела | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
+| `cleaner` | Cleaner (diff-агент промпта) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
+| `title` | Генерация заголовков | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
+| `analyst` | Главный аналитик валидации (паспорт текста) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
+| `groundedness` | Чекер groundedness валидации (сверка текста с бандлом) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
+| `compliance` | Чекер compliance валидации (красные линии формулировок, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
+| `voice_tone` | Чекер voice_tone валидации (тон и разговорность, warn-only, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
 
 > Кейс `compliance` заведён 14.12.2026 при реализации чекера (отдельный кейс по решению владельца: primary — новый DeepSeek 1214, fallback — прежний DeepSeek 1017; смена модели независимо от groundedness; см. `System/Validation/SubAgents/ComplianceAgent/ComplianceFeature.md`). Живых прогонов compliance пока не было; живые прогоны 14.12.2026 аналитик/groundedness фиксировали историчные модели (`thinkingmachines/inkling-2-small`, `deepseek/deepseek-v4.1-flash-1017`) — сверять по `ValidationRun.analysis[].model` / `checks[].model`.
+
+> Кейс `voice_tone` заведён при реализации чекера (решение владельца: primary — новый DeepSeek 1214, fallback — прежний DeepSeek 1017, провайдеры те же, что у compliance; смена модели независимо). Живых прогонов voice_tone пока не было.
 
 > У всех моделей `allow_fallbacks: false`.
 
@@ -45,17 +52,17 @@
 - `temperature 0`, `max_tokens 200`, вход обрезается до 6000 символов, `AbortSignal.timeout(30s)`.
 - Stateless: в БД ничего не пишет, ключ `OPENROUTER_API_KEY` только на сервере.
 
-## Модели и цены (OpenRouter, на 14.12.2026)
+## Модели и цены (OpenRouter, на 15.12.2026)
 
 Цены за 1M токенов (вход / выход). Провайдеры — точные слаги для `provider.order`.
 
-### `deepseek/deepseek-v4.1-flash-1214` — DeepSeek V4.1 Flash 1214 (primary: generation/title/cleaner/analyst/retrieve/groundedness/compliance)
+### `deepseek/deepseek-v4.1-flash-1214` — DeepSeek V4.1 Flash 1214 (primary: generation/title/cleaner/analyst/retrieve/groundedness/compliance/voice_tone)
 | Провайдер (слаг) | Вход | Выход | Cache read | Скорость | Uptime |
 |---|---|---|---|---|---|
-| Relace Prime (`relace/prime`, priority tier) — **единственный прибитый маршрут** | $0.02 | $0.50 | $0.015 | ~193 tok/s | 100% |
-| Relace (`relace/fp4`, обычный tier — не прибит) | $0.10 | $0.40 | $0.002 | ~191 tok/s | 100% |
+| Relace (`relace/fp4`, обычный tier) — **прибитый маршрут №1** | $0.08 | $0.10 | $0.006 | ~184 tok/s | 100% |
+| DeepInfra (`deepinfra/fp8`) — **прибитый маршрут №2, фолбэк** (live-цена со скидкой 51%) | $0.098 | $0.294 | $0.00294 | ~86 tok/s | 100% |
 
-Контекст 1M, max completion 943 718. Обновление 14.12.2026 позиционируется под coding/computer-use агентов (параллельные вызовы инструментов, меньше времени на многошаговых задачах при схожей длине выхода); публичного прироста по чтению длинного текста/JSON не заявлено — поэтому массовая экстракция (`chunking`) осталась на 1017.
+Контекст 1M (max completion: DeepInfra 393 216, Relace 943 718). Маршрут `relace/prime` убран решением владельца 15.12.2026. Обновление 14.12.2026 позиционируется под coding/computer-use агентов (параллельные вызовы инструментов, меньше времени на многошаговых задачах при схожей длине выхода); публичного прироста по чтению длинного текста/JSON не заявлено — поэтому массовая экстракция (`chunking`) осталась на 1017.
 
 ### `thinkingmachines/inkling-2-small` — Inkling 2 Small (analyst fallback)
 | Провайдер (слаг) | Вход | Выход | Контекст |
@@ -70,7 +77,7 @@
 | Relace (`relace/fp4`) | $0.0356 | $0.0815 | $0.03 | ниже | ~96% |
 | Pareto (`pareto-inference/nvfp4`) | $0.0375 | $0.125 | $0.0075 | средняя | 100% |
 
-### `deepseek/deepseek-v4.1-flash-1017` — DeepSeek V4.1 Flash 1017 (primary: chunking; fallback у generation/title/analyst/compliance)
+### `deepseek/deepseek-v4.1-flash-1017` — DeepSeek V4.1 Flash 1017 (primary: chunking; fallback у generation/title/analyst/compliance/voice_tone)
 | Провайдер (слаг) | Вход | Выход | Cache read | Скорость | Uptime |
 |---|---|---|---|---|---|
 | Sail Research (`sail-research`) — основной прибитый маршрут (в реестре слаг указан без суффикса; фактический эндпоинт OpenRouter — `sail-research/fp4/us`) | $0.026 | $0.26 | $0.0013 | ~99–113 tok/s | 100% |
@@ -91,15 +98,17 @@
   1214 (агентность/параллельные тулзы) задаче не нужен, а цена входа при единственном
   маршруте Relace делает её неоправданно дорогой.
 - **retrieve / groundedness** — вход доминирует (бандл до ~50k токенов, выход крошечный) →
-  DeepSeek 1214 на единственном маршруте `relace/prime` (вход $0.02/1M), GLM как запас.
+  DeepSeek 1214 на маршрутах `relace/fp4` + `deepinfra/fp8` (решение владельца 15.12.2026), GLM как запас.
 - **generation / title** — баланс цены, скорости и качества русского текста →
-  DeepSeek 1214 (`relace/prime`) primary, далее DeepSeek 1017 и GLM 5.3 Flash как запасные уровни.
+  DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary, далее DeepSeek 1017 и GLM 5.3 Flash как запасные уровни.
 - **cleaner** — diff-агент, важен точный формат SEARCH/REPLACE →
-  DeepSeek 1214 (`relace/prime`) primary, GLM как запас.
+  DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary, GLM как запас.
 - **analyst** — самая смысловая задача (паспорт текста, claims, числа, строгий JSON) →
-  DeepSeek 1214 (`relace/prime`) primary; Inkling 2 Small опущен в fallback, второй запасной — DeepSeek 1017.
+  DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary; Inkling 2 Small опущен в fallback, второй запасной — DeepSeek 1017.
 - **compliance** — чекер красных линий формулировок (вход легче groundedness: без бандла) →
-  DeepSeek 1214 (`relace/prime`) primary, прежний DeepSeek 1017 запасной (решение владельца 14.12.2026).
+  DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary, прежний DeepSeek 1017 запасной (решение владельца 14.12.2026).
+- **voice_tone** — чекер тона и разговорности (warn-only) →
+  DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary, прежний DeepSeek 1017 запасной (решение владельца при реализации; провайдеры те же, что у compliance).
 
 ## Как добавить/поменять кейс
 
