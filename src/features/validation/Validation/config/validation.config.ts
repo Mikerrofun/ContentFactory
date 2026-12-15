@@ -8,7 +8,9 @@ export const ANALYST_PROMPT_FILE = "Validation_Analyst_Prompt";
 // Вывод аналитика: полный паспорт (реестры + наблюдения) — заметно больше, чем
 // обоснование судьи. Старт с порядка JUDGE_MAX_TOKENS (12000), правим по реальным
 // выходам/регрессионной фиче; обрезка — главный режим отказа длинного JSON.
-export const ANALYST_MAX_TOKENS = 32000;
+// 15.12.2026 удвоено 32000 → 64000 решением владельца (токены не жалко): на батче
+// BEST-0005.. длинный паспорт стабильно обрывался до закрывающего JSON-объекта.
+export const ANALYST_MAX_TOKENS = 64000;
 
 // Дедлайн шага аналитика (мс); переопределяется env, как STEP_TIMEOUTS в Generation.
 export const ANALYST_STEP_TIMEOUT_MS = Number(process.env.ANALYST_STEP_TIMEOUT_MS) || 20 * 60 * 1000;
@@ -34,7 +36,7 @@ export const SUBAGENTS_BASE_PROMPT_FILE = "Validation_SubAgents_Base_Prompt";
 export const GROUNDEDNESS_PROMPT_FILE = "Validation_Groundedness_Prompt";
 
 // Вывод чекера: полные объяснения находок длиннее, чем у судьи, но короче паспорта.
-export const GROUNDEDNESS_MAX_TOKENS = 16000;
+export const GROUNDEDNESS_MAX_TOKENS = 32000;
 
 // Дедлайн шага чекера (мс); переопределяется env, как ANALYST_STEP_TIMEOUT_MS.
 export const GROUNDEDNESS_STEP_TIMEOUT_MS = Number(process.env.GROUNDEDNESS_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
@@ -47,10 +49,20 @@ export const COMPLIANCE_PROMPT_FILE = "Validation_Compliance_Prompt";
 export const GUARDRAILS_FILE = "GUARDRAILS";
 
 // Вывод compliance: полные объяснения находок, как у groundedness.
-export const COMPLIANCE_MAX_TOKENS = 16000;
+export const COMPLIANCE_MAX_TOKENS = 32000;
 
 // Дедлайн шага compliance (мс); переопределяется env, как у groundedness.
 export const COMPLIANCE_STEP_TIMEOUT_MS = Number(process.env.COMPLIANCE_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
+
+// --- Чекер voice_tone (третий субагент; warn-only, без бандла, две части system как groundedness) ---
+export const VOICE_TONE_PROMPT_FILE = "Validation_Voice_Tone_Prompt";
+
+// Вывод voice_tone: полные объяснения находок при высокой полноте обнаружения.
+// Единый лимит чекеров 32000 — решение владельца 15.12.2026 (было 16000; 45000 по той же команде, затем выровнено на 32000).
+export const VOICE_TONE_MAX_TOKENS = 32000;
+
+// Дедлайн шага voice_tone (мс); переопределяется env, как у compliance.
+export const VOICE_TONE_STEP_TIMEOUT_MS = Number(process.env.VOICE_TONE_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
 
 // Закрытый словарь severity находок чекеров (whitelist валидатора + подсказка в промте).
 export const SEVERITIES = ["high", "medium", "low"] as const;
@@ -64,7 +76,10 @@ export const VERDICT_WARN_BELOW = 0.7;
 // даже если остальные score высокие (ValidationPlan §3.1).
 export const HARD_CHECKERS = ["groundedness", "compliance"] as const;
 
-// Порог «тонкого» паспорта (v3): если утверждений меньше, чем абзацев, попытка считается
-// неполной и идёт на повтор с подсказкой о полноте; на последней попытке тонкий паспорт
-// всё равно принимается (лучше тонкий, чем никакого).
-export const MIN_CLAIMS_PER_PARAGRAPH = 1;
+// Порог «тонкого» паспорта (v3; смягчён 15.12.2026 решением владельца): если утверждений
+// меньше 90% от числа абзацев, попытка считается неполной и идёт на повтор с подсказкой
+// о полноте; на последней попытке тонкий паспорт всё равно принимается (лучше тонкий,
+// чем никакого). Мир именно 90%, а не 100%: часть абзацев — заголовки/пункты списка без
+// самостоятельного утверждения, и гнать модель за 100% покрытие = лишние перегенерации
+// всего паспорта целиком (случай BEST-0005: 113/116 claims упирались в порог 100%).
+export const MIN_CLAIMS_PER_PARAGRAPH = 0.9;

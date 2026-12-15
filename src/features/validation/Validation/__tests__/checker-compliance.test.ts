@@ -171,8 +171,9 @@ test("computeVerdict(compliance): high(hard)->fail при 0.9, medium->warn, ч�
 });
 
 
-// 5. Сквозной runValidation: аналитик (golden) -> groundedness -> compliance, оба entry до вердикта и persist.
-test("runValidation: groundedness + compliance в checks[], вердикт по обоим, persist один раз", async () => {
+// 5. Сквозной runValidation: аналитик (golden) -> groundedness -> compliance -> voice_tone.
+// voice_tone тут — чистый (ничего не находит), вердикт по-прежнему решает high у compliance.
+test("runValidation: groundedness + compliance + voice_tone в checks[], вердикт по всем трём, persist один раз", async () => {
   const groundedConclusion = { checkerId: "groundedness", score: 0.85, issues: [] };
   let persistedChecks: CheckerEntry[] = [];
   let persistedVerdict: string | null = null;
@@ -203,6 +204,11 @@ test("runValidation: groundedness + compliance в checks[], вердикт по 
         cost: 0.02,
       };
     }
+    if (/VOICE-TONE-PROMPT/.test(sys)) {
+      // Voice_tone: третья часть system ему не положена, GUARDRAILS в запросе нет.
+      assert.doesNotMatch(sys, /GUARDRAILS-TEXT/);
+      return { text: JSON.stringify({ checkerId: "voice_tone", score: 1.0, issues: [] }), model: "voice-m", fallback: false, cost: 0.01 };
+    }
     // Groundedness: base + specific, GUARDRAILS в system нет.
     assert.match(sys, /BASE-PROMPT/);
     assert.doesNotMatch(sys, /GUARDRAILS-TEXT/);
@@ -226,6 +232,7 @@ test("runValidation: groundedness + compliance в checks[], вердикт по 
       loadAnalystPrompt: async () => ({ text: "SYSTEM-PROMPT", version: "1" }),
       loadGroundednessPrompt: async () => ({ text: "SPECIFIC-PROMPT", version: "1" }),
       loadCompliancePrompt: async () => ({ text: "SPECIFIC-PROMPT", version: "1" }),
+      loadVoiceTonePrompt: async () => ({ text: "VOICE-TONE-PROMPT", version: "1" }),
       loadGuardrails: async () => ({ text: "GUARDRAILS-TEXT", version: "4" }),
       loadSubAgentsBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
       persistValidationRun: async (report) => {
@@ -238,13 +245,14 @@ test("runValidation: groundedness + compliance в checks[], вердикт по 
   );
 
   assert.equal(out.validationRunId, "vr1");
-  assert.equal(persistedChecks.length, 2, "groundedness + compliance");
+  assert.equal(persistedChecks.length, 3, "groundedness + compliance + voice_tone");
   assert.equal(persistedChecks[0].checkerId, "groundedness");
   assert.equal(persistedChecks[1].checkerId, "compliance");
-  assert.equal(persistedVerdict, "fail", "high у compliance (hard) -> fail, хотя groundedness чистый 0.85");
+  assert.equal(persistedChecks[2].checkerId, "voice_tone");
+  assert.equal(persistedVerdict, "fail", "high у compliance (hard) -> fail, хотя groundedness чистый 0.85, voice_tone чистый");
   assert.equal(out.verdict, "fail");
   assert.equal(costs.length, 1);
   assert.equal(costs[0][0], "validation");
-  assert.ok(costs[0][1] >= 0.04, `цена аналитика+обоих чекеров в одном recordCost, получено ${costs[0][1]}`);
+  assert.ok(costs[0][1] >= 0.05, `цена аналитика+всех чекеров в одном recordCost, получено ${costs[0][1]}`);
 });
 

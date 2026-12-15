@@ -95,9 +95,10 @@ pending ──(G1 create)──▶ assembled ──(G2)──▶ cleaned ──(
 
 ### 3.5 Надёжность вызовов модели
 
-Все вызовы — через `chatWithFallback` (`BodyGeneration/lib/llm.ts`) поверх `withRetry`:
+Все вызовы — через `chatWithFallback` (`BodyGeneration/lib/llm.ts`) поверх провайдерной лесенки и `withRetry`:
 
-- По модели: `withRetry` (default 3 попытки, **backoff 1000 мс**), затем fallback-модель **с контекстом ошибок** в след. user-сообщении (ошибка обрезается до 300 симв., вход не мутируется), затем опц. `fallback2`.
+- По провайдерам модели (15.12.2026): `runProviderFallback` (`src/shared/lib/net/provider-fallback.ts`) пробует слаги из `provider.order` по одному запросу на провайдера. Пустой ответ или (при `response_format: json_object`) невалидный JSON ведёт к следующему провайдеру той же модели; `withRetry` (default 3 попытки, **backoff 1000 мс**) внутри провайдера — только на retryable HTTP/сетевых ошибках.
+- По моделям: все провайдеры primary исчерпаны → fallback-модель **с контекстом ошибок** в след. user-сообщении (ошибка обрезается до 300 симв., вход не мутируется), затем опц. `fallback2` (у каждой — своя провайдерная лесенка).
 - Модели/провайдеры — `src/config/model-registry.ts` по «случаям»: `generation` DeepSeek 1214 (`relace/prime`)→DeepSeek 1017→GLM, `cleaner` DeepSeek 1214 (`relace/prime`)→GLM, `title` та же цепочка, что `generation` (⚠️ G6 сейчас ходит через случай `generation` — спеки идентичны, но при правке реестра это молча разойдётся).
 - Ошибку невалидного ответа не скипаем — текст ошибки идёт в следующий промпт того же шага (паттерн title/judge).
 - Дедлайны шагов: root 20 мин (env), cleaner/drafts/judge по 10 мин, title 5 мин (`withStepDeadline`).
@@ -235,4 +236,4 @@ updatePipelineRun(generated)
 | `cleaner` (G2) | DeepSeek V4.1 Flash 1214 (relace/prime) | GLM 5.3 Flash (wafer/us) | — |
 | `title` (реестр; G6 сейчас использует `generation`) | DeepSeek V4.1 Flash 1214 | DeepSeek 1017 | GLM 5.3 Flash |
 
-У всех `provider.order` прибит + `allow_fallbacks:false`. (Старые версии этого дока местами писали cleaner=Qwen primary и backoff 1500 — неактуально, см. шапку.)
+У всех `provider.order` перечислен + `allow_fallbacks:false`; провайдеры перебираются по одному нашей лесенкой до перехода на следующую модель (см. §3.5 и `docs/models.md`). (Старые версии этого дока местами писали cleaner=Qwen primary и backoff 1500 — неактуально, см. шапку.)
