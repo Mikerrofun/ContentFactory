@@ -18,6 +18,8 @@ const SEVERITY_TONE = {
 const CHECKER_LABELS: Record<string, string> = {
   groundedness: "Сверка фактов с материалами",
   compliance: "Проверка обещаний и ограничений",
+  voice_tone: "Тон и разговорность формулировок",
+  ai_tells: "Признаки машинного письма",
 };
 
 export function ValidationChecksBlock({
