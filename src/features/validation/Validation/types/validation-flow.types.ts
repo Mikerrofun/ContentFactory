@@ -55,6 +55,7 @@ export interface ValidationDeps {
   loadGroundednessPrompt?: () => Promise<{ text: string; version: string }>;
   loadCompliancePrompt?: () => Promise<{ text: string; version: string }>;
   loadVoiceTonePrompt?: () => Promise<{ text: string; version: string }>;
+  loadAiTellsPrompt?: () => Promise<{ text: string; version: string }>;
   // Полный GUARDRAILS из PromptGenerationsFiles — третья часть system compliance.
   loadGuardrails?: () => Promise<{ text: string; version: string }>;
   loadSubAgentsBasePrompt?: () => Promise<{ text: string; version: string }>;

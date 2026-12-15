@@ -78,7 +78,7 @@
 
 ## 8. Проверки
 
-`node:test` с DI-моками (`Validation/__tests__/checker-groundedness.test.ts`), без сети:
+`node:test` с DI-моками (`Validation/__tests__/groundedness/groundedness.test.ts`), без сети:
 
 1. Счастливый путь: синтетический бандл (18 000 и 70 000 есть, 600 000 нет) → находка только по неподтверждённому, `claimId` сохранён.
 2. Гигиена: цитата вне текста — дроп; чужой `claimId` — дроп; `severity` вне allowlist — дроп; score вне [0,1] — ретрай.

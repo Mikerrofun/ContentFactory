@@ -3,16 +3,16 @@ import "dotenv/config";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { checkVoiceTone, voiceToneEntry } from "../steps/checkers/voice-tone";
-import { computeVerdict } from "../steps/checkers/verdict";
-import { validateCheckerAnswer } from "../steps/checkers/validate";
-import { runValidation } from "../index";
-import type { ValidationDeps } from "../index";
+import { checkVoiceTone, voiceToneEntry } from "../../steps/checkers/voice-tone";
+import { computeVerdict } from "../../steps/checkers/verdict";
+import { validateCheckerAnswer } from "../../steps/checkers/validate";
+import { runValidation } from "../../index";
+import type { ValidationDeps } from "../../index";
 import { buildMarkerRules, type MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
 import { MARKER_REFERENCES } from "@/scripts/chunking/best/llm-validating/config";
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
-import type { CheckerEntry } from "../steps/checkers/types";
-import type { TextPassport } from "../steps/analyst/types";
+import type { CheckerEntry } from "../../steps/checkers/types";
+import type { TextPassport } from "../../steps/analyst/types";
 
 // Синтетический пост с двумя голосовыми маркерами: канцелярит целиком + обращение «ты».
 const TEXT_TONE = [
@@ -21,7 +21,7 @@ const TEXT_TONE = [
   "Я просто показываю, как это было у меня.",
 ].join("\n\n");
 
-const golden = JSON.parse(readFileSync(new URL("./fixtures/golden-passport.json", import.meta.url), "utf8")) as {
+const golden = JSON.parse(readFileSync(new URL("../fixtures/golden-passport.json", import.meta.url), "utf8")) as {
   text: string;
   passport: Record<string, unknown>;
 };
@@ -90,6 +90,7 @@ test("checkVoiceTone: system из двух частей base/specific, user бе
     assert.ok(baseAt >= 0 && specAt > baseAt, "порядок: base -> specific");
     assert.equal(sys.split("---").length, 2, "ровно две части system (один разделитель), третьей нет");
     assert.doesNotMatch(sys, /GUARDRAILS/);
+    assert.doesNotMatch(sys, /AI-TELLS-PROMPT/);
 
     const user = messages[1].content;
     assert.match(user, /ТЕКСТ ПОСТА/);
@@ -221,12 +222,18 @@ test("computeVerdict(voice_tone): medium -> warn (не fail), score 0.5 -> warn,
 });
 
 // Маршрутизатор mock-chat сквозных тестов: аналитик (SYSTEM-PROMPT) -> groundedness
-// (SPECIFIC-PROMPT, без GUARDRAILS/VOICE-TONE) -> compliance (GUARDRAILS-TEXT) -> voice_tone.
+// (SPECIFIC-PROMPT, без GUARDRAILS/VOICE-TONE/AI-TELLS) -> compliance (GUARDRAILS-TEXT)
+// -> voice_tone -> ai_tells (AI-TELLS-PROMPT, чистый).
 function orchestratorChat(voice: "clean" | "garbage"): ChatFn {
   return async (messages) => {
     const sys = messages[0].content;
     if (/SYSTEM-PROMPT/.test(sys)) {
       return { text: JSON.stringify(golden.passport), model: "analyst-m", fallback: false, cost: 0.01 };
+    }
+    if (/AI-TELLS-PROMPT/.test(sys)) {
+      assert.doesNotMatch(sys, /GUARDRAILS-TEXT/, "третьей части system у ai_tells нет");
+      assert.doesNotMatch(sys, /VOICE-TONE-PROMPT/);
+      return { text: JSON.stringify({ checkerId: "ai_tells", score: 1.0, issues: [] }), model: "tells-m", fallback: false, cost: 0.01 };
     }
     if (/VOICE-TONE-PROMPT/.test(sys)) {
       assert.doesNotMatch(sys, /GUARDRAILS-TEXT/, "третьей части system у voice_tone нет");
@@ -240,6 +247,7 @@ function orchestratorChat(voice: "clean" | "garbage"): ChatFn {
     assert.match(sys, /BASE-PROMPT/);
     assert.doesNotMatch(sys, /GUARDRAILS-TEXT/);
     assert.doesNotMatch(sys, /VOICE-TONE-PROMPT/);
+    assert.doesNotMatch(sys, /AI-TELLS-PROMPT/);
     return { text: JSON.stringify({ checkerId: "groundedness", score: 0.85, issues: [] }), model: "grounded-m", fallback: false, cost: 0.01 };
   };
 }
@@ -255,6 +263,7 @@ function skillsDeps(
     loadCompliancePrompt: async () => ({ text: "COMPLIANCE-PROMPT", version: "1" }),
     loadGuardrails: async () => ({ text: "GUARDRAILS-TEXT", version: "4" }),
     loadVoiceTonePrompt: async () => ({ text: "VOICE-TONE-PROMPT", version: "1" }),
+    loadAiTellsPrompt: async () => ({ text: "AI-TELLS-PROMPT", version: "1" }),
     loadSubAgentsBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
     persistValidationRun,
     recordCost,
@@ -272,10 +281,10 @@ const e2eInput = {
   bundleContext: "БАНДЛ: 18 000 и 70 000 есть.",
 };
 
-// 5. Сквозной runValidation: аналитик (golden) -> groundedness -> compliance -> voice_tone,
-// три entry в checks[] (аналитик — в analysis[]), persist один раз,
+// 5. Сквозной runValidation: аналитик (golden) -> groundedness -> compliance -> voice_tone -> ai_tells,
+// четыре entry в checks[] (аналитик — в analysis[]), persist один раз,
 // цена всех шагов в одном recordCost.
-test("runValidation: groundedness + compliance + voice_tone в checks[], вердикт pass, persist один раз, цена одним recordCost", async () => {
+test("runValidation: groundedness + compliance + voice_tone + ai_tells в checks[], вердикт pass, persist один раз, цена одним recordCost", async () => {
   let persistedChecks: CheckerEntry[] = [];
   let persistedVerdict: string | null = null;
   let persistCalls = 0;
@@ -296,15 +305,16 @@ test("runValidation: groundedness + compliance + voice_tone в checks[], вер�
 
   assert.equal(out.validationRunId, "vr1");
   assert.equal(persistCalls, 1, "persistValidationRun вызван ровно один раз");
-  assert.equal(persistedChecks.length, 3, "groundedness + compliance + voice_tone");
+  assert.equal(persistedChecks.length, 4, "groundedness + compliance + voice_tone + ai_tells");
   assert.equal(persistedChecks[0].checkerId, "groundedness");
   assert.equal(persistedChecks[1].checkerId, "compliance");
   assert.equal(persistedChecks[2].checkerId, "voice_tone");
+  assert.equal(persistedChecks[3].checkerId, "ai_tells");
   assert.equal(persistedVerdict, "pass");
   assert.equal(out.verdict, "pass");
   assert.equal(costs.length, 1);
   assert.equal(costs[0][0], "validation");
-  assert.ok(costs[0][1] >= 0.04, `цена аналитика+всех чекеров в одном recordCost, получено ${costs[0][1]}`);
+  assert.ok(costs[0][1] >= 0.05, `цена аналитика+всех чекеров в одном recordCost, получено ${costs[0][1]}`);
 });
 
 // 5b. Падение voice_tone после ретраев в сквозном прогоне: весь шаг падает исключением,
