@@ -1,13 +1,14 @@
 // Лаунчер: режим (exact/random/batch), пиллар, список якорей (группы по pillar), запуск.
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Crosshair, Layers, Play, Rocket, Shuffle } from "lucide-react";
+import { Crosshair, GitCompareArrows, Layers, Play, Rocket, Shuffle } from "lucide-react";
 import type { AnchorsByPillar, Pillar, RunMode } from "../model/types";
 import { MAX_RUNS, PILLAR_LEGEND } from "../config";
 import { fetchAnchors } from "../api/anchors";
 import { startRuns, type RunHandle } from "../api/sse";
 import { upsert } from "../model/store";
 import { Badge } from "./common/Badge";
+import { ComparePicker } from "./compare/ComparePicker";
 import { cn } from "@/shared/lib/utils";
 
 const PILLARS: Pillar[] = ["PROOF", "METHOD", "TRUST", "HUMAN"];
@@ -26,6 +27,7 @@ const MODES: Array<{ id: RunMode; label: string; hint: string; icon: typeof Cros
 ];
 
 export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void }) {
+  const [tab, setTab] = useState<"run" | "compare">("run");
   const [mode, setMode] = useState<RunMode>("exact");
   const [pillar, setPillar] = useState<Pillar>("PROOF");
   const [anchors, setAnchors] = useState<AnchorsByPillar>({ PROOF: [], METHOD: [], TRUST: [], HUMAN: [] });
@@ -100,16 +102,58 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
             aria-hidden="true"
             className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary"
           >
-            <Rocket size={19} strokeWidth={1.8} />
+            {tab === "run" ? <Rocket size={19} strokeWidth={1.8} /> : <GitCompareArrows size={19} strokeWidth={1.8} />}
           </div>
           <div>
-            <h2 className="font-display text-base font-semibold leading-tight text-ink">Новый прогон</h2>
-            <p className="text-xs text-ink-3">Режим, пиллар и якорь — карточки наполнятся в реальном времени</p>
+            <h2 className="font-display text-base font-semibold leading-tight text-ink">
+              {tab === "run" ? "Новый прогон" : "Сравнение прогонов"}
+            </h2>
+            <p className="text-xs text-ink-3">
+              {tab === "run"
+                ? "Режим, пиллар и якорь — карточки наполнятся в реальном времени"
+                : "Два прогона из БД — side-by-side и AI-разбор"}
+            </p>
           </div>
         </div>
-        <Badge tone="neutral">до {MAX_RUNS} карточек · SSE</Badge>
+        <Badge tone="neutral">{tab === "run" ? `до ${MAX_RUNS} карточек · SSE` : "2 прогона · БД"}</Badge>
       </div>
 
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 pt-3">
+        <div className="inline-flex gap-1 rounded-xl border border-line bg-surface-2 p-1" role="tablist" aria-label="Раздел лаунчера">
+          {(
+            [
+              { id: "run", label: "Новый прогон", icon: Rocket },
+              { id: "compare", label: "Сравнение", icon: GitCompareArrows },
+            ] as const
+          ).map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(t.id)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-all duration-200",
+                  active
+                    ? "bg-surface text-primary shadow-sm ring-1 ring-line-strong"
+                    : "text-ink-2 hover:text-ink",
+                )}
+              >
+                <Icon size={14} strokeWidth={2} aria-hidden="true" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {tab === "compare" ? <ComparePicker /> : null}
+
+      {tab === "run" ? (
+      <>
       <div className="space-y-4 px-5 py-4">
         <div className="flex flex-wrap items-center gap-3">
           <span className="w-16 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">режим</span>
@@ -269,6 +313,8 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
         </button>
         <span className="text-[11px] text-ink-3">Прогон стримится по SSE — шаги раскрываются по мере готовности</span>
       </div>
+      </>
+      ) : null}
     </section>
   );
 }
