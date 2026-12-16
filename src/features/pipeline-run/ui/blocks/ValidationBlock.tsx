@@ -1,7 +1,7 @@
 // Блок 8: Validation (главный аналитик, Shadow). Паспорт — evidence, не вердикт:
-// score здесь нет по построению. Паспорт приезжает GET'ом из ValidationRun.
-// Пока шаг активен или пришли события validation_step — показываем живую ленту подэтапов;
-// старые снапшоты и /compare без событий рендерятся прежним блоком из БД.
+// score здесь нет по построению. Паспорт и прогресс подэтапов приезжают GET'ом из ValidationRun.
+// Пока шаг активен или есть прогресс подэтапов — показываем живую ленту;
+// старые снапшоты и /compare без прогресса рендерятся прежним блоком из БД.
 import { ChevronRight } from "lucide-react";
 import type { ValidationData } from "../../model/types";
 import { formatCost, VALIDATION_STEP_ORDER } from "../../config";

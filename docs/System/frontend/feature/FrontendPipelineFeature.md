@@ -206,12 +206,12 @@ case "validated": {
 
 ### 4.10. Живая лента подэтапов Validation (16.12.2026)
 
-Validation раскрывается уже во время `active` (`StepBlock` → `expandableWhileActive` для шага `validation`), а внутри идёт лента шести подэтапов: `analyst → groundedness → compliance → voice_tone → ai_tells → structure`. Источник — аддитивное SSE-событие `validation_step` (`step`, `status: started|done|error`, `model`, `cost`, `promptVersion`, `passport` для аналитика, `check` для чекеров, `error`). Контракт бэкенда и миграция — `docs/System/Validation/feature/ValidationStepTrackingBackend.md`.
+Validation раскрывается уже во время `active` (`StepBlock` → `expandableWhileActive` для шага `validation`), а внутри идёт лента шести подэтапов: `analyst → groundedness → compliance → voice_tone → ai_tells → structure`. Источник данных — колонка `ValidationRun.progress` (новая, в `ValidationRun`, не в `PipelineRun`): бэк пишет туда снимок статусов/меты/результатов подэтапов по ходу `runValidation`, а фронт читает его из БД через `GET /api/validation?pipelineRunId=`. SSE-событие `validation_step` (`step`, `status: started|done|error`, `error`) — только сигнал «прогресс изменился», по нему фронт перечитывает `progress`. Контракт бэкенда и миграция — `docs/System/Validation/feature/ValidationStepTrackingBackend.md`.
 
-- **Типы и конфиг.** `ValidationStepId`, `ValidationStepStatus`, `ValidationSubStepView` и `ValidationData.subSteps` в `model/types.ts`; порядок и подписи — `VALIDATION_STEP_ORDER` / `VALIDATION_STEP_LABELS` в `config/index.ts`; `validation_step` добавлен в union `SSEEvent`.
-- **Стор.** `applyEvent("validation_step")` обновляет только свой подэтап (создаёт `ValidationData` через `emptyValidationData()`, если `validated` ещё не пришёл); `validated` сохраняет накопленные `subSteps` и закрывает оставшиеся `active` (`error` при ошибке, иначе `done`); `setValidationPassport` доливает паспорт и `checks` из БД в подэтапы (`mergeEntryIntoSubSteps`) — страховка для старого бэка/потерянных событий. Хелперы — `model/validation-steps.ts`; легаси-снапшоты без `subSteps` нормализуются в `pending`.
-- **SSE-клиент.** На `validation_step` не дёргается `GET costs` (цена `validation` пишется один раз в конце).
-- **UI.** `ValidationSubSteps` — строки на нативных `<details>` (завершённый подэтап открывается сразу, работает и в статичном снапшоте): иконка статуса (спринг), активная строка с пульсом и бегущей полоской, прогресс `N / 6`, бейджи `score`/`паспорт`, цена подэтапа. Внутри строки — `PassportBody` (аналитик) или `CheckerDetails` (чекер). Пока шаг активен или есть события — лента заменяет прежний блок «Аналитик · паспорт текста» + `ValidationChecksBlock`; без событий (старые снапшоты, `/compare` из БД) рендерится прежний вид. `PassportBody` вынесен в отдельный файл, `CheckerDetails`/`CheckerCard` — в `ValidationChecksBlock.tsx`.
+- **Типы и конфиг.** `ValidationStepId`, `ValidationStepStatus`, `ValidationSubStepView` и `ValidationData.subSteps` в `model/types.ts`; порядок и подписи — `VALIDATION_STEP_ORDER` / `VALIDATION_STEP_LABELS` в `config/index.ts`; `validation_step` добавлен в union `SSEEvent` (без данных подэтапа — только сигнал).
+- **Стор.** `setValidationProgress(runId, progress)` применяет снимок из БД (`applyProgress` в `model/validation-steps.ts`: статус, модель, цена, версия промпта, `passport`/`check`, ошибка; создаёт `ValidationData` через `emptyValidationData()`, если `validated` ещё не пришёл). `applyEvent("validation_step")` только сразу ставит статус подэтапа (оптимистично), данные приезжают из `progress`. `validated` сохраняет накопленные `subSteps` и закрывает оставшиеся `active` (`error` при ошибке, иначе `done`); `setValidationPassport` доливает паспорт и `checks` из БД в подэтапы (`mergeEntryIntoSubSteps`) и применяет `progress` из того же ответа. Легаси-снапшоты без `subSteps` нормализуются в `pending`.
+- **SSE-клиент.** На `validation_step` не дёргается `GET costs` (цена `validation` пишется один раз в конце), но вызывается `fetchValidationProgress(runId)`; стартовый снимок прогресса забирается на событии `title` (Validation становится `active`); после `validated` — `fetchValidationPassport(runId)` (паспорт, `checks`, `verdict` и `progress` из одного ответа).
+- **UI.** `ValidationSubSteps` — строки на нативных `<details>` (завершённый подэтап открывается сразу, работает и в статичном снапшоте): иконка статуса (спринг), активная строка с пульсом и бегущей полоской, прогресс `N / 6`, бейджи `score`/`паспорт`, цена подэтапа. Внутри строки — `PassportBody` (аналитик) или `CheckerDetails` (чекер). Пока шаг активен или есть события — лента заменяет прежний блок «Аналитик · паспорт текста» + `ValidationChecksBlock`; без событий (старые снапшоты, `/compare` из БД) рендерится прежний вид. `PassportBody` вынесен в отдельный файл, `CheckerDetails`/`CheckerCard` — в `ValidationChecksBlock.tsx`. `/compare` строит `subSteps` из `ValidationRun.progress` (`server/run-from-db.ts` → `model/from-db.ts`).
 
 ## 5. Потоки данных
 
@@ -228,12 +228,18 @@ createRun → emit run_start
     ↓ runGeneration (G1 assembled → G2 cleaned → G3 drafts → G4/G5 judge → G6 title),
       каждый шаг: recordCost + emit   → store.upsert + fetchRunCosts
     ↓ runValidation (Shadow, свой try/catch в pipeline):
-         saveValidationRun → ValidationRun.analysis
+         startValidationRunProgress → ValidationRun (analysis: [], checks: [], progress: pending)
+         аналитик/чекеры: updateValidationRunProgress → ValidationRun.progress
+                          + emit validation_step (сигнал)
+                              → store.upsert (статус подэтапа)
+                              → fetchValidationProgress → GET /api/validation
+                                  → setValidationProgress (progress из БД)
+         saveValidationRun → ValidationRun.analysis/checks/verdict + финальный progress
          recordCost("validation") → emit validated { model, hasPassport, error }
                                      → store.upsert (шаг done, fetchState=loading)
                                      → fetchRunCosts
                                      → fetchValidationPassport → GET /api/validation
-                                         → setValidationPassport (паспорт в стор)
+                                         → setValidationPassport (паспорт/checks/progress в стор)
     ↓ emit done → store.upsert (final, status=done) + fetchRunCosts
 useSyncExternalStore → RunGrid / RunCard / StepBlock (цена из run.costs)
 ```
@@ -276,7 +282,7 @@ markRunningAsError("поток закрыт") → running → error, актив�
 - **Сломанный SSE-кадр.** `parseFrame` отбрасывает кадры без `type` и непарсящийся JSON; стрим продолжается со следующих кадров.
 - **Обрыв стрима до `done`.** При закрытии reader/`onError` вызывающий код помечает running-прогоны ошибкой (`markRunningAsError`), активный шаг становится `error` — «вечного спиннера» нет, карточку можно удалить. Частичная цена уже записанных шагов при этом не теряется (она в `PipelineRun.costs`).
 - **Старые карточки в localStorage.** Снапшоты без новых полей нормализуются при гидратации; шаг `validation` у прогонов, запущенных до его появления, остаётся `pending` — данных о нём в снапшоте нет. Снапшоты без `subSteps` получают все подэтапы `pending` — блок Validation рендерится прежним видом (паспорт + `ValidationChecksBlock`), без пустой ленты.
-- **Бэк без `validation_step`.** Пока события не приходят, раскрытый активный Validation показывает ленту из шести `pending` с подсказкой «ожидаю события подэтапов…»; после `validated` лента скрывается и показывается прежний блок из БД. С приходом событий лента оживает без изменений на фронте.
+- **Бэк без `validation_step` / без `ValidationRun.progress`.** Пока события не приходят, раскрытый активный Validation показывает ленту из шести `pending` с подсказкой «ожидаю события подэтапов…»; после `validated` лента скрывается и показывается прежний блок из БД. С приходом событий и записи `progress` лента оживает без изменений на фронте. Если `GET /api/validation` не отдал `progress` (старый бэк/миграция не применена), `setValidationProgress` ничего не меняет — лента остаётся в прежнем состоянии.
 - **Удаление прогона во время работы.** Клиент прерывает стрим; бэкенд терпимо пропускает записи цены/статуса исчезнувшего `PipelineRun` (warn вместо падения). DELETE идемпотентен: повторное удаление считается успехом.
 - **Batch и точечный abort.** Один `AbortController` на весь стрим: abort одного `runId` в batch прерывает и остальные прогоны того же стрима.
 - **`/api/summarize` недоступна.** Judge-блок остаётся без микро-summary; полный текст обоснования доступен в `<details>` — деградация только косметическая.
