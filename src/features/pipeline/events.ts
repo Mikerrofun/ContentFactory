@@ -110,14 +110,15 @@ export interface ValidatedEvent {
   error: string | null;
 }
 
-// Подэтапы валидации в порядке выполнения: аналитик, затем пять чекеров.
+// Подэтапы валидации в порядке выполнения: аналитик, пять чекеров, затем синтезатор.
 export type ValidationStepId =
   | "analyst"
   | "groundedness"
   | "compliance"
   | "voice_tone"
   | "ai_tells"
-  | "structure";
+  | "structure"
+  | "synthesizer";
 
 // Сигнал «прогресс подэтапа изменился»: данные (модель/цена/паспорт/чек) фронт читает
 // из ValidationRun.progress через GET /api/validation, в событии их нет.

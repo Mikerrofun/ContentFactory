@@ -210,7 +210,7 @@ test("runValidation: параллельный запуск 5 чекеров, ф�
     out.checks.map((c) => c.checkerId),
     ["groundedness", "compliance", "voice_tone", "ai_tells", "structure"],
   );
-  assert.deepEqual(startedSteps, ["analyst", "groundedness", "compliance", "voice_tone", "ai_tells", "structure"]);
+  assert.deepEqual(startedSteps, ["analyst", "groundedness", "compliance", "voice_tone", "ai_tells", "structure", "synthesizer"]);
   // analyst (0.01) + 5 checkers * 2 runs * 0.01 = 0.11
   assert.ok(Math.abs(recordedCost - 0.11) < 1e-9);
 });
