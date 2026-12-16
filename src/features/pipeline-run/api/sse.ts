@@ -63,7 +63,8 @@ export function startRuns(input: StartRunsInput, handlers: StartRunsHandlers): R
     if (evt.type === "run_start") controllers.set(evt.runId, controller);
     if (evt.type === "done" || evt.type === "error") controllers.delete(evt.runId);
     handlers.onEvent(evt);
-    if (evt.runId && evt.runId !== "run") void fetchRunCosts(evt.runId);
+    // Цена validation пишется в PipelineRun.costs один раз в конце — на подэтапах не дёргаем GET.
+    if (evt.type !== "validation_step" && evt.runId && evt.runId !== "run") void fetchRunCosts(evt.runId);
     if (evt.type === "validated" && evt.hasPassport && evt.runId && evt.runId !== "run") {
       void fetchValidationPassport(evt.runId);
     }

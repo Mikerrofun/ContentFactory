@@ -1,5 +1,14 @@
 // Стор прогонов (useSyncExternalStore, localStorage). Цены в событиях нет — только costs из GET.
-import { STEP_ORDER, STORAGE_KEY } from "../config";
+import { STEP_ORDER, STORAGE_KEY, VALIDATION_STEP_ORDER } from "../config";
+import {
+  emptySubStep,
+  emptySubSteps,
+  emptyValidationData,
+  mergeEntryIntoSubSteps,
+  normalizeLiveCheck,
+  normalizeLivePassport,
+  normalizeSubSteps,
+} from "./validation-steps";
 import type {
   ExpandedState,
   RunState,
@@ -10,6 +19,8 @@ import type {
   StoreSnapshot,
   ValidationData,
   ValidationEntryView,
+  ValidationStepStatus,
+  ValidationSubStepView,
 } from "./types";
 
 const emptyStatuses = (): Record<StepId, StepStatus> => ({
@@ -69,6 +80,7 @@ function normalizeRun(id: string, raw: unknown): RunState | null {
           verdict: ["pass", "warn", "fail"].includes(String(rawValidation.verdict))
             ? rawValidation.verdict
             : null,
+          subSteps: normalizeSubSteps(rawValidation.subSteps),
         } as ValidationData,
       }
     : steps;
@@ -199,21 +211,50 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
       return { ...run, steps: { ...run.steps, judge: evt }, stepStatus: advance(run.stepStatus, "judge") };
     case "title":
       return { ...run, steps: { ...run.steps, title: evt }, stepStatus: advance(run.stepStatus, "title") };
+    case "validation_step": {
+      // Живая лента подэтапов: started/done/error обновляют только свой подэтап,
+      // не дожидаясь validated и остальных чекеров.
+      const current = run.steps.validation ?? emptyValidationData();
+      const prev = current.subSteps[evt.step] ?? emptySubStep(evt.step);
+      const status: ValidationStepStatus =
+        evt.status === "started" ? "active" : evt.status === "done" ? "done" : "error";
+      const nextSub: ValidationSubStepView = {
+        ...prev,
+        status,
+        model: evt.model ?? prev.model,
+        cost: evt.cost ?? prev.cost,
+        promptVersion: evt.promptVersion ?? prev.promptVersion,
+        passport: normalizeLivePassport(evt.passport) ?? prev.passport,
+        check: normalizeLiveCheck(evt.check) ?? prev.check,
+        error: evt.error ?? (status === "error" ? prev.error : null),
+      };
+      const data: ValidationData = {
+        ...current,
+        model: evt.step === "analyst" && evt.model ? evt.model : current.model,
+        subSteps: { ...current.subSteps, [evt.step]: nextSub },
+      };
+      return { ...run, steps: { ...run.steps, validation: data } };
+    }
     case "validated": {
       // Shadow: даже error-исход — done у шага (пост сохранён, прогон идёт дальше до final);
       // ошибка видна плашкой внутри блока, а не статусом шага.
+      const current = run.steps.validation ?? emptyValidationData();
+      const subSteps = { ...current.subSteps };
+      for (const step of VALIDATION_STEP_ORDER) {
+        const sub = subSteps[step];
+        if (sub.status !== "active") continue;
+        subSteps[step] = evt.error
+          ? { ...sub, status: "error", error: sub.error ?? evt.error }
+          : { ...sub, status: "done" };
+      }
       const data: ValidationData = {
-        model: evt.model,
-        cost: null,
+        ...current,
+        model: evt.model ?? current.model,
         hasPassport: evt.hasPassport,
         error: evt.error,
-        passport: null,
-        checks: [],
-        verdict: null,
-        promptVersion: null,
-        round: null,
-        fetchState: evt.hasPassport ? "loading" : "idle",
+        fetchState: evt.hasPassport ? (current.passport ? "loaded" : "loading") : "idle",
         fetchError: null,
+        subSteps,
       };
       return { ...run, steps: { ...run.steps, validation: data }, stepStatus: advance(run.stepStatus, "validation") };
     }
@@ -251,6 +292,7 @@ export function setValidationPassport(runId: string, entry: ValidationEntryView 
   if (!run) return;
   const current = run.steps.validation;
   if (!current) return;
+  const baseSubSteps = current.subSteps ?? emptySubSteps();
   const next: ValidationData = {
     ...current,
     passport: entry?.passport ?? current.passport,
@@ -262,6 +304,7 @@ export function setValidationPassport(runId: string, entry: ValidationEntryView 
     model: entry?.model ?? current.model,
     fetchState,
     fetchError,
+    subSteps: entry ? mergeEntryIntoSubSteps(baseSubSteps, entry) : baseSubSteps,
   };
   commit({ ...state, runs: { ...state.runs, [runId]: { ...run, steps: { ...run.steps, validation: next } } } });
 }

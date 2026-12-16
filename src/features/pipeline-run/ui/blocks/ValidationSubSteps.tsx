@@ -1,0 +1,283 @@
+"use client";
+
+// Живая лента подэтапов Validation: аналитик и пять чекеров.
+// Каждый завершённый подэтап раскрывается сразу (<details>), не дожидаясь остальных;
+// активный подсвечен и показывает бегущую полоску. Строки — нативные <details>,
+// поэтому лента остаётся рабочей в статичном HTML-снапшоте.
+import { motion } from "motion/react";
+import { Check, ChevronRight, X } from "lucide-react";
+import type {
+  ValidationFetchState,
+  ValidationStepId,
+  ValidationStepStatus,
+  ValidationSubStepView,
+  ValidationVerdict,
+} from "../../model/types";
+import { formatCost, VALIDATION_STEP_LABELS, VALIDATION_STEP_ORDER } from "../../config";
+import { Badge } from "../common/Badge";
+import { cn } from "@/shared/lib/utils";
+import { PassportBody } from "./PassportBody";
+import { CheckerDetails } from "./ValidationChecksBlock";
+
+const STATUS_TEXT: Record<ValidationStepStatus, string> = {
+  pending: "ожидание",
+  active: "выполняется",
+  done: "готово",
+  error: "ошибка",
+};
+
+function StepIcon({ status }: { status: ValidationStepStatus }) {
+  if (status === "done") {
+    return (
+      <motion.span
+        initial={{ scale: 0.4, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ type: "spring", stiffness: 420, damping: 22 }}
+        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-success-soft text-success"
+        aria-hidden="true"
+      >
+        <Check size={12} strokeWidth={2.6} />
+      </motion.span>
+    );
+  }
+  if (status === "error") {
+    return (
+      <motion.span
+        initial={{ scale: 0.4, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ type: "spring", stiffness: 420, damping: 22 }}
+        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-error-soft text-error"
+        aria-hidden="true"
+      >
+        <X size={12} strokeWidth={2.6} />
+      </motion.span>
+    );
+  }
+  if (status === "active") {
+    return (
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden="true">
+        <span className="h-2.5 w-2.5 rounded-full bg-primary animate-pulse-dot" />
+      </span>
+    );
+  }
+  return (
+    <span className="flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden="true">
+      <span className="h-2 w-2 rounded-full border border-line-strong bg-surface" />
+    </span>
+  );
+}
+
+function SubStepBody({
+  sub,
+  verdict,
+  fetchState,
+  fetchError,
+}: {
+  sub: ValidationSubStepView;
+  verdict: ValidationVerdict | null;
+  fetchState: ValidationFetchState;
+  fetchError: string | null;
+}) {
+  if (sub.status === "error") {
+    return (
+      <div className="space-y-1.5">
+        <Badge tone="red">ошибка подэтапа</Badge>
+        <div className="break-words text-xs leading-relaxed text-ink-2">
+          {sub.error ?? "причина не указана"}
+        </div>
+      </div>
+    );
+  }
+  if (sub.step === "analyst") {
+    if (sub.passport) return <PassportBody passport={sub.passport} />;
+    if (fetchState === "loading") {
+      return <div className="text-xs text-ink-3">загружаю полный паспорт из ValidationRun…</div>;
+    }
+    if (fetchState === "error") {
+      return (
+        <div className="text-xs text-ink-3">
+          Паспорт не пришёл из БД{fetchError ? `: ${fetchError}` : ""}.
+        </div>
+      );
+    }
+    return <div className="text-xs text-ink-3">паспорт не создан</div>;
+  }
+  if (sub.check) return <CheckerDetails check={sub.check} verdict={verdict} />;
+  return <div className="text-xs text-ink-3">заключение не пришло</div>;
+}
+
+function SubStepRow({
+  sub,
+  index,
+  verdict,
+  fetchState,
+  fetchError,
+}: {
+  sub: ValidationSubStepView;
+  index: number;
+  verdict: ValidationVerdict | null;
+  fetchState: ValidationFetchState;
+  fetchError: string | null;
+}) {
+  const clickable = sub.status === "done" || sub.status === "error";
+  const score = sub.check?.score;
+
+  const header = (
+    <span className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left">
+      <span className="flex min-w-0 items-center gap-2.5">
+        <StepIcon status={sub.status} />
+        <span className="min-w-0">
+          <span
+            className={cn(
+              "block truncate text-[13px] font-medium",
+              sub.status === "pending" ? "text-ink-3" : "text-ink",
+            )}
+          >
+            {VALIDATION_STEP_LABELS[sub.step]}
+          </span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-medium uppercase tracking-[0.08em] text-ink-3">
+            <span>{STATUS_TEXT[sub.status]}</span>
+            {sub.model ? (
+              <span className="normal-case tracking-normal">{sub.model}</span>
+            ) : null}
+          </span>
+        </span>
+      </span>
+      <span className="flex shrink-0 items-center gap-2.5">
+        {sub.status === "done" && typeof score === "number" ? (
+          <Badge tone="blue" className="text-[11px] font-semibold">
+            score {score.toFixed(2)}
+          </Badge>
+        ) : null}
+        {sub.status === "done" && sub.step === "analyst" && sub.passport ? (
+          <Badge tone="green">паспорт</Badge>
+        ) : null}
+        <span className="text-[11px] tabular-nums text-ink-2">{formatCost(sub.cost)}</span>
+        {clickable ? (
+          <ChevronRight
+            size={14}
+            strokeWidth={2}
+            className="chev shrink-0 text-ink-3"
+            aria-hidden="true"
+          />
+        ) : null}
+      </span>
+    </span>
+  );
+
+  const activeBar =
+    sub.status === "active" ? (
+      <div className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-primary/10" aria-hidden="true">
+        <motion.div
+          className="h-full w-1/3 bg-primary/70"
+          animate={{ x: ["-120%", "320%"] }}
+          transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut" }}
+        />
+      </div>
+    ) : null;
+
+  const rowClass = cn(
+    "relative overflow-hidden rounded-xl border transition-colors duration-300",
+    sub.status === "active" && "border-primary/45 bg-primary-softer/70 shadow-[0_0_0_3px_var(--ring)]",
+    sub.status === "done" && "border-line bg-surface",
+    sub.status === "error" && "border-error/35 bg-error-soft/40",
+    sub.status === "pending" && "border-line/70 bg-surface-2/30",
+  );
+
+  return (
+    <motion.li
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.28, delay: index * 0.04, ease: [0.22, 1, 0.36, 1] }}
+      data-validation-step={sub.step}
+      data-status={sub.status}
+    >
+      {clickable ? (
+        <details className={cn("group", rowClass)}>
+          <summary className="cursor-pointer transition-colors hover:bg-primary-softer/40">
+            {header}
+          </summary>
+          <div className="border-t border-line/80 px-3 py-3 group-open:animate-reveal">
+            <SubStepBody sub={sub} verdict={verdict} fetchState={fetchState} fetchError={fetchError} />
+          </div>
+          {activeBar}
+        </details>
+      ) : (
+        <div className={rowClass}>
+          {header}
+          {activeBar}
+        </div>
+      )}
+    </motion.li>
+  );
+}
+
+export function ValidationSubSteps({
+  subSteps,
+  verdict,
+  active,
+  fetchState,
+  fetchError,
+}: {
+  subSteps: Record<ValidationStepId, ValidationSubStepView>;
+  verdict: ValidationVerdict | null;
+  active: boolean;
+  fetchState: ValidationFetchState;
+  fetchError: string | null;
+}) {
+  const total = VALIDATION_STEP_ORDER.length;
+  const finished = VALIDATION_STEP_ORDER.filter((step) => {
+    const status = subSteps[step]?.status;
+    return status === "done" || status === "error";
+  }).length;
+  const progress = total > 0 ? finished / total : 0;
+
+  return (
+    <div className="space-y-2.5 px-4">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold text-ink-2">Подэтапы валидации</span>
+          <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-ink-3">
+            {finished} / {total}
+          </span>
+        </div>
+        {active ? (
+          <span className="flex items-center gap-1.5 text-[11px] text-ink-3">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse-dot" />
+            идёт проверка
+          </span>
+        ) : null}
+      </div>
+
+      <div className="h-1 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
+        <motion.div
+          className="h-full rounded-full bg-primary"
+          initial={false}
+          animate={{ width: `${Math.round(progress * 100)}%` }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+        />
+      </div>
+
+      <ol className="space-y-1.5">
+        {VALIDATION_STEP_ORDER.map((step, index) => {
+          const sub = subSteps[step];
+          if (!sub) return null;
+          return (
+            <SubStepRow
+              key={step}
+              sub={sub}
+              index={index}
+              verdict={verdict}
+              fetchState={fetchState}
+              fetchError={fetchError}
+            />
+          );
+        })}
+      </ol>
+
+      {active && finished === 0 ? (
+        <div className="text-[11px] text-ink-3">ожидаю события подэтапов от бэкенда…</div>
+      ) : null}
+    </div>
+  );
+}

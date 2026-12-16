@@ -204,6 +204,15 @@ case "validated": {
 
 Клик ✕ в карточке (`Dashboard.handleRemove`): running-прогон прерывается `abortRun(runId)`, затем `DELETE /api/pipeline/run?id=` (`prisma.pipelineRun.delete`, каскад по FK удаляет bundle/eval/post и валидации), затем карточка уходит из стора. Ошибку DELETE клиент глотает — карточку убирают в любом случае. В статичном снапшоте крестик скрыт (`data-snapshot-hide`).
 
+### 4.10. Живая лента подэтапов Validation (16.12.2026)
+
+Validation раскрывается уже во время `active` (`StepBlock` → `expandableWhileActive` для шага `validation`), а внутри идёт лента шести подэтапов: `analyst → groundedness → compliance → voice_tone → ai_tells → structure`. Источник — аддитивное SSE-событие `validation_step` (`step`, `status: started|done|error`, `model`, `cost`, `promptVersion`, `passport` для аналитика, `check` для чекеров, `error`). Контракт бэкенда и миграция — `docs/System/Validation/feature/ValidationStepTrackingBackend.md`.
+
+- **Типы и конфиг.** `ValidationStepId`, `ValidationStepStatus`, `ValidationSubStepView` и `ValidationData.subSteps` в `model/types.ts`; порядок и подписи — `VALIDATION_STEP_ORDER` / `VALIDATION_STEP_LABELS` в `config/index.ts`; `validation_step` добавлен в union `SSEEvent`.
+- **Стор.** `applyEvent("validation_step")` обновляет только свой подэтап (создаёт `ValidationData` через `emptyValidationData()`, если `validated` ещё не пришёл); `validated` сохраняет накопленные `subSteps` и закрывает оставшиеся `active` (`error` при ошибке, иначе `done`); `setValidationPassport` доливает паспорт и `checks` из БД в подэтапы (`mergeEntryIntoSubSteps`) — страховка для старого бэка/потерянных событий. Хелперы — `model/validation-steps.ts`; легаси-снапшоты без `subSteps` нормализуются в `pending`.
+- **SSE-клиент.** На `validation_step` не дёргается `GET costs` (цена `validation` пишется один раз в конце).
+- **UI.** `ValidationSubSteps` — строки на нативных `<details>` (завершённый подэтап открывается сразу, работает и в статичном снапшоте): иконка статуса (спринг), активная строка с пульсом и бегущей полоской, прогресс `N / 6`, бейджи `score`/`паспорт`, цена подэтапа. Внутри строки — `PassportBody` (аналитик) или `CheckerDetails` (чекер). Пока шаг активен или есть события — лента заменяет прежний блок «Аналитик · паспорт текста» + `ValidationChecksBlock`; без событий (старые снапшоты, `/compare` из БД) рендерится прежний вид. `PassportBody` вынесен в отдельный файл, `CheckerDetails`/`CheckerCard` — в `ValidationChecksBlock.tsx`.
+
 ## 5. Потоки данных
 
 Основной прогон:
@@ -266,7 +275,8 @@ markRunningAsError("поток закрыт") → running → error, актив�
 - **Битый/частичный JSON паспорта в БД.** `normalizePassport` приводит его к полному шейпу: отсутствующие блоки → пустые массивы, числа → 0, `transitions` без объекта → пустые `openings`/`finale`; блок рендерится без падений, пустые секции показывают «нет …».
 - **Сломанный SSE-кадр.** `parseFrame` отбрасывает кадры без `type` и непарсящийся JSON; стрим продолжается со следующих кадров.
 - **Обрыв стрима до `done`.** При закрытии reader/`onError` вызывающий код помечает running-прогоны ошибкой (`markRunningAsError`), активный шаг становится `error` — «вечного спиннера» нет, карточку можно удалить. Частичная цена уже записанных шагов при этом не теряется (она в `PipelineRun.costs`).
-- **Старые карточки в localStorage.** Снапшоты без новых полей нормализуются при гидратации; шаг `validation` у прогонов, запущенных до его появления, остаётся `pending` — данных о нём в снапшоте нет.
+- **Старые карточки в localStorage.** Снапшоты без новых полей нормализуются при гидратации; шаг `validation` у прогонов, запущенных до его появления, остаётся `pending` — данных о нём в снапшоте нет. Снапшоты без `subSteps` получают все подэтапы `pending` — блок Validation рендерится прежним видом (паспорт + `ValidationChecksBlock`), без пустой ленты.
+- **Бэк без `validation_step`.** Пока события не приходят, раскрытый активный Validation показывает ленту из шести `pending` с подсказкой «ожидаю события подэтапов…»; после `validated` лента скрывается и показывается прежний блок из БД. С приходом событий лента оживает без изменений на фронте.
 - **Удаление прогона во время работы.** Клиент прерывает стрим; бэкенд терпимо пропускает записи цены/статуса исчезнувшего `PipelineRun` (warn вместо падения). DELETE идемпотентен: повторное удаление считается успехом.
 - **Batch и точечный abort.** Один `AbortController` на весь стрим: abort одного `runId` в batch прерывает и остальные прогоны того же стрима.
 - **`/api/summarize` недоступна.** Judge-блок остаётся без микро-summary; полный текст обоснования доступен в `<details>` — деградация только косметическая.

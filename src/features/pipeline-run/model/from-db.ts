@@ -18,6 +18,7 @@ import type {
 } from "./types";
 import { STEP_ORDER } from "../config";
 import { normalizeEntry } from "../api/validation";
+import { emptySubSteps } from "./validation-steps";
 
 // Зеркало RunFromDbPayload из server/run-from-db.ts (фронт бэкенд не импортирует).
 export interface RunFromDb {
@@ -219,6 +220,7 @@ function normalizeValidation(raw: RunFromDb["validation"]): ValidationData | nul
     round: entry.round,
     fetchState: "loaded",
     fetchError: null,
+    subSteps: emptySubSteps(),
   };
 }
 

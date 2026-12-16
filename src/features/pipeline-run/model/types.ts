@@ -247,6 +247,29 @@ export interface ValidationEntryView {
 
 export type ValidationFetchState = "idle" | "loading" | "loaded" | "error";
 
+// Подэтапы Validation в порядке выполнения: аналитик, затем пять чекеров.
+export type ValidationStepId =
+  | "analyst"
+  | "groundedness"
+  | "compliance"
+  | "voice_tone"
+  | "ai_tells"
+  | "structure";
+
+export type ValidationStepStatus = "pending" | "active" | "done" | "error";
+
+// Один подэтап в живой ленте: статус + результат, как только он готов.
+export interface ValidationSubStepView {
+  step: ValidationStepId;
+  status: ValidationStepStatus;
+  model: string | null;
+  cost: number | null;
+  promptVersion: string | null;
+  passport: PassportView | null;
+  check: CheckerConclusionView | null;
+  error: string | null;
+}
+
 export interface ValidationData {
   model: string | null;
   cost: number | null;
@@ -262,6 +285,8 @@ export interface ValidationData {
   round: number | null;
   fetchState: ValidationFetchState;
   fetchError: string | null;
+  // Живая лента подэтапов из SSE validation_step; у старых снапшотов — все pending.
+  subSteps: Record<ValidationStepId, ValidationSubStepView>;
 }
 
 export type StepCosts = Partial<Record<"eval" | "cleaned" | "drafts" | "judge" | "title" | "validation", number>>;
@@ -314,6 +339,18 @@ export type SSEEvent =
       model: string | null;
       hasPassport: boolean;
       error: string | null;
+    }
+  | {
+      type: "validation_step";
+      runId: string;
+      step: ValidationStepId;
+      status: "started" | "done" | "error";
+      model?: string | null;
+      cost?: number | null;
+      promptVersion?: string | null;
+      passport?: PassportView | null;
+      check?: CheckerConclusionView | null;
+      error?: string | null;
     }
   | ({ type: "done"; runId: string } & FinalData)
   | { type: "error"; runId: string; step: string; message: string };

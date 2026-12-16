@@ -34,6 +34,7 @@ export function StepBlock({
   cost,
   expanded,
   onToggle,
+  expandableWhileActive = false,
   children,
 }: {
   stepId: StepId;
@@ -41,9 +42,12 @@ export function StepBlock({
   cost: number | undefined;
   expanded: boolean;
   onToggle: () => void;
+  // Validation можно раскрыть уже во время выполнения — видна живая лента подэтапов.
+  expandableWhileActive?: boolean;
   children: ReactNode;
 }) {
-  const clickable = status === "done" || status === "error";
+  const clickable =
+    status === "done" || status === "error" || (expandableWhileActive && status === "active");
   return (
     <div
       className={cn(
