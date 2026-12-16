@@ -37,6 +37,7 @@
 | `voice_tone` | Чекер voice_tone валидации (тон и разговорность, warn-only, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
 | `ai_tells` | Чекер ai_tells валидации (признаки машинного письма, warn-only, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
 | `structure` | Чекер structure валидации (структурная целостность хода мысли, warn-only, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
+| `validation_ensemble_b` | Слот B (Прогон 2) x2-ансамбля всех 5 чекеров валидации | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
 
 > Кейс `compliance` заведён 14.12.2026 при реализации чекера (отдельный кейс по решению владельца: primary — новый DeepSeek 1214, fallback — прежний DeepSeek 1017; смена модели независимо от groundedness; см. `System/Validation/SubAgents/ComplianceAgent/ComplianceFeature.md`). Живых прогонов compliance пока не было; живые прогоны 14.12.2026 аналитик/groundedness фиксировали историчные модели (`thinkingmachines/inkling-2-small`, `deepseek/deepseek-v4.1-flash-1017`) — сверять по `ValidationRun.analysis[].model` / `checks[].model`.
 

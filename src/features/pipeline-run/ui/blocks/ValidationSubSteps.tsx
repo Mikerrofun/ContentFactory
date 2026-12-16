@@ -11,13 +11,12 @@ import type {
   ValidationStepId,
   ValidationStepStatus,
   ValidationSubStepView,
-  ValidationVerdict,
 } from "../../model/types";
 import { formatCost, VALIDATION_STEP_LABELS, VALIDATION_STEP_ORDER } from "../../config";
 import { Badge } from "../common/Badge";
 import { cn } from "@/shared/lib/utils";
 import { PassportBody } from "./PassportBody";
-import { CheckerDetails } from "./ValidationChecksBlock";
+import { CheckerDetails, computeSingleCheckerVerdict, VERDICT_TONE } from "./ValidationChecksBlock";
 
 const STATUS_TEXT: Record<ValidationStepStatus, string> = {
   pending: "ожидание",
@@ -69,12 +68,10 @@ function StepIcon({ status }: { status: ValidationStepStatus }) {
 
 function SubStepBody({
   sub,
-  verdict,
   fetchState,
   fetchError,
 }: {
   sub: ValidationSubStepView;
-  verdict: ValidationVerdict | null;
   fetchState: ValidationFetchState;
   fetchError: string | null;
 }) {
@@ -102,25 +99,24 @@ function SubStepBody({
     }
     return <div className="text-xs text-ink-3">паспорт не создан</div>;
   }
-  if (sub.check) return <CheckerDetails check={sub.check} verdict={verdict} />;
+  if (sub.check) return <CheckerDetails check={sub.check} />;
   return <div className="text-xs text-ink-3">заключение не пришло</div>;
 }
 
 function SubStepRow({
   sub,
   index,
-  verdict,
   fetchState,
   fetchError,
 }: {
   sub: ValidationSubStepView;
   index: number;
-  verdict: ValidationVerdict | null;
   fetchState: ValidationFetchState;
   fetchError: string | null;
 }) {
   const clickable = sub.status === "done" || sub.status === "error";
   const score = sub.check?.score;
+  const localVerdict = sub.check ? computeSingleCheckerVerdict(sub.check) : null;
 
   const header = (
     <span className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left">
@@ -148,6 +144,9 @@ function SubStepRow({
           <Badge tone="blue" className="text-[11px] font-semibold">
             score {score.toFixed(2)}
           </Badge>
+        ) : null}
+        {sub.status === "done" && localVerdict ? (
+          <Badge tone={VERDICT_TONE[localVerdict]}>итог {localVerdict}</Badge>
         ) : null}
         {sub.status === "done" && sub.step === "analyst" && sub.passport ? (
           <Badge tone="green">паспорт</Badge>
@@ -198,7 +197,7 @@ function SubStepRow({
             {header}
           </summary>
           <div className="border-t border-line/80 px-3 py-3 group-open:animate-reveal">
-            <SubStepBody sub={sub} verdict={verdict} fetchState={fetchState} fetchError={fetchError} />
+            <SubStepBody sub={sub} fetchState={fetchState} fetchError={fetchError} />
           </div>
           {activeBar}
         </details>
@@ -214,13 +213,11 @@ function SubStepRow({
 
 export function ValidationSubSteps({
   subSteps,
-  verdict,
   active,
   fetchState,
   fetchError,
 }: {
   subSteps: Record<ValidationStepId, ValidationSubStepView>;
-  verdict: ValidationVerdict | null;
   active: boolean;
   fetchState: ValidationFetchState;
   fetchError: string | null;
@@ -267,7 +264,6 @@ export function ValidationSubSteps({
               key={step}
               sub={sub}
               index={index}
-              verdict={verdict}
               fetchState={fetchState}
               fetchError={fetchError}
             />

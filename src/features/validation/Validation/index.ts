@@ -14,6 +14,7 @@ import {
   type ValidationStepProgress,
 } from "../lib/persist-validation";
 import type { ValidationStepEvent, ValidationStepId } from "@/features/pipeline/events";
+import type { ModelCase } from "@/config/model-registry";
 import { ANALYST_MAX_TOKENS, ANALYST_STEP_TIMEOUT_MS, COMPLIANCE_MAX_TOKENS, COMPLIANCE_STEP_TIMEOUT_MS, GROUNDEDNESS_MAX_TOKENS, GROUNDEDNESS_STEP_TIMEOUT_MS, VOICE_TONE_MAX_TOKENS, VOICE_TONE_STEP_TIMEOUT_MS, AI_TELLS_MAX_TOKENS, AI_TELLS_STEP_TIMEOUT_MS, STRUCTURE_MAX_TOKENS, STRUCTURE_STEP_TIMEOUT_MS } from "./config/validation.config";
 import { analyzeText } from "./steps/analyst";
 import { checkGroundedness, GROUNDEDNESS_CHECKER_ID, groundednessEntry } from "./steps/checkers/groundedness";
@@ -41,11 +42,17 @@ async function defaultLoadMarkerRules(): Promise<MarkerRule[]> {
 }
 
 // Дедлайн шага в стиле Generation.withStepDeadline; label — для текста ошибки (аналитик/чекер).
-async function withStepDeadline<T>(label: string, ms: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function withStepDeadline<T>(
+  label: string,
+  ms: number,
+  fn: (signal: AbortSignal) => Promise<T>,
+  groupSignal?: AbortSignal,
+): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
+  const signal = groupSignal ? AbortSignal.any([ctrl.signal, groupSignal]) : ctrl.signal;
   try {
-    return await fn(ctrl.signal);
+    return await fn(signal);
   } catch (e) {
     if (ctrl.signal.aborted) {
       throw new Error(`validation/${label}: превышен дедлайн шага (${Math.round(ms / 60000)} мин)`);
@@ -130,22 +137,39 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   }
 
   // --- Субагенты-чеки после аналитика (Shadow: groundedness + compliance + voice_tone + ai_tells + structure) ---
-  // Семантика падения (решение владельца): упал любой субагент после всех ретраев /
-  // нет бандла / дедлайн — ВЕСЬ шаг валидации падает исключением, пустых заключений
-  // дальше не уходит и запись в ValidationRun не пишется. Пайплайн ловит это в своём
-  // изолированном try/catch: пост после G7 сохраняется, прогон не помечается failed.
-  const checks: CheckerEntry[] = [];
+  // Все 5 чекеров запускаются параллельно через Promise.all с общим AbortController (fail-fast):
+  // если любой чекер падает окончательно после всех ретраев/фолбэков — остальные отменяются
+  // через groupCtrl.abort(), а накопленная стоимость уже завершившихся вызовов не теряется.
+  let checks: CheckerEntry[] = [];
   let checkerCost = 0;
   const bundleContext = input.bundleContext?.trim() ? input.bundleContext : null;
+  const groupCtrl = new AbortController();
 
-  // Один чекер: active + started → done + check + done; ошибка шага помечается в progress
-  // и пробрасывается дальше (общий catch ниже эмитит validated с ошибкой).
-  const runChecker = async (step: ValidationStepId, run: () => Promise<CheckerEntry>): Promise<void> => {
+  const makeTrackedChat = (modelCase: ModelCase, maxTokens: number, sig: AbortSignal): ChatFn => {
+    const base: ChatFn =
+      deps.chat ??
+      ((m) =>
+        chatWithFallback(m, {
+          case: modelCase,
+          temperature: 0,
+          maxTokens,
+          responseFormat: { type: "json_object" },
+          signal: sig,
+        }));
+    return async (m) => {
+      const r = await base(m);
+      checkerCost += r.cost ?? 0;
+      return r;
+    };
+  };
+
+  // Один чекер: active + started → done + check + done; ошибка шага помечается в progress,
+  // отменяет всю группу через groupCtrl.abort() и пробрасывается дальше.
+  const runChecker = async (step: ValidationStepId, run: () => Promise<CheckerEntry>): Promise<CheckerEntry> => {
     await writeProgress(step, { status: "active", startedAt: now() });
     emitStep({ step, status: "started" });
     try {
       const entry = await run();
-      checks.push(entry);
       await writeProgress(step, {
         status: "done",
         finishedAt: now(),
@@ -155,7 +179,9 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
         check: entry,
       });
       emitStep({ step, status: "done" });
+      return entry;
     } catch (e) {
+      groupCtrl.abort();
       const message = (e as Error).message;
       await writeProgress(step, { status: "error", finishedAt: now(), error: message });
       emitStep({ step, status: "error", error: message });
@@ -170,133 +196,121 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       emitStep({ step: "groundedness", status: "error", error: message });
       throw new Error(message);
     }
-    await runChecker("groundedness", async () => {
-      const grounded = await withStepDeadline(GROUNDEDNESS_CHECKER_ID, GROUNDEDNESS_STEP_TIMEOUT_MS, async (sig) => {
-        const base: ChatFn =
-          deps.chat ?? ((m) => chatWithFallback(m, { case: "groundedness", temperature: 0, maxTokens: GROUNDEDNESS_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
-        const tracked: ChatFn = async (m) => {
-          const r = await base(m);
-          checkerCost += r.cost ?? 0;
-          return r;
-        };
-        return checkGroundedness(
-          { text: input.text, passport: analyst.passport, bundleContext, pillar: input.pillar, topic: input.topic, format: input.format },
-          tracked,
-          {
-            loadCheckerPrompt: deps.loadGroundednessPrompt,
-            loadBasePrompt: deps.loadSubAgentsBasePrompt,
-            extractJsonObject: deps.extractJsonObject,
-          },
-          1,
-        );
-      });
-      return groundednessEntry(1, grounded);
-    });
 
-    // Compliance — второй чекер тем же паттерном: отдельный дедлайн, цена в общий
-    // checkerCost, запись в checks[] до computeVerdict. Бандл ему не нужен: судит
-    // только формулировки по полному GUARDRAILS (третья часть system в раннере).
-    await runChecker("compliance", async () => {
-      const compliant = await withStepDeadline(COMPLIANCE_CHECKER_ID, COMPLIANCE_STEP_TIMEOUT_MS, async (sig) => {
-        const base: ChatFn =
-          deps.chat ?? ((m) => chatWithFallback(m, { case: "compliance", temperature: 0, maxTokens: COMPLIANCE_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
-        const tracked: ChatFn = async (m) => {
-          const r = await base(m);
-          checkerCost += r.cost ?? 0;
-          return r;
-        };
-        return checkCompliance(
-          { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
-          tracked,
-          {
-            loadCheckerPrompt: deps.loadCompliancePrompt,
-            loadBasePrompt: deps.loadSubAgentsBasePrompt,
-            loadGuardrails: deps.loadGuardrails,
-            extractJsonObject: deps.extractJsonObject,
-          },
-          1,
+    const [grounded, compliant, voiceTone, aiTells, structured] = await Promise.all([
+      runChecker("groundedness", async () => {
+        const res = await withStepDeadline(
+          GROUNDEDNESS_CHECKER_ID,
+          GROUNDEDNESS_STEP_TIMEOUT_MS,
+          async (sig) =>
+            checkGroundedness(
+              { text: input.text, passport: analyst.passport, bundleContext, pillar: input.pillar, topic: input.topic, format: input.format },
+              makeTrackedChat("groundedness", GROUNDEDNESS_MAX_TOKENS, sig),
+              {
+                loadCheckerPrompt: deps.loadGroundednessPrompt,
+                loadBasePrompt: deps.loadSubAgentsBasePrompt,
+                extractJsonObject: deps.extractJsonObject,
+                chatB: makeTrackedChat("validation_ensemble_b", GROUNDEDNESS_MAX_TOKENS, sig),
+                ensembleEnabled: deps.ensembleEnabled,
+              },
+              1,
+            ),
+          groupCtrl.signal,
         );
-      });
-      return complianceEntry(1, compliant);
-    });
+        return groundednessEntry(1, res);
+      }),
 
-    // Voice_tone — третий чекер тем же паттерном: отдельный дедлайн, цена в общий
-    // checkerCost, запись в checks[] до computeVerdict. Бандл ему не нужен: судит
-    // только тон формулировок (warn-only; две части system — base + специфичный, без extra).
-    await runChecker("voice_tone", async () => {
-      const voiceTone = await withStepDeadline(VOICE_TONE_CHECKER_ID, VOICE_TONE_STEP_TIMEOUT_MS, async (sig) => {
-        const base: ChatFn =
-          deps.chat ?? ((m) => chatWithFallback(m, { case: "voice_tone", temperature: 0, maxTokens: VOICE_TONE_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
-        const tracked: ChatFn = async (m) => {
-          const r = await base(m);
-          checkerCost += r.cost ?? 0;
-          return r;
-        };
-        return checkVoiceTone(
-          { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
-          tracked,
-          {
-            loadCheckerPrompt: deps.loadVoiceTonePrompt,
-            loadBasePrompt: deps.loadSubAgentsBasePrompt,
-            extractJsonObject: deps.extractJsonObject,
-          },
-          1,
+      runChecker("compliance", async () => {
+        const res = await withStepDeadline(
+          COMPLIANCE_CHECKER_ID,
+          COMPLIANCE_STEP_TIMEOUT_MS,
+          async (sig) =>
+            checkCompliance(
+              { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+              makeTrackedChat("compliance", COMPLIANCE_MAX_TOKENS, sig),
+              {
+                loadCheckerPrompt: deps.loadCompliancePrompt,
+                loadBasePrompt: deps.loadSubAgentsBasePrompt,
+                loadGuardrails: deps.loadGuardrails,
+                extractJsonObject: deps.extractJsonObject,
+                chatB: makeTrackedChat("validation_ensemble_b", COMPLIANCE_MAX_TOKENS, sig),
+                ensembleEnabled: deps.ensembleEnabled,
+              },
+              1,
+            ),
+          groupCtrl.signal,
         );
-      });
-      return voiceToneEntry(1, voiceTone);
-    });
+        return complianceEntry(1, res);
+      }),
 
-    // Ai_tells — четвёртый чекер тем же паттерном: отдельный дедлайн, цена в общий
-    // checkerCost, запись в checks[] до computeVerdict. Бандл ему не нужен: судит
-    // только форму изложения (warn-only; две части system — base + специфичный).
-    await runChecker("ai_tells", async () => {
-      const aiTells = await withStepDeadline(AI_TELLS_CHECKER_ID, AI_TELLS_STEP_TIMEOUT_MS, async (sig) => {
-        const base: ChatFn =
-          deps.chat ?? ((m) => chatWithFallback(m, { case: "ai_tells", temperature: 0, maxTokens: AI_TELLS_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
-        const tracked: ChatFn = async (m) => {
-          const r = await base(m);
-          checkerCost += r.cost ?? 0;
-          return r;
-        };
-        return checkAiTells(
-          { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
-          tracked,
-          {
-            loadCheckerPrompt: deps.loadAiTellsPrompt,
-            loadBasePrompt: deps.loadSubAgentsBasePrompt,
-            extractJsonObject: deps.extractJsonObject,
-          },
-          1,
+      runChecker("voice_tone", async () => {
+        const res = await withStepDeadline(
+          VOICE_TONE_CHECKER_ID,
+          VOICE_TONE_STEP_TIMEOUT_MS,
+          async (sig) =>
+            checkVoiceTone(
+              { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+              makeTrackedChat("voice_tone", VOICE_TONE_MAX_TOKENS, sig),
+              {
+                loadCheckerPrompt: deps.loadVoiceTonePrompt,
+                loadBasePrompt: deps.loadSubAgentsBasePrompt,
+                extractJsonObject: deps.extractJsonObject,
+                chatB: makeTrackedChat("validation_ensemble_b", VOICE_TONE_MAX_TOKENS, sig),
+                ensembleEnabled: deps.ensembleEnabled,
+              },
+              1,
+            ),
+          groupCtrl.signal,
         );
-      });
-      return aiTellsEntry(1, aiTells);
-    });
+        return voiceToneEntry(1, res);
+      }),
 
-    // Structure — пятый чекер тем же паттерном: отдельный дедлайн, цена в общий
-    // checkerCost, запись в checks[] до computeVerdict. Бандл ему не нужен: судит
-    // только связность хода мысли (warn-only; две части system — base + специфичный).
-    await runChecker("structure", async () => {
-      const structured = await withStepDeadline(STRUCTURE_CHECKER_ID, STRUCTURE_STEP_TIMEOUT_MS, async (sig) => {
-        const base: ChatFn =
-          deps.chat ?? ((m) => chatWithFallback(m, { case: "structure", temperature: 0, maxTokens: STRUCTURE_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
-        const tracked: ChatFn = async (m) => {
-          const r = await base(m);
-          checkerCost += r.cost ?? 0;
-          return r;
-        };
-        return checkStructure(
-          { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
-          tracked,
-          {
-            loadCheckerPrompt: deps.loadStructurePrompt,
-            loadBasePrompt: deps.loadSubAgentsBasePrompt,
-            extractJsonObject: deps.extractJsonObject,
-          },
-          1,
+      runChecker("ai_tells", async () => {
+        const res = await withStepDeadline(
+          AI_TELLS_CHECKER_ID,
+          AI_TELLS_STEP_TIMEOUT_MS,
+          async (sig) =>
+            checkAiTells(
+              { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+              makeTrackedChat("ai_tells", AI_TELLS_MAX_TOKENS, sig),
+              {
+                loadCheckerPrompt: deps.loadAiTellsPrompt,
+                loadBasePrompt: deps.loadSubAgentsBasePrompt,
+                extractJsonObject: deps.extractJsonObject,
+                chatB: makeTrackedChat("validation_ensemble_b", AI_TELLS_MAX_TOKENS, sig),
+                ensembleEnabled: deps.ensembleEnabled,
+              },
+              1,
+            ),
+          groupCtrl.signal,
         );
-      });
-      return structureEntry(1, structured);
-    });
+        return aiTellsEntry(1, res);
+      }),
+
+      runChecker("structure", async () => {
+        const res = await withStepDeadline(
+          STRUCTURE_CHECKER_ID,
+          STRUCTURE_STEP_TIMEOUT_MS,
+          async (sig) =>
+            checkStructure(
+              { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+              makeTrackedChat("structure", STRUCTURE_MAX_TOKENS, sig),
+              {
+                loadCheckerPrompt: deps.loadStructurePrompt,
+                loadBasePrompt: deps.loadSubAgentsBasePrompt,
+                extractJsonObject: deps.extractJsonObject,
+                chatB: makeTrackedChat("validation_ensemble_b", STRUCTURE_MAX_TOKENS, sig),
+                ensembleEnabled: deps.ensembleEnabled,
+              },
+              1,
+            ),
+          groupCtrl.signal,
+        );
+        return structureEntry(1, res);
+      }),
+    ]);
+
+    checks = [grounded, compliant, voiceTone, aiTells, structured];
   } catch (e) {
     // Падение шага целиком: цена попыток не теряется, событие validated несёт ошибку
     // (с паспортом, если аналитик успел), затем честный throw наверх в catch пайплайна.

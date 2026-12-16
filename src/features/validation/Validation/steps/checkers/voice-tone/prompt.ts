@@ -54,8 +54,8 @@ export function buildVoiceToneMessages(input: VoiceToneInput, lastError: string 
     finale || "(финалов нет)",
     "",
     lastError
-      ? `Предыдущая попытка невалидна: ${lastError}\nВерни один строгий JSON-объект {checkerId, score, issues[]} по контракту чекера.`
-      : 'Проверь тон и формулировки поста по группам маркеров и верни один строгий JSON-объект {checkerId: "voice_tone", score, issues[]} по контракту.',
+      ? `Предыдущая попытка невалидна: ${lastError}\nВерни один строгий JSON-объект {checkerId, issues[]} по контракту чекера.`
+      : 'Проверь тон и формулировки поста по группам маркеров и верни один строгий JSON-объект {checkerId: "voice_tone", issues[]} по контракту.',
   ].join("\n");
 
   return [{ role: "user", content: user }];

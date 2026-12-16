@@ -9,6 +9,21 @@ const VERDICT_TONE: Record<ValidationVerdict, "green" | "amber" | "red"> = {
   fail: "red",
 };
 
+const HARD_CHECKERS = new Set(["groundedness", "compliance"]);
+const VERDICT_FAIL_BELOW = 0.3;
+const VERDICT_WARN_BELOW = 0.7;
+
+export function computeSingleCheckerVerdict(check: CheckerConclusionView): ValidationVerdict | null {
+  if (check.score == null) return null;
+  if (check.score < VERDICT_FAIL_BELOW) return "fail";
+  if (HARD_CHECKERS.has(check.checkerId) && check.issues?.some((i) => i.severity === "high")) return "fail";
+  if (check.score < VERDICT_WARN_BELOW) return "warn";
+  if (check.issues?.some((i) => i.severity === "medium")) return "warn";
+  return "pass";
+}
+
+export { VERDICT_TONE };
+
 const SEVERITY_TONE = {
   high: "red",
   medium: "amber",
@@ -23,19 +38,18 @@ export function checkerLabel(checkerId: string): string {
 // блоке Validation (внутри <details>), и в живой ленте подэтапов.
 export function CheckerDetails({
   check,
-  verdict,
 }: {
   check: CheckerConclusionView;
-  verdict: ValidationVerdict | null;
 }) {
   const issues = check.issues ?? [];
+  const localVerdict = computeSingleCheckerVerdict(check);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge tone="blue" className="text-[12px] font-semibold">
           score {typeof check.score === "number" ? check.score.toFixed(2) : "—"}
         </Badge>
-        {verdict ? <Badge tone={VERDICT_TONE[verdict]}>итог {verdict}</Badge> : null}
+        {localVerdict ? <Badge tone={VERDICT_TONE[localVerdict]}>итог {localVerdict}</Badge> : null}
         <span className="break-all text-[11px] leading-relaxed text-ink-3">
           модель: {check.model ?? "не указана"}
         </span>
@@ -87,11 +101,10 @@ export function CheckerDetails({
 
 export function CheckerCard({
   check,
-  verdict,
 }: {
   check: CheckerConclusionView;
-  verdict: ValidationVerdict | null;
 }) {
+  const localVerdict = computeSingleCheckerVerdict(check);
   return (
     <details className="group mx-4 overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
       <summary className="cursor-pointer px-4 py-3 transition-colors hover:bg-primary-softer/50">
@@ -107,7 +120,7 @@ export function CheckerCard({
           <Badge tone="blue" className="text-[12px] font-semibold">
             score {typeof check.score === "number" ? check.score.toFixed(2) : "—"}
           </Badge>
-          {verdict ? <Badge tone={VERDICT_TONE[verdict]}>итог {verdict}</Badge> : null}
+          {localVerdict ? <Badge tone={VERDICT_TONE[localVerdict]}>итог {localVerdict}</Badge> : null}
           <span className="break-all text-[11px] leading-relaxed text-ink-3">
             модель: {check.model ?? "не указана"}
           </span>
@@ -115,7 +128,7 @@ export function CheckerCard({
       </summary>
 
       <div className="border-t border-line p-3">
-        <CheckerDetails check={check} verdict={verdict} />
+        <CheckerDetails check={check} />
       </div>
     </details>
   );
@@ -123,10 +136,8 @@ export function CheckerCard({
 
 export function ValidationChecksBlock({
   checks,
-  verdict,
 }: {
   checks: CheckerConclusionView[];
-  verdict: ValidationVerdict | null;
 }) {
   if (checks.length === 0) return null;
 
@@ -136,7 +147,6 @@ export function ValidationChecksBlock({
         <CheckerCard
           key={`${check.checkerId}-${check.round}-${checkIndex}`}
           check={check}
-          verdict={verdict}
         />
       ))}
     </div>
