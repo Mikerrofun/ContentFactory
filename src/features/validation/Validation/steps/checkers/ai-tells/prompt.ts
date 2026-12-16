@@ -87,8 +87,8 @@ export function buildAiTellsMessages(input: AiTellsInput, lastError: string | nu
     metrics,
     "",
     lastError
-      ? `Предыдущая попытка невалидна: ${lastError}\nВерни один строгий JSON-объект {checkerId, score, issues[]} по контракту чекера.`
-      : 'Проверь пост по реестру маркеров машинного письма (М01–М20) и верни один строгий JSON-объект {checkerId: "ai_tells", score, issues[]} по контракту.',
+      ? `Предыдущая попытка невалидна: ${lastError}\nВерни один строгий JSON-объект {checkerId, issues[]} по контракту чекера.`
+      : 'Проверь пост по реестру маркеров машинного письма (М01–М20) и верни один строгий JSON-объект {checkerId: "ai_tells", issues[]} по контракту.',
   ].join("\n");
 
   return [{ role: "user", content: user }];

@@ -31,7 +31,7 @@ export interface CaseSpec {
 }
 
 // «Случаи» использования моделей в проекте.
-export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title" | "analyst" | "groundedness" | "compliance" | "voice_tone" | "ai_tells" | "structure";
+export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title" | "analyst" | "groundedness" | "compliance" | "voice_tone" | "ai_tells" | "structure" | "validation_ensemble_b";
 
 // Рабочие модели (только прибитые провайдеры, allow_fallbacks:false).
 // DeepSeek V4.1 Flash 1214 — основная модель кейсов generation/title/cleaner/analyst/
@@ -97,6 +97,8 @@ export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   // primary — новый DeepSeek 1214 (relace/fp4, deepinfra/fp8), fallback — прежний
   // DeepSeek 1017 (sail-research, cohere). Меняется независимо от ai_tells.
   structure: { primary: DEEPSEEK_1214, fallback: DEEPSEEK },
+  // Слот B (Прогон 2) для x2-ансамбля всех 5 чекеров: другое семейство моделей (GLM → Inkling → DeepSeek 1017).
+  validation_ensemble_b: { primary: GLM, fallback: INKLING, fallback2: DEEPSEEK },
 };
 
 // Спека кейса (primary + fallback).

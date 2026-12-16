@@ -86,6 +86,7 @@ function passport(): TextPassport {
 const deps = {
   loadCheckerPrompt: async () => ({ text: "STRUCTURE-PROMPT", version: "1" }),
   loadBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
+  ensembleEnabled: false,
 };
 const structConclusion = {
   checkerId: "structure",
@@ -149,7 +150,7 @@ test("checkStructure: system из двух частей base/specific, user бе
     chat,
     deps,
   );
-  assert.equal(result.conclusion.score, 0.68);
+  assert.equal(result.conclusion.score, 0.72);
   assert.equal(result.conclusion.issues.length, 2);
   assert.match(result.conclusion.issues[0].reason, /С01 «Разрыв между фрагментами/);
   assert.match(result.conclusion.issues[1].reason, /С05 «Повтор факта/);
@@ -193,10 +194,10 @@ test("validateCheckerAnswer(structure): битая цитата/склейка/�
     assert.equal(v.value.issues[0].claimId, "C2");
     assert.equal(v.droppedQuotes, 4);
   }
-  const badScore = validateCheckerAnswer({ score: -0.2, issues: [] }, TEXT_STRUCT, claimIds);
-  assert.equal(badScore.ok, false, "score вне [0,1] — ошибка (ретрай), находки по отдельности не дропаются");
-  const overScore = validateCheckerAnswer({ score: 1.2, issues: [] }, TEXT_STRUCT, claimIds);
-  assert.equal(overScore.ok, false, "score выше 1 — тоже ошибка (ретрай)");
+  const noScore = validateCheckerAnswer({ issues: [] }, TEXT_STRUCT, claimIds);
+  assert.equal(noScore.ok, true, "score от модели не требуется");
+  const extraScore = validateCheckerAnswer({ score: 1.2, issues: [] }, TEXT_STRUCT, claimIds);
+  assert.equal(extraScore.ok, true, "лишнее поле score от модели игнорируется");
 
   const highPasses = validateCheckerAnswer(
     { score: 0.9, issues: [{ quote: "первый клиент заплатил 18 000 в первый месяц", reason: "r", severity: "high" }] },
@@ -399,7 +400,7 @@ test("runValidation: всегда мусор у structure -> throw, persist не
         async (step, cost) => { costs.push([step, cost]); },
       ),
     }),
-    /structure: не удалось получить валидное заключение/,
+    /structure(\/[AB])?: не удалось получить валидное заключение/,
   );
 
   assert.equal(persistCalls, 0, "упавший шаг запись в ValidationRun не пишет");

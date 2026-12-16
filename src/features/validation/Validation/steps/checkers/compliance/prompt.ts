@@ -36,8 +36,8 @@ export function buildComplianceMessages(input: ComplianceInput, lastError: strin
     numbers || "(реестр пуст)",
     "",
     lastError
-      ? `Предыдущая попытка невалидна: ${lastError}\nВерни один строгий JSON-объект {checkerId, score, issues[]} по контракту чекера.`
-      : 'Проверь формулировки поста по красным линиям и верни один строгий JSON-объект {checkerId: "compliance", score, issues[]} по контракту.',
+      ? `Предыдущая попытка невалидна: ${lastError}\nВерни один строгий JSON-объект {checkerId, issues[]} по контракту чекера.`
+      : 'Проверь формулировки поста по красным линиям и верни один строгий JSON-объект {checkerId: "compliance", issues[]} по контракту.',
   ].join("\n");
 
   return [{ role: "user", content: user }];

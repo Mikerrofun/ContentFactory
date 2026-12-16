@@ -39,8 +39,8 @@ export function buildGroundednessMessages(input: GroundednessInput, lastError: s
     input.bundleContext,
     "",
     lastError
-      ? `Предыдущая попытка невалидна: ${lastError}\nВерни один строгий JSON-объект {checkerId, score, issues[]} по контракту чекера.`
-      : 'Сверь каждое утверждение с бандлом и верни один строгий JSON-объект {checkerId: "groundedness", score, issues[]} по контракту.',
+      ? `Предыдущая попытка невалидна: ${lastError}\nВерни один строгий JSON-объект {checkerId, issues[]} по контракту чекера.`
+      : 'Сверь каждое утверждение с бандлом и верни один строгий JSON-объект {checkerId: "groundedness", issues[]} по контракту.',
   ].join("\n");
 
   return [{ role: "user", content: user }];

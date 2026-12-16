@@ -27,3 +27,8 @@ export function computeVerdict(checks: CheckerEntry[]): ValidationVerdict | null
   }
   return "pass";
 }
+
+// Локальный вердикт одного чекера (для карточки чекера и отчёта).
+export function computeCheckerVerdict(check: CheckerEntry): ValidationVerdict | null {
+  return computeVerdict([check]);
+}

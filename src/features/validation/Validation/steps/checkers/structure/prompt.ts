@@ -105,8 +105,8 @@ export function buildStructureMessages(input: StructureInput, lastError: string 
     metrics,
     "",
     lastError
-      ? `Предыдущая попытка невалидна: ${lastError}\nВерни один строгий JSON-объект {checkerId, score, issues[]} по контракту чекера.`
-      : 'Проверь пост по реестру маркеров С01–С08 и верни один строгий JSON-объект {checkerId: "structure", score, issues[]} по контракту.',
+      ? `Предыдущая попытка невалидна: ${lastError}\nВерни один строгий JSON-объект {checkerId, issues[]} по контракту чекера.`
+      : 'Проверь пост по реестру маркеров С01–С08 и верни один строгий JSON-объект {checkerId: "structure", issues[]} по контракту.',
   ].join("\n");
 
   return [{ role: "user", content: user }];

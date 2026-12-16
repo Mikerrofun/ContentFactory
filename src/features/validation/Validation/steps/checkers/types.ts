@@ -59,4 +59,6 @@ export interface CheckerDeps {
   loadBasePrompt?: () => Promise<{ text: string; version: string }>;
   extractJsonObject?: (raw: string) => string | null;
   chat?: ChatFn;
+  chatB?: ChatFn;
+  ensembleEnabled?: boolean;
 }

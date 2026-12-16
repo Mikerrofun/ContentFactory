@@ -96,6 +96,9 @@ export const VERDICT_WARN_BELOW = 0.7;
 // даже если остальные score высокие (ValidationPlan §3.1).
 export const HARD_CHECKERS = ["groundedness", "compliance"] as const;
 
+// x2-ансамбль чекеров (сложение находок двух моделей кодом).
+export const CHECKER_ENSEMBLE_ENABLED = process.env.CHECKER_ENSEMBLE_ENABLED !== "false";
+
 // Порог «тонкого» паспорта (v3; смягчён 15.12.2026 решением владельца): если утверждений
 // меньше 90% от числа абзацев, попытка считается неполной и идёт на повтор с подсказкой
 // о полноте; на последней попытке тонкий паспорт всё равно принимается (лучше тонкий,

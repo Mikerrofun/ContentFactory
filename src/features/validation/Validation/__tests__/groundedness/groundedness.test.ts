@@ -38,6 +38,7 @@ function passport(): TextPassport {
 const deps = {
   loadCheckerPrompt: async () => ({ text: "SPECIFIC-PROMPT", version: "1" }),
   loadBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
+  ensembleEnabled: false,
 };
 
 const goodConclusion = {
@@ -94,8 +95,10 @@ test("validateCheckerAnswer: битая цитата/чужой claimId/severity
     assert.equal(v.value.issues.length, 1);
     assert.equal(v.droppedQuotes, 3);
   }
-  const badScore = validateCheckerAnswer({ score: 1.4, issues: [] }, golden.text, claimIds);
-  assert.equal(badScore.ok, false);
+  const noScore = validateCheckerAnswer({ issues: [] }, golden.text, claimIds);
+  assert.equal(noScore.ok, true, "score не требуется от модели — считается кодом");
+  const extraScore = validateCheckerAnswer({ score: 1.4, issues: [] }, golden.text, claimIds);
+  assert.equal(extraScore.ok, true, "лишнее поле score от модели игнорируется");
 });
 
 // 3. Retry: мусор дважды, затем валидный JSON -> успех на попытке 3.

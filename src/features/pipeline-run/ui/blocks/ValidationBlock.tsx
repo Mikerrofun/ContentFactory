@@ -54,7 +54,6 @@ export function ValidationBlock({
         <>
           <ValidationSubSteps
             subSteps={data.subSteps}
-            verdict={data.verdict}
             active={active}
             fetchState={data.fetchState}
             fetchError={data.fetchError}
@@ -118,7 +117,7 @@ export function ValidationBlock({
             </div>
           </details>
 
-          <ValidationChecksBlock checks={checks} verdict={data.verdict} />
+          <ValidationChecksBlock checks={checks} />
         </>
       )}
     </div>

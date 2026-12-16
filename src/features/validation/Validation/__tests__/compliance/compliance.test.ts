@@ -51,6 +51,7 @@ function passport(): TextPassport {
 const deps = {
   loadCheckerPrompt: async () => ({ text: "SPECIFIC-PROMPT", version: "1" }),
   loadBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
+  ensembleEnabled: false,
   loadGuardrails: async () => ({ text: "GUARDRAILS-TEXT", version: "4" }),
 };
 
@@ -90,7 +91,7 @@ test("checkCompliance: system из трёх частей в порядке base/
     chat,
     deps,
   );
-  assert.equal(result.conclusion.score, 0.4);
+  assert.equal(result.conclusion.score, 0.5);
   assert.equal(result.conclusion.issues.length, 2);
   assert.equal(result.conclusion.issues[0].claimId, "C2");
   assert.equal(result.conclusion.issues[0].severity, "high");
@@ -118,8 +119,10 @@ test("validateCheckerAnswer(compliance): битая цитата/чужой clai
     assert.equal(v.value.issues.length, 1);
     assert.equal(v.droppedQuotes, 3);
   }
-  const badScore = validateCheckerAnswer({ score: -0.2, issues: [] }, TEXT, claimIds);
-  assert.equal(badScore.ok, false, "score вне [0,1] — ошибка (ретрай), находки по отдельности не дропаются");
+  const noScore = validateCheckerAnswer({ issues: [] }, TEXT, claimIds);
+  assert.equal(noScore.ok, true, "score от модели не требуется");
+  const extraScore = validateCheckerAnswer({ score: -0.2, issues: [] }, TEXT, claimIds);
+  assert.equal(extraScore.ok, true, "лишнее поле score от модели игнорируется");
 });
 
 // 3. Retry общий: мусор дважды, затем валидный JSON -> успех на попытке 3; всегда мусор -> throw.
@@ -254,6 +257,7 @@ test("runValidation: groundedness + compliance + voice_tone + ai_tells + structu
       loadStructurePrompt: async () => ({ text: "STRUCTURE-PROMPT", version: "1" }),
       loadGuardrails: async () => ({ text: "GUARDRAILS-TEXT", version: "4" }),
       loadSubAgentsBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
+      ensembleEnabled: false,
       persistValidationRun: async (report) => {
         persistedChecks = report.checks;
         persistedVerdict = report.verdict;

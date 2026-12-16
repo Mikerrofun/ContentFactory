@@ -61,6 +61,7 @@ export interface ValidationDeps {
   // Полный GUARDRAILS из PromptGenerationsFiles — третья часть system compliance.
   loadGuardrails?: () => Promise<{ text: string; version: string }>;
   loadSubAgentsBasePrompt?: () => Promise<{ text: string; version: string }>;
+  ensembleEnabled?: boolean;
   persistValidationRun?: (
     report: {
       generatedPostId: string | null;
