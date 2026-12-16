@@ -110,6 +110,25 @@ export interface ValidatedEvent {
   error: string | null;
 }
 
+// Подэтапы валидации в порядке выполнения: аналитик, затем пять чекеров.
+export type ValidationStepId =
+  | "analyst"
+  | "groundedness"
+  | "compliance"
+  | "voice_tone"
+  | "ai_tells"
+  | "structure";
+
+// Сигнал «прогресс подэтапа изменился»: данные (модель/цена/паспорт/чек) фронт читает
+// из ValidationRun.progress через GET /api/validation, в событии их нет.
+export interface ValidationStepEvent {
+  type: "validation_step";
+  runId: string;
+  step: ValidationStepId;
+  status: "started" | "done" | "error";
+  error?: string | null;
+}
+
 export interface DoneEvent {
   type: "done";
   runId: string;
@@ -137,6 +156,7 @@ export type PipelineEvent =
   | JudgeEvent
   | TitleEvent
   | ValidatedEvent
+  | ValidationStepEvent
   | DoneEvent
   | ErrorEvent;
 

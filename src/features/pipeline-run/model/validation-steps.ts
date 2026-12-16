@@ -90,6 +90,36 @@ export function hasLiveSubSteps(data: ValidationData): boolean {
   return VALIDATION_STEP_ORDER.some((step) => data.subSteps[step]?.status !== "pending");
 }
 
+// Снимок прогресса из ValidationRun.progress (БД): статусы, мета и результаты подэтапов.
+// Паспорт/чек берём из progress, если они там есть; иначе сохраняем уже загруженные.
+export function applyProgress(
+  subSteps: Record<ValidationStepId, ValidationSubStepView>,
+  raw: unknown,
+): Record<ValidationStepId, ValidationSubStepView> {
+  if (!isRecord(raw)) return subSteps;
+  const next = { ...subSteps };
+  for (const step of VALIDATION_STEP_ORDER) {
+    const item = raw[step];
+    if (!isRecord(item)) continue;
+    const prev = next[step] ?? emptySubStep(step);
+    const status =
+      typeof item.status === "string" && STEP_STATUSES.includes(item.status as ValidationStepStatus)
+        ? (item.status as ValidationStepStatus)
+        : prev.status;
+    next[step] = {
+      ...prev,
+      status,
+      model: asString(item.model) ?? prev.model,
+      cost: asNumber(item.cost) ?? prev.cost,
+      promptVersion: asString(item.promptVersion) ?? prev.promptVersion,
+      passport: normalizeLivePassport(item.passport) ?? prev.passport,
+      check: normalizeLiveCheck(item.check) ?? prev.check,
+      error: asString(item.error) ?? (status === "error" ? prev.error : null),
+    };
+  }
+  return next;
+}
+
 // Живое заключение чекера из SSE: та же форма, что CheckerConclusionView, но с защитой
 // от null-score/битых issues (в CheckerEntry score nullable по типу).
 export function normalizeLiveCheck(raw: unknown): CheckerConclusionView | null {

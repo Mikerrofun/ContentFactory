@@ -285,7 +285,7 @@ export interface ValidationData {
   round: number | null;
   fetchState: ValidationFetchState;
   fetchError: string | null;
-  // Живая лента подэтапов из SSE validation_step; у старых снапшотов — все pending.
+  // Подэтапы из ValidationRun.progress (читается из БД); у старых снапшотов — все pending.
   subSteps: Record<ValidationStepId, ValidationSubStepView>;
 }
 
@@ -345,11 +345,6 @@ export type SSEEvent =
       runId: string;
       step: ValidationStepId;
       status: "started" | "done" | "error";
-      model?: string | null;
-      cost?: number | null;
-      promptVersion?: string | null;
-      passport?: PassportView | null;
-      check?: CheckerConclusionView | null;
       error?: string | null;
     }
   | ({ type: "done"; runId: string } & FinalData)

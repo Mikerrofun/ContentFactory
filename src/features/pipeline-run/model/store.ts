@@ -1,12 +1,11 @@
 // Стор прогонов (useSyncExternalStore, localStorage). Цены в событиях нет — только costs из GET.
 import { STEP_ORDER, STORAGE_KEY, VALIDATION_STEP_ORDER } from "../config";
 import {
+  applyProgress,
   emptySubStep,
   emptySubSteps,
   emptyValidationData,
   mergeEntryIntoSubSteps,
-  normalizeLiveCheck,
-  normalizeLivePassport,
   normalizeSubSteps,
 } from "./validation-steps";
 import type {
@@ -212,8 +211,8 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
     case "title":
       return { ...run, steps: { ...run.steps, title: evt }, stepStatus: advance(run.stepStatus, "title") };
     case "validation_step": {
-      // Живая лента подэтапов: started/done/error обновляют только свой подэтап,
-      // не дожидаясь validated и остальных чекеров.
+      // Сигнал «прогресс изменился»: статус ставим сразу, а данные (модель/цена/паспорт/чек)
+      // приходят из ValidationRun.progress — SSE-клиент перечитывает его GET'ом.
       const current = run.steps.validation ?? emptyValidationData();
       const prev = current.subSteps[evt.step] ?? emptySubStep(evt.step);
       const status: ValidationStepStatus =
@@ -221,16 +220,10 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
       const nextSub: ValidationSubStepView = {
         ...prev,
         status,
-        model: evt.model ?? prev.model,
-        cost: evt.cost ?? prev.cost,
-        promptVersion: evt.promptVersion ?? prev.promptVersion,
-        passport: normalizeLivePassport(evt.passport) ?? prev.passport,
-        check: normalizeLiveCheck(evt.check) ?? prev.check,
         error: evt.error ?? (status === "error" ? prev.error : null),
       };
       const data: ValidationData = {
         ...current,
-        model: evt.step === "analyst" && evt.model ? evt.model : current.model,
         subSteps: { ...current.subSteps, [evt.step]: nextSub },
       };
       return { ...run, steps: { ...run.steps, validation: data } };
@@ -285,14 +278,30 @@ export function upsert(evt: SSEEvent): void {
   commit({ ...state, runs: { ...state.runs, [evt.runId]: run } });
 }
 
-// Результат GET /api/validation (паспорт из ValidationRun): вписывает паспорт
-// в шаг validation. entry=null — строки в БД ещё нет (гонка записи), блок покажет повтор.
-export function setValidationPassport(runId: string, entry: ValidationEntryView | null, fetchState: "loaded" | "error", fetchError: string | null = null): void {
+// Прогресс подэтапов из ValidationRun.progress (GET /api/validation): статусы, мета и
+// результаты. Создаёт ValidationData, если validated ещё не пришёл.
+export function setValidationProgress(runId: string, progress: unknown): void {
   const run = state.runs[runId];
   if (!run) return;
-  const current = run.steps.validation;
-  if (!current) return;
-  const baseSubSteps = current.subSteps ?? emptySubSteps();
+  const current = run.steps.validation ?? emptyValidationData();
+  const subSteps = applyProgress(current.subSteps ?? emptySubSteps(), progress);
+  const next: ValidationData = { ...current, subSteps };
+  commit({ ...state, runs: { ...state.runs, [runId]: { ...run, steps: { ...run.steps, validation: next } } } });
+}
+
+// Результат GET /api/validation (паспорт из ValidationRun): вписывает паспорт
+// в шаг validation. entry=null — строки в БД ещё нет (гонка записи), блок покажет повтор.
+export function setValidationPassport(
+  runId: string,
+  entry: ValidationEntryView | null,
+  fetchState: "loaded" | "error",
+  fetchError: string | null = null,
+  progress: unknown = null,
+): void {
+  const run = state.runs[runId];
+  if (!run) return;
+  const current = run.steps.validation ?? emptyValidationData();
+  const baseSubSteps = applyProgress(current.subSteps ?? emptySubSteps(), progress);
   const next: ValidationData = {
     ...current,
     passport: entry?.passport ?? current.passport,

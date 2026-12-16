@@ -1,9 +1,19 @@
-// Оркестратор Validation (Shadow): аналитик -> паспорт -> ValidationRun одним insert.
+// Оркестратор Validation (Shadow): аналитик -> паспорт -> ValidationRun.
+// Строка ValidationRun создаётся в начале прогона, progress подэтапов пишется по ходу
+// (и дублируется SSE-сигналом validation_step), в конце дописываются analysis/checks/verdict.
 // Ошибки шага: вызывающий код (pipeline) изолирует в своём try/catch; здесь — честный throw
 // после дедлайна/ретраев, чтобы пайплайн мог залогировать и продолжить с неизменным G7.
 import { readFileSync } from "node:fs";
 import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
-import { saveValidationRun } from "../lib/persist-validation";
+import {
+  initialValidationProgress,
+  saveValidationRun,
+  startValidationRunProgress,
+  updateValidationRunProgress,
+  type ValidationProgress,
+  type ValidationStepProgress,
+} from "../lib/persist-validation";
+import type { ValidationStepEvent, ValidationStepId } from "@/features/pipeline/events";
 import { ANALYST_MAX_TOKENS, ANALYST_STEP_TIMEOUT_MS, COMPLIANCE_MAX_TOKENS, COMPLIANCE_STEP_TIMEOUT_MS, GROUNDEDNESS_MAX_TOKENS, GROUNDEDNESS_STEP_TIMEOUT_MS, VOICE_TONE_MAX_TOKENS, VOICE_TONE_STEP_TIMEOUT_MS, AI_TELLS_MAX_TOKENS, AI_TELLS_STEP_TIMEOUT_MS, STRUCTURE_MAX_TOKENS, STRUCTURE_STEP_TIMEOUT_MS } from "./config/validation.config";
 import { analyzeText } from "./steps/analyst";
 import { checkGroundedness, GROUNDEDNESS_CHECKER_ID, groundednessEntry } from "./steps/checkers/groundedness";
@@ -51,12 +61,38 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   const rules = await loadMarkerRules();
   const metrics = computePassportMetrics(input.text, rules);
 
+  const runId = input.pipelineRunId ?? "";
+  const emitStep = (evt: Omit<ValidationStepEvent, "type" | "runId">): void => {
+    deps.onEvent?.({ type: "validation_step", runId, ...evt });
+  };
+  const now = (): string => new Date().toISOString();
+  const progress: ValidationProgress = initialValidationProgress();
+  const persist = deps.persistValidationRun ?? ((report) => saveValidationRun(report));
+  // Строку ValidationRun создаём в начале валидации, чтобы писать progress по ходу.
+  // В тестах с подменённым persistValidationRun строку не создаём — только события.
+  const validationRunId = deps.persistValidationRun
+    ? null
+    : await startValidationRunProgress({
+        generatedPostId: input.generatedPostId,
+        pipelineRunId: input.pipelineRunId,
+        pillar: input.pillar,
+        inputText: input.text,
+      });
+  // Снимок целиком собирается в памяти и пишется одним update; запись в БД — до эмита
+  // события, чтобы фронт по сигналу сразу увидел новое состояние в GET /api/validation.
+  const writeProgress = async (step: ValidationStepId, patch: ValidationStepProgress): Promise<void> => {
+    progress[step] = { ...progress[step], ...patch };
+    if (validationRunId) await updateValidationRunProgress(validationRunId, progress);
+  };
+
   // Аналитик: температура 0, JSON-режим, отдельный кейс реестра.
   const makeChatAnalyst = (sig: AbortSignal): ChatFn =>
     deps.chat ?? ((m) => chatWithFallback(m, { case: "analyst", temperature: 0, maxTokens: ANALYST_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
 
   let trackedCost = 0;
   let analyst: Awaited<ReturnType<typeof analyzeText>>;
+  await writeProgress("analyst", { status: "active", startedAt: now() });
+  emitStep({ step: "analyst", status: "started" });
   try {
     analyst = await withStepDeadline("analyst", ANALYST_STEP_TIMEOUT_MS, async (sig) => {
       const base = makeChatAnalyst(sig);
@@ -72,14 +108,25 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
         rules,
       );
     });
+    await writeProgress("analyst", {
+      status: "done",
+      finishedAt: now(),
+      model: analyst.model,
+      cost: analyst.cost,
+      promptVersion: analyst.promptVersion,
+      passport: analyst.passport,
+    });
+    emitStep({ step: "analyst", status: "done" });
   } catch (e) {
     // Shadow: цена попыток не теряется даже при падении аналитика; ошибка возвращается
     // отчётом (pipeline дополнительно ловит throw в своём try/catch).
     const message = (e as Error).message;
     const cost = trackedCost;
+    await writeProgress("analyst", { status: "error", finishedAt: now(), error: message, cost });
+    emitStep({ step: "analyst", status: "error", error: message });
     if (deps.recordCost) await deps.recordCost("validation", cost).catch(() => {});
-    deps.onEvent?.({ type: "validated", runId: input.pipelineRunId ?? "", model: null, hasPassport: false, error: message });
-    return { validationRunId: null, passport: null, metrics, model: null, cost, error: message, checks: [], verdict: null };
+    deps.onEvent?.({ type: "validated", runId, model: null, hasPassport: false, error: message });
+    return { validationRunId, passport: null, metrics, model: null, cost, error: message, checks: [], verdict: null };
   }
 
   // --- Субагенты-чеки после аналитика (Shadow: groundedness + compliance + voice_tone + ai_tells + structure) ---
@@ -90,143 +137,181 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   const checks: CheckerEntry[] = [];
   let checkerCost = 0;
   const bundleContext = input.bundleContext?.trim() ? input.bundleContext : null;
+
+  // Один чекер: active + started → done + check + done; ошибка шага помечается в progress
+  // и пробрасывается дальше (общий catch ниже эмитит validated с ошибкой).
+  const runChecker = async (step: ValidationStepId, run: () => Promise<CheckerEntry>): Promise<void> => {
+    await writeProgress(step, { status: "active", startedAt: now() });
+    emitStep({ step, status: "started" });
+    try {
+      const entry = await run();
+      checks.push(entry);
+      await writeProgress(step, {
+        status: "done",
+        finishedAt: now(),
+        model: entry.model,
+        cost: entry.cost,
+        promptVersion: entry.promptVersion,
+        check: entry,
+      });
+      emitStep({ step, status: "done" });
+    } catch (e) {
+      const message = (e as Error).message;
+      await writeProgress(step, { status: "error", finishedAt: now(), error: message });
+      emitStep({ step, status: "error", error: message });
+      throw e;
+    }
+  };
+
   try {
     if (!bundleContext) {
-      throw new Error("groundedness: нет bundleContext — сверка с бандлом невозможна");
+      const message = "groundedness: нет bundleContext — сверка с бандлом невозможна";
+      await writeProgress("groundedness", { status: "error", finishedAt: now(), error: message });
+      emitStep({ step: "groundedness", status: "error", error: message });
+      throw new Error(message);
     }
-    const grounded = await withStepDeadline(GROUNDEDNESS_CHECKER_ID, GROUNDEDNESS_STEP_TIMEOUT_MS, async (sig) => {
-      const base: ChatFn =
-        deps.chat ?? ((m) => chatWithFallback(m, { case: "groundedness", temperature: 0, maxTokens: GROUNDEDNESS_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
-      const tracked: ChatFn = async (m) => {
-        const r = await base(m);
-        checkerCost += r.cost ?? 0;
-        return r;
-      };
-      return checkGroundedness(
-        { text: input.text, passport: analyst.passport, bundleContext, pillar: input.pillar, topic: input.topic, format: input.format },
-        tracked,
-        {
-          loadCheckerPrompt: deps.loadGroundednessPrompt,
-          loadBasePrompt: deps.loadSubAgentsBasePrompt,
-          extractJsonObject: deps.extractJsonObject,
-        },
-        1,
-      );
+    await runChecker("groundedness", async () => {
+      const grounded = await withStepDeadline(GROUNDEDNESS_CHECKER_ID, GROUNDEDNESS_STEP_TIMEOUT_MS, async (sig) => {
+        const base: ChatFn =
+          deps.chat ?? ((m) => chatWithFallback(m, { case: "groundedness", temperature: 0, maxTokens: GROUNDEDNESS_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
+        const tracked: ChatFn = async (m) => {
+          const r = await base(m);
+          checkerCost += r.cost ?? 0;
+          return r;
+        };
+        return checkGroundedness(
+          { text: input.text, passport: analyst.passport, bundleContext, pillar: input.pillar, topic: input.topic, format: input.format },
+          tracked,
+          {
+            loadCheckerPrompt: deps.loadGroundednessPrompt,
+            loadBasePrompt: deps.loadSubAgentsBasePrompt,
+            extractJsonObject: deps.extractJsonObject,
+          },
+          1,
+        );
+      });
+      return groundednessEntry(1, grounded);
     });
-    checks.push(groundednessEntry(1, grounded));
 
     // Compliance — второй чекер тем же паттерном: отдельный дедлайн, цена в общий
     // checkerCost, запись в checks[] до computeVerdict. Бандл ему не нужен: судит
     // только формулировки по полному GUARDRAILS (третья часть system в раннере).
-    const compliant = await withStepDeadline(COMPLIANCE_CHECKER_ID, COMPLIANCE_STEP_TIMEOUT_MS, async (sig) => {
-      const base: ChatFn =
-        deps.chat ?? ((m) => chatWithFallback(m, { case: "compliance", temperature: 0, maxTokens: COMPLIANCE_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
-      const tracked: ChatFn = async (m) => {
-        const r = await base(m);
-        checkerCost += r.cost ?? 0;
-        return r;
-      };
-      return checkCompliance(
-        { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
-        tracked,
-        {
-          loadCheckerPrompt: deps.loadCompliancePrompt,
-          loadBasePrompt: deps.loadSubAgentsBasePrompt,
-          loadGuardrails: deps.loadGuardrails,
-          extractJsonObject: deps.extractJsonObject,
-        },
-        1,
-      );
+    await runChecker("compliance", async () => {
+      const compliant = await withStepDeadline(COMPLIANCE_CHECKER_ID, COMPLIANCE_STEP_TIMEOUT_MS, async (sig) => {
+        const base: ChatFn =
+          deps.chat ?? ((m) => chatWithFallback(m, { case: "compliance", temperature: 0, maxTokens: COMPLIANCE_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
+        const tracked: ChatFn = async (m) => {
+          const r = await base(m);
+          checkerCost += r.cost ?? 0;
+          return r;
+        };
+        return checkCompliance(
+          { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+          tracked,
+          {
+            loadCheckerPrompt: deps.loadCompliancePrompt,
+            loadBasePrompt: deps.loadSubAgentsBasePrompt,
+            loadGuardrails: deps.loadGuardrails,
+            extractJsonObject: deps.extractJsonObject,
+          },
+          1,
+        );
+      });
+      return complianceEntry(1, compliant);
     });
-    checks.push(complianceEntry(1, compliant));
 
     // Voice_tone — третий чекер тем же паттерном: отдельный дедлайн, цена в общий
     // checkerCost, запись в checks[] до computeVerdict. Бандл ему не нужен: судит
     // только тон формулировок (warn-only; две части system — base + специфичный, без extra).
-    const voiceTone = await withStepDeadline(VOICE_TONE_CHECKER_ID, VOICE_TONE_STEP_TIMEOUT_MS, async (sig) => {
-      const base: ChatFn =
-        deps.chat ?? ((m) => chatWithFallback(m, { case: "voice_tone", temperature: 0, maxTokens: VOICE_TONE_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
-      const tracked: ChatFn = async (m) => {
-        const r = await base(m);
-        checkerCost += r.cost ?? 0;
-        return r;
-      };
-      return checkVoiceTone(
-        { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
-        tracked,
-        {
-          loadCheckerPrompt: deps.loadVoiceTonePrompt,
-          loadBasePrompt: deps.loadSubAgentsBasePrompt,
-          extractJsonObject: deps.extractJsonObject,
-        },
-        1,
-      );
+    await runChecker("voice_tone", async () => {
+      const voiceTone = await withStepDeadline(VOICE_TONE_CHECKER_ID, VOICE_TONE_STEP_TIMEOUT_MS, async (sig) => {
+        const base: ChatFn =
+          deps.chat ?? ((m) => chatWithFallback(m, { case: "voice_tone", temperature: 0, maxTokens: VOICE_TONE_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
+        const tracked: ChatFn = async (m) => {
+          const r = await base(m);
+          checkerCost += r.cost ?? 0;
+          return r;
+        };
+        return checkVoiceTone(
+          { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+          tracked,
+          {
+            loadCheckerPrompt: deps.loadVoiceTonePrompt,
+            loadBasePrompt: deps.loadSubAgentsBasePrompt,
+            extractJsonObject: deps.extractJsonObject,
+          },
+          1,
+        );
+      });
+      return voiceToneEntry(1, voiceTone);
     });
-    checks.push(voiceToneEntry(1, voiceTone));
 
     // Ai_tells — четвёртый чекер тем же паттерном: отдельный дедлайн, цена в общий
     // checkerCost, запись в checks[] до computeVerdict. Бандл ему не нужен: судит
     // только форму изложения (warn-only; две части system — base + специфичный).
-    const aiTells = await withStepDeadline(AI_TELLS_CHECKER_ID, AI_TELLS_STEP_TIMEOUT_MS, async (sig) => {
-      const base: ChatFn =
-        deps.chat ?? ((m) => chatWithFallback(m, { case: "ai_tells", temperature: 0, maxTokens: AI_TELLS_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
-      const tracked: ChatFn = async (m) => {
-        const r = await base(m);
-        checkerCost += r.cost ?? 0;
-        return r;
-      };
-      return checkAiTells(
-        { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
-        tracked,
-        {
-          loadCheckerPrompt: deps.loadAiTellsPrompt,
-          loadBasePrompt: deps.loadSubAgentsBasePrompt,
-          extractJsonObject: deps.extractJsonObject,
-        },
-        1,
-      );
+    await runChecker("ai_tells", async () => {
+      const aiTells = await withStepDeadline(AI_TELLS_CHECKER_ID, AI_TELLS_STEP_TIMEOUT_MS, async (sig) => {
+        const base: ChatFn =
+          deps.chat ?? ((m) => chatWithFallback(m, { case: "ai_tells", temperature: 0, maxTokens: AI_TELLS_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
+        const tracked: ChatFn = async (m) => {
+          const r = await base(m);
+          checkerCost += r.cost ?? 0;
+          return r;
+        };
+        return checkAiTells(
+          { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+          tracked,
+          {
+            loadCheckerPrompt: deps.loadAiTellsPrompt,
+            loadBasePrompt: deps.loadSubAgentsBasePrompt,
+            extractJsonObject: deps.extractJsonObject,
+          },
+          1,
+        );
+      });
+      return aiTellsEntry(1, aiTells);
     });
-    checks.push(aiTellsEntry(1, aiTells));
 
     // Structure — пятый чекер тем же паттерном: отдельный дедлайн, цена в общий
     // checkerCost, запись в checks[] до computeVerdict. Бандл ему не нужен: судит
     // только связность хода мысли (warn-only; две части system — base + специфичный).
-    const structured = await withStepDeadline(STRUCTURE_CHECKER_ID, STRUCTURE_STEP_TIMEOUT_MS, async (sig) => {
-      const base: ChatFn =
-        deps.chat ?? ((m) => chatWithFallback(m, { case: "structure", temperature: 0, maxTokens: STRUCTURE_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
-      const tracked: ChatFn = async (m) => {
-        const r = await base(m);
-        checkerCost += r.cost ?? 0;
-        return r;
-      };
-      return checkStructure(
-        { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
-        tracked,
-        {
-          loadCheckerPrompt: deps.loadStructurePrompt,
-          loadBasePrompt: deps.loadSubAgentsBasePrompt,
-          extractJsonObject: deps.extractJsonObject,
-        },
-        1,
-      );
+    await runChecker("structure", async () => {
+      const structured = await withStepDeadline(STRUCTURE_CHECKER_ID, STRUCTURE_STEP_TIMEOUT_MS, async (sig) => {
+        const base: ChatFn =
+          deps.chat ?? ((m) => chatWithFallback(m, { case: "structure", temperature: 0, maxTokens: STRUCTURE_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
+        const tracked: ChatFn = async (m) => {
+          const r = await base(m);
+          checkerCost += r.cost ?? 0;
+          return r;
+        };
+        return checkStructure(
+          { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+          tracked,
+          {
+            loadCheckerPrompt: deps.loadStructurePrompt,
+            loadBasePrompt: deps.loadSubAgentsBasePrompt,
+            extractJsonObject: deps.extractJsonObject,
+          },
+          1,
+        );
+      });
+      return structureEntry(1, structured);
     });
-    checks.push(structureEntry(1, structured));
   } catch (e) {
     // Падение шага целиком: цена попыток не теряется, событие validated несёт ошибку
     // (с паспортом, если аналитик успел), затем честный throw наверх в catch пайплайна.
     const message = (e as Error).message;
     const failedCost = Math.max(trackedCost, analyst.cost) + checkerCost;
     if (deps.recordCost) await deps.recordCost("validation", failedCost).catch(() => {});
-    deps.onEvent?.({ type: "validated", runId: input.pipelineRunId ?? "", model: analyst.model, hasPassport: true, error: message });
+    deps.onEvent?.({ type: "validated", runId, model: analyst.model, hasPassport: true, error: message });
     throw e;
   }
   const verdict = computeVerdict(checks);
 
   const cost = Math.max(trackedCost, analyst.cost) + checkerCost;
-  const persist = deps.persistValidationRun ?? ((report) => saveValidationRun(report));
-  let validationRunId: string | null;
+  let savedId: string | null;
   try {
-    validationRunId = await persist({
+    savedId = await persist({
       generatedPostId: input.generatedPostId,
       pipelineRunId: input.pipelineRunId,
       pillar: input.pillar,
@@ -234,26 +319,27 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       analysis: [{ round: 1, model: analyst.model, cost: analyst.cost, promptVersion: analyst.promptVersion, passport: analyst.passport }],
       checks,
       verdict,
+      progress,
     });
   } catch (e) {
     // Паспорт составлен, но запись упала: цена шага всё равно пишется в costs, иначе
     // Shadow-отчёты будут врать: модель отработала, а цены нет.
     const message = (e as Error).message;
     if (deps.recordCost) await deps.recordCost("validation", cost).catch(() => {});
-    deps.onEvent?.({ type: "validated", runId: input.pipelineRunId ?? "", model: analyst.model, hasPassport: true, error: message });
-    return { validationRunId: null, passport: analyst.passport, metrics, model: analyst.model, cost, error: message, checks, verdict };
+    deps.onEvent?.({ type: "validated", runId, model: analyst.model, hasPassport: true, error: message });
+    return { validationRunId, passport: analyst.passport, metrics, model: analyst.model, cost, error: message, checks, verdict };
   }
 
   if (deps.recordCost) await deps.recordCost("validation", cost);
   deps.onEvent?.({
     type: "validated",
-    runId: input.pipelineRunId ?? "",
+    runId,
     model: analyst.model,
     hasPassport: true,
     error: null,
   });
 
-  return { validationRunId, passport: analyst.passport, metrics, model: analyst.model, cost, error: null, checks, verdict };
+  return { validationRunId: savedId ?? validationRunId, passport: analyst.passport, metrics, model: analyst.model, cost, error: null, checks, verdict };
 }
 
 export * from "./types/validation-flow.types";
