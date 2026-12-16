@@ -1,5 +1,5 @@
 // Константы pipeline-run: стор, шаги, подписи, формат цены.
-import type { Pillar, StepId } from "../model/types";
+import type { Pillar, StepId, ValidationStepId } from "../model/types";
 
 export const STORAGE_KEY = "cf.pipeline-run.v1";
 
@@ -28,6 +28,25 @@ export const STEP_LABELS: Record<StepId, string> = {
   title: "Title · G6",
   validation: "Validation",
   final: "Final · G7",
+};
+
+// Порядок подэтапов Validation: аналитик, затем чекеры в порядке запуска.
+export const VALIDATION_STEP_ORDER: ValidationStepId[] = [
+  "analyst",
+  "groundedness",
+  "compliance",
+  "voice_tone",
+  "ai_tells",
+  "structure",
+];
+
+export const VALIDATION_STEP_LABELS: Record<ValidationStepId, string> = {
+  analyst: "Аналитик · паспорт текста",
+  groundedness: "Сверка фактов с материалами",
+  compliance: "Проверка обещаний и ограничений",
+  voice_tone: "Тон и разговорность формулировок",
+  ai_tells: "Признаки машинного письма",
+  structure: "Структурная целостность хода мысли",
 };
 
 

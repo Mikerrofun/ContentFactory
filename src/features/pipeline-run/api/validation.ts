@@ -1,6 +1,7 @@
-// Паспорт аналитика из БД: GET /api/validation?pipelineRunId= → setValidationPassport.
-// Событие validated несёт только факт/модель/ошибку — паспорт живёт в ValidationRun.analysis.
-import { setValidationPassport } from "../model/store";
+// Паспорт и прогресс подэтапов из БД: GET /api/validation?pipelineRunId=.
+// События validated/validation_step — только сигналы; данные живут в ValidationRun
+// (analysis, checks, verdict, progress).
+import { setValidationPassport, setValidationProgress } from "../model/store";
 import type {
   CheckerConclusionView,
   CheckerIssueSeverity,
@@ -171,6 +172,19 @@ export function normalizeEntry(
   };
 }
 
+// Прогресс подэтапов из ValidationRun.progress: GET /api/validation → setValidationProgress.
+// Вызывается по SSE-сигналу validation_step (и на старте Validation) — данные всегда из БД.
+export async function fetchValidationProgress(runId: string): Promise<void> {
+  try {
+    const res = await fetch(`/api/validation?pipelineRunId=${encodeURIComponent(runId)}`);
+    if (!res.ok) return;
+    const body = (await res.json()) as { progress?: unknown };
+    if (body?.progress) setValidationProgress(runId, body.progress);
+  } catch {
+    /* прогресс — наблюдаемость: ошибка чтения не должна ломать ленту */
+  }
+}
+
 const PASSPORT_ATTEMPTS = 3;
 const PASSPORT_RETRY_MS = 600;
 
@@ -182,10 +196,15 @@ export async function fetchValidationPassport(runId: string): Promise<void> {
     try {
       const res = await fetch(`/api/validation?pipelineRunId=${encodeURIComponent(runId)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = (await res.json()) as { entry?: unknown; checks?: unknown; verdict?: unknown };
+      const body = (await res.json()) as {
+        entry?: unknown;
+        checks?: unknown;
+        verdict?: unknown;
+        progress?: unknown;
+      };
       const entry = normalizeEntry(body?.entry, body?.checks, body?.verdict);
       if (entry && (entry.passport || entry.checks.length > 0)) {
-        setValidationPassport(runId, entry, "loaded");
+        setValidationPassport(runId, entry, "loaded", null, body?.progress ?? null);
         return;
       }
       lastError = "паспорт ещё не записан";

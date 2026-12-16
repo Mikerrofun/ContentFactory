@@ -5,6 +5,7 @@ import { Info, X } from "lucide-react";
 import type { ExpandedState, RunState, StepId } from "../model/types";
 import { formatCost, MODE_LABELS, STEP_ORDER, sumStepCosts } from "../config";
 import { expandRun } from "../model/store";
+import { emptyValidationData } from "../model/validation-steps";
 import { nextPaint } from "../lib/copy";
 import { Badge } from "./common/Badge";
 import { CopyButton } from "./common/CopyButton";
@@ -36,8 +37,12 @@ function renderBody(run: RunState, stepId: StepId) {
     case "title":
       return run.steps.title ? <TitleBlock data={run.steps.title} /> : null;
     case "validation":
-      return run.steps.validation ? (
-        <ValidationBlock data={run.steps.validation} totalCost={run.costs?.validation} />
+      return run.steps.validation || run.stepStatus.validation === "active" ? (
+        <ValidationBlock
+          data={run.steps.validation ?? emptyValidationData()}
+          totalCost={run.costs?.validation}
+          active={run.stepStatus.validation === "active"}
+        />
       ) : null;
     case "final":
       return run.steps.final ? <FinalBlock data={run.steps.final} /> : null;
@@ -166,6 +171,7 @@ export function RunCard({
             cost={stepCost(run, stepId)}
             expanded={!!runExp[stepId]}
             onToggle={() => onToggle(stepId)}
+            expandableWhileActive={stepId === "validation"}
           >
             {renderBody(run, stepId)}
           </StepBlock>

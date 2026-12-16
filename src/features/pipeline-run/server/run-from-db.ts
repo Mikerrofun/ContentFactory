@@ -61,6 +61,7 @@ export interface RunFromDbPayload {
     checks: unknown;
     verdict: string | null;
     summary: unknown;
+    progress: unknown;
   } | null;
 }
 
@@ -157,6 +158,7 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
           checks: validation.checks,
           verdict: validation.verdict ?? null,
           summary: validation.summary ?? null,
+          progress: validation.progress ?? null,
         }
       : null,
   };

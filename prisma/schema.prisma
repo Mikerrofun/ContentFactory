@@ -424,6 +424,11 @@ model ValidationRun {
   analysis        Json
   // Заключения всех субагентов одним полем, по раундам (у каждого своя метрика score).
   checks          Json
+  // Снимок подэтапов отслеживания (аналитик → пять чекеров): статус, модель, цена,
+  // версия промпта, ошибка. Живую ленту фронт получает по SSE `validation_step`;
+  // здесь — итог для БД (сравнение прогонов, восстановление после перезагрузки).
+  // У старых строк NULL (миграция 20261216140000_add_validation_run_progress).
+  progress        Json?
   // Сборка всех заключений последним агентом (синтезатором).
   summary         Json?
   editorText      String?
@@ -432,6 +437,9 @@ model ValidationRun {
   decision        String?
   // Итоговый вердикт считает код (не среднее): fail < 0.3 ≤ warn < 0.7 ≤ pass.
   verdict         Verdict?
+  // Снимок прогресса подэтапов валидации по мере выполнения (analyst → 5 чекеров):
+  // статусы, мета и результаты подэтапов. Фронт читает его из БД (GET /api/validation).
+  progress        Json?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
