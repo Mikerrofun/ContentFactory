@@ -206,7 +206,7 @@ function lastAnalysisEntry(analysis: unknown): unknown {
 
 function normalizeValidation(raw: RunFromDb["validation"]): ValidationData | null {
   if (!raw) return null;
-  const entry = normalizeEntry(lastAnalysisEntry(raw.analysis), raw.checks, raw.verdict);
+  const entry = normalizeEntry(lastAnalysisEntry(raw.analysis), raw.checks, raw.verdict, raw.summary);
   if (!entry) return null;
   const subSteps = mergeEntryIntoSubSteps(emptySubSteps(), entry);
   return {
@@ -216,6 +216,7 @@ function normalizeValidation(raw: RunFromDb["validation"]): ValidationData | nul
     error: null,
     passport: entry.passport,
     checks: entry.checks,
+    summary: entry.summary,
     verdict: entry.verdict,
     promptVersion: entry.promptVersion,
     round: entry.round,

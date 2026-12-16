@@ -7,6 +7,7 @@ import type {
   CheckerIssueSeverity,
   PassportView,
   ValidationEntryView,
+  ValidationSummaryView,
   ValidationVerdict,
 } from "../model/types";
 
@@ -153,14 +154,60 @@ export function normalizePassport(raw: unknown): PassportView | null {
   };
 }
 
+export function normalizeSummary(raw: unknown): ValidationSummaryView | null {
+  if (!isRecord(raw)) return null;
+  const issues = asRecordArray(raw.issues).flatMap((issue) => {
+    const severity = issue.severity;
+    if (
+      typeof issue.quote !== "string" ||
+      typeof issue.reason !== "string" ||
+      (severity !== "high" && severity !== "medium" && severity !== "low")
+    ) {
+      return [];
+    }
+    return [{
+      paragraph: asString(issue.paragraph),
+      quote: issue.quote,
+      ...(typeof issue.claimId === "string" ? { claimId: issue.claimId } : {}),
+      checkers: asStringArray(issue.checkers),
+      severity: severity as CheckerIssueSeverity,
+      sourceIds: asStringArray(issue.sourceIds),
+      reason: issue.reason,
+    }];
+  });
+  const dropped = asRecordArray(raw.dropped).flatMap((item) => {
+    if (typeof item.sourceId !== "string" || typeof item.reason !== "string") return [];
+    return [{
+      sourceId: item.sourceId,
+      checkerId: asString(item.checkerId),
+      quote: asString(item.quote),
+      reason: item.reason,
+    }];
+  });
+  return {
+    round: asNumber(raw.round),
+    inputCount: asNumber(raw.inputCount),
+    issues,
+    dropped,
+    degraded: raw.degraded === true,
+    error: typeof raw.error === "string" ? raw.error : null,
+    model: typeof raw.model === "string" ? raw.model : null,
+    cost: asNumber(raw.cost),
+    promptVersion: typeof raw.promptVersion === "string" ? raw.promptVersion : null,
+    attempts: asNumber(raw.attempts),
+  };
+}
+
 export function normalizeEntry(
   raw: unknown,
   checksRaw?: unknown,
   verdictRaw?: unknown,
+  summaryRaw?: unknown,
 ): ValidationEntryView | null {
   const entry = isRecord(raw) ? raw : null;
   const checks = normalizeChecks(checksRaw ?? entry?.checks);
-  if (!entry && checks.length === 0) return null;
+  const summary = normalizeSummary(summaryRaw ?? entry?.summary);
+  if (!entry && checks.length === 0 && !summary) return null;
   return {
     round: entry ? asNumber(entry.round) : null,
     model: entry && typeof entry.model === "string" ? entry.model : null,
@@ -168,11 +215,12 @@ export function normalizeEntry(
     promptVersion: entry && typeof entry.promptVersion === "string" ? entry.promptVersion : null,
     passport: normalizePassport(entry?.passport),
     checks,
+    summary,
     verdict: normalizeVerdict(verdictRaw ?? entry?.verdict),
   };
 }
 
-// Инкрементальный снимок из ValidationRun (analysis, checks, verdict): GET /api/validation → setValidationSnapshot.
+// Инкрементальный снимок из ValidationRun (analysis, checks, summary, verdict): GET /api/validation → setValidationSnapshot.
 // Вызывается по SSE-сигналу validation_step (status=done) — данные всегда из БД.
 export async function fetchValidationSnapshot(runId: string): Promise<void> {
   try {
@@ -181,9 +229,10 @@ export async function fetchValidationSnapshot(runId: string): Promise<void> {
     const body = (await res.json()) as {
       entry?: unknown;
       checks?: unknown;
+      summary?: unknown;
       verdict?: unknown;
     };
-    const entry = normalizeEntry(body?.entry, body?.checks, body?.verdict);
+    const entry = normalizeEntry(body?.entry, body?.checks, body?.verdict, body?.summary);
     if (entry) setValidationSnapshot(runId, entry);
   } catch {
     /* снимок подэтапа — наблюдаемость: ошибка чтения не должна ломать ленту */
@@ -204,10 +253,11 @@ export async function fetchValidationPassport(runId: string): Promise<void> {
       const body = (await res.json()) as {
         entry?: unknown;
         checks?: unknown;
+        summary?: unknown;
         verdict?: unknown;
       };
-      const entry = normalizeEntry(body?.entry, body?.checks, body?.verdict);
-      if (entry && (entry.passport || entry.checks.length > 0)) {
+      const entry = normalizeEntry(body?.entry, body?.checks, body?.verdict, body?.summary);
+      if (entry && (entry.passport || entry.checks.length > 0 || entry.summary)) {
         setValidationPassport(runId, entry, "loaded", null);
         return;
       }

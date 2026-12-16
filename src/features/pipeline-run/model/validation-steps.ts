@@ -8,6 +8,7 @@ import type {
   ValidationStepId,
   ValidationStepStatus,
   ValidationSubStepView,
+  ValidationSummaryView,
 } from "./types";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -31,6 +32,7 @@ export function emptySubStep(step: ValidationStepId): ValidationSubStepView {
     promptVersion: null,
     passport: null,
     check: null,
+    summary: null,
     error: null,
   };
 }
@@ -49,6 +51,7 @@ export function emptyValidationData(): ValidationData {
     error: null,
     passport: null,
     checks: [],
+    summary: null,
     verdict: null,
     promptVersion: null,
     round: null,
@@ -79,6 +82,7 @@ export function normalizeSubSteps(raw: unknown): Record<ValidationStepId, Valida
       promptVersion: asString(item.promptVersion),
       passport: isRecord(item.passport) ? (item.passport as unknown as PassportView) : null,
       check: isRecord(item.check) ? (item.check as unknown as CheckerConclusionView) : null,
+      summary: isRecord(item.summary) ? (item.summary as unknown as ValidationSummaryView) : null,
       error: asString(item.error),
     };
   }
@@ -117,6 +121,18 @@ export function mergeEntryIntoSubSteps(
       model: prev.model ?? check.model,
       cost: prev.cost ?? check.cost,
       promptVersion: prev.promptVersion ?? check.promptVersion,
+    };
+  }
+  if (entry.summary) {
+    const prev = next.synthesizer;
+    next.synthesizer = {
+      ...prev,
+      status: prev.status === "error" ? "error" : "done",
+      summary: prev.summary ?? entry.summary,
+      model: prev.model ?? entry.summary.model,
+      cost: prev.cost ?? entry.summary.cost,
+      promptVersion: prev.promptVersion ?? entry.summary.promptVersion,
+      error: prev.error ?? entry.summary.error,
     };
   }
   return next;

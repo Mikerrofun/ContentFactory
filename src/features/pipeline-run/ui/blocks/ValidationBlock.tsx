@@ -9,7 +9,7 @@ import { hasLiveSubSteps } from "../../model/validation-steps";
 import { Badge } from "../common/Badge";
 import { PassportBody } from "./PassportBody";
 import { ValidationChecksBlock } from "./ValidationChecksBlock";
-import { ValidationSubSteps } from "./ValidationSubSteps";
+import { SummaryDetails, ValidationSubSteps } from "./ValidationSubSteps";
 
 export function ValidationBlock({
   data,
@@ -24,7 +24,7 @@ export function ValidationBlock({
   const hasCostBreakdown =
     data.cost != null && checks.every((check) => check.cost != null);
   const breakdownTotal = hasCostBreakdown
-    ? data.cost! + checks.reduce((sum, check) => sum + (check.cost ?? 0), 0)
+    ? data.cost! + checks.reduce((sum, check) => sum + (check.cost ?? 0), 0) + (data.summary?.cost ?? 0)
     : undefined;
   const liveCost = VALIDATION_STEP_ORDER.reduce(
     (sum, step) => sum + (data.subSteps[step]?.cost ?? 0),
@@ -118,6 +118,23 @@ export function ValidationBlock({
           </details>
 
           <ValidationChecksBlock checks={checks} />
+
+          {data.summary ? (
+            <details className="group mx-4 overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
+              <summary className="cursor-pointer px-4 py-3 transition-colors hover:bg-primary-softer/50">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <ChevronRight size={14} strokeWidth={2} className="chev shrink-0 text-ink-3" aria-hidden="true" />
+                    <span className="text-sm font-semibold text-ink">Сводка замечаний · синтезатор</span>
+                  </div>
+                  <span className="shrink-0 text-xs tabular-nums text-ink-2">цена: {formatCost(data.summary.cost)}</span>
+                </div>
+              </summary>
+              <div className="border-t border-line px-4 py-3">
+                <SummaryDetails summary={data.summary} />
+              </div>
+            </details>
+          ) : null}
         </>
       )}
     </div>

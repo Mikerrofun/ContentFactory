@@ -234,7 +234,37 @@ export interface CheckerConclusionView {
   promptVersion: string | null;
 }
 
-// Оболочка раунда внутри ValidationRun.analysis и ValidationRun.checks.
+export interface SynthesizedIssueView {
+  paragraph: string;
+  quote: string;
+  claimId?: string;
+  checkers: string[];
+  severity: CheckerIssueSeverity;
+  sourceIds: string[];
+  reason: string;
+}
+
+export interface SynthesizedDroppedView {
+  sourceId: string;
+  checkerId: string;
+  quote: string;
+  reason: string;
+}
+
+export interface ValidationSummaryView {
+  round: number;
+  inputCount: number;
+  issues: SynthesizedIssueView[];
+  dropped: SynthesizedDroppedView[];
+  degraded: boolean;
+  error: string | null;
+  model: string | null;
+  cost: number;
+  promptVersion: string | null;
+  attempts: number;
+}
+
+// Оболочка раунда внутри ValidationRun.analysis, ValidationRun.checks и ValidationRun.summary.
 export interface ValidationEntryView {
   round: number | null;
   model: string | null;
@@ -242,6 +272,7 @@ export interface ValidationEntryView {
   promptVersion: string | null;
   passport: PassportView | null;
   checks: CheckerConclusionView[];
+  summary: ValidationSummaryView | null;
   verdict: ValidationVerdict | null;
 }
 
@@ -268,6 +299,7 @@ export interface ValidationSubStepView {
   promptVersion: string | null;
   passport: PassportView | null;
   check: CheckerConclusionView | null;
+  summary: ValidationSummaryView | null;
   error: string | null;
 }
 
@@ -280,6 +312,8 @@ export interface ValidationData {
   passport: PassportView | null;
   // Все чекеры из ValidationRun.checks; не дублируются в SSE.
   checks: CheckerConclusionView[];
+  // Сводка синтезатора из ValidationRun.summary; не дублируется в SSE.
+  summary: ValidationSummaryView | null;
   verdict: ValidationVerdict | null;
   promptVersion: string | null;
   // Раунд из БД (round): пока аналитика пишут только round 1.

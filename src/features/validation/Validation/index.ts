@@ -84,7 +84,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   // Очередь записи в БД: параллельные Promise.all-чекеры сериализуют обновление checks
   // и не перетирают друг друга; запись в БД — до эмита done, чтобы фронт сразу видел данные.
   let writeQueue = Promise.resolve();
-  const enqueueWrite = (patch: { analysis?: AnalysisEntry[]; checks?: CheckerEntry[] }): Promise<void> => {
+  const enqueueWrite = (patch: { analysis?: AnalysisEntry[]; checks?: CheckerEntry[]; summary?: ValidationSummary }): Promise<void> => {
     if (!validationRunId) return Promise.resolve();
     writeQueue = writeQueue.then(() => updateValidationRunPartial(validationRunId, patch));
     return writeQueue;
@@ -344,6 +344,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       );
     },
   );
+  await enqueueWrite({ summary });
   emitStep({ step: "synthesizer", status: "done" });
 
   const cost = Math.max(trackedCost, analyst.cost) + checkerCost + Math.max(synthesizerCost, summary.cost);

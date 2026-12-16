@@ -11,6 +11,7 @@ import type {
   ValidationStepId,
   ValidationStepStatus,
   ValidationSubStepView,
+  ValidationSummaryView,
 } from "../../model/types";
 import { formatCost, VALIDATION_STEP_LABELS, VALIDATION_STEP_ORDER } from "../../config";
 import { Badge } from "../common/Badge";
@@ -66,6 +67,106 @@ function StepIcon({ status }: { status: ValidationStepStatus }) {
   );
 }
 
+const SUMMARY_SEVERITY_TONE = {
+  high: "red",
+  medium: "amber",
+  low: "green",
+} as const;
+
+export function SummaryDetails({ summary }: { summary: ValidationSummaryView }) {
+  const issues = summary.issues ?? [];
+  const dropped = summary.dropped ?? [];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {summary.degraded ? <Badge tone="amber">degraded (fallback)</Badge> : <Badge tone="green">сводка готова</Badge>}
+        <span className="break-all text-[11px] leading-relaxed text-ink-3">
+          модель: {summary.model ?? "не указана"}
+        </span>
+      </div>
+
+      {summary.error ? (
+        <div className="rounded-lg border border-warning/40 bg-warning-soft/50 px-2.5 py-1.5 text-xs text-ink-2">
+          {summary.error}
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap gap-1.5">
+        {[
+          `входных: ${summary.inputCount}`,
+          `итоговых: ${issues.length}`,
+          `отсеяно: ${dropped.length}`,
+          `попыток: ${summary.attempts}`,
+          `round ${summary.round}`,
+          ...(summary.promptVersion ? [`промпт v${summary.promptVersion}`] : []),
+        ].map((item) => (
+          <span
+            key={item}
+            className="rounded-md bg-surface-2 px-2 py-1 text-[11px] tabular-nums text-ink-2"
+          >
+            {item}
+          </span>
+        ))}
+      </div>
+
+      {issues.length === 0 ? (
+        <div className="px-1 text-xs text-ink-3">замечаний нет</div>
+      ) : (
+        issues.map((issue, idx) => (
+          <article
+            key={`${issue.paragraph}-${idx}`}
+            className="rounded-xl border border-line bg-surface-2/40 p-3"
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge tone={SUMMARY_SEVERITY_TONE[issue.severity]} className="uppercase">
+                {issue.severity}
+              </Badge>
+              {issue.paragraph ? <Badge tone="neutral">{issue.paragraph}</Badge> : null}
+              {issue.claimId ? <Badge tone="neutral">{issue.claimId}</Badge> : null}
+              {issue.checkers.map((checker) => (
+                <Badge key={checker} tone="blue">
+                  {checker}
+                </Badge>
+              ))}
+              {issue.sourceIds.length > 0 ? (
+                <span className="text-[10px] tabular-nums text-ink-3">
+                  [{issue.sourceIds.join(", ")}]
+                </span>
+              ) : null}
+            </div>
+            <blockquote className="mt-2 min-w-0 break-words border-l-2 border-primary/40 pl-3 font-display text-sm italic leading-relaxed text-ink">
+              «{issue.quote}»
+            </blockquote>
+            <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-ink-2">
+              {issue.reason}
+            </p>
+          </article>
+        ))
+      )}
+
+      {dropped.length > 0 ? (
+        <details className="rounded-lg border border-line/80 bg-surface-2/30 px-3 py-2">
+          <summary className="cursor-pointer text-[11px] font-medium text-ink-3 hover:text-ink-2">
+            Отсеянные замечания ({dropped.length})
+          </summary>
+          <div className="mt-2 space-y-2">
+            {dropped.map((item, idx) => (
+              <div key={`${item.sourceId}-${idx}`} className="border-t border-line/60 pt-2 text-xs text-ink-2 first:border-t-0 first:pt-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone="neutral">{item.sourceId}</Badge>
+                  {item.checkerId ? <Badge tone="blue">{item.checkerId}</Badge> : null}
+                </div>
+                {item.quote ? <div className="mt-1 italic text-ink-3">«{item.quote}»</div> : null}
+                <div className="mt-1 text-ink-2">{item.reason}</div>
+              </div>
+            ))}
+          </div>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 function SubStepBody({
   sub,
   fetchState,
@@ -98,6 +199,10 @@ function SubStepBody({
       );
     }
     return <div className="text-xs text-ink-3">паспорт не создан</div>;
+  }
+  if (sub.step === "synthesizer") {
+    if (sub.summary) return <SummaryDetails summary={sub.summary} />;
+    return <div className="text-xs text-ink-3">сводка не пришла</div>;
   }
   if (sub.check) return <CheckerDetails check={sub.check} />;
   return <div className="text-xs text-ink-3">заключение не пришло</div>;
@@ -150,6 +255,14 @@ function SubStepRow({
         ) : null}
         {sub.status === "done" && sub.step === "analyst" && sub.passport ? (
           <Badge tone="green">паспорт</Badge>
+        ) : null}
+        {sub.status === "done" && sub.step === "synthesizer" && sub.summary ? (
+          <>
+            {sub.summary.degraded ? <Badge tone="amber">fallback</Badge> : null}
+            <Badge tone={sub.summary.issues.length === 0 ? "green" : "blue"}>
+              замечаний {sub.summary.issues.length}
+            </Badge>
+          </>
         ) : null}
         <span className="text-[11px] tabular-nums text-ink-2">{formatCost(sub.cost)}</span>
         {clickable ? (

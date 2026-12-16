@@ -85,16 +85,19 @@ export async function startValidationRun(
   }
 }
 
-// Инкрементально обновляет analysis и/или checks по id строки ValidationRun.
+// Инкрементально обновляет analysis, checks и/или summary по id строки ValidationRun.
 // P2025 (строку удалили во время прогона) глотаем — как recordPipelineRunCost.
 export async function updateValidationRunPartial(
   id: string,
-  patch: { analysis?: AnalysisEntry[]; checks?: CheckerEntry[] },
+  patch: { analysis?: AnalysisEntry[]; checks?: CheckerEntry[]; summary?: ValidationSummary | null },
   deps: PersistValidationDeps = {},
 ): Promise<void> {
   const data: Prisma.ValidationRunUpdateInput = {};
   if (patch.analysis !== undefined) data.analysis = patch.analysis as unknown as Prisma.InputJsonValue;
   if (patch.checks !== undefined) data.checks = patch.checks as unknown as Prisma.InputJsonValue;
+  if (patch.summary !== undefined) {
+    data.summary = (patch.summary ?? Prisma.JsonNull) as unknown as Prisma.InputJsonValue;
+  }
   if (Object.keys(data).length === 0) return;
 
   const client = deps.client ?? prisma;
