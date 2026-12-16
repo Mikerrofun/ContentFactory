@@ -11,6 +11,7 @@ import { isMissingParentError } from "@/features/pipeline/lib/prisma-errors";
 import type { TextPassport } from "../Validation/steps/analyst/types";
 import type { CheckerEntry } from "../Validation/steps/checkers/types";
 import type { ValidationVerdict } from "../Validation/steps/checkers/verdict";
+import type { ValidationSummary } from "../Validation/steps/synthesizer/types";
 
 export function inputHash(text: string): string {
   return createHash("sha256").update(text).digest("hex");
@@ -40,6 +41,7 @@ export const VALIDATION_PROGRESS_STEPS: ValidationStepId[] = [
   "voice_tone",
   "ai_tells",
   "structure",
+  "synthesizer",
 ];
 
 export function initialValidationProgress(): ValidationProgress {
@@ -59,6 +61,8 @@ export interface SaveValidationRunInput {
   checks: CheckerEntry[];
   // Вердикт считает код по score/severity уцелевших чекеров (steps/checkers/verdict.ts).
   verdict: ValidationVerdict | null;
+  // Сводка синтезатора по всем чекерам раунда (ValidationRun.summary).
+  summary?: ValidationSummary | null;
   // Финальный снимок прогресса подэтапов (все done/error); undefined — колонку не трогаем.
   progress?: ValidationProgress | null;
 }
@@ -142,6 +146,10 @@ export async function saveValidationRun(report: SaveValidationRunInput, deps: Pe
   const client = deps.client ?? prisma;
   const hash = inputHash(report.inputText);
   const progressData = report.progress ? { progress: report.progress as unknown as Prisma.InputJsonValue } : {};
+  const summaryData =
+    report.summary !== undefined
+      ? { summary: (report.summary ?? null) as unknown as Prisma.InputJsonValue }
+      : {};
   const base = {
     pipelineRunId: report.pipelineRunId,
     targetKind: "generated",
@@ -151,6 +159,7 @@ export async function saveValidationRun(report: SaveValidationRunInput, deps: Pe
     analysis: report.analysis as unknown as Prisma.InputJsonValue,
     checks: report.checks as unknown as Prisma.InputJsonValue,
     verdict: report.verdict,
+    ...summaryData,
     ...progressData,
   };
   if (!report.generatedPostId) {
@@ -172,6 +181,7 @@ export async function saveValidationRun(report: SaveValidationRunInput, deps: Pe
           analysis: report.analysis as unknown as Prisma.InputJsonValue,
           checks: report.checks as unknown as Prisma.InputJsonValue,
           verdict: report.verdict,
+          ...summaryData,
           ...progressData,
         },
       });

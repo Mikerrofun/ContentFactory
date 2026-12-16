@@ -31,7 +31,7 @@ export interface CaseSpec {
 }
 
 // «Случаи» использования моделей в проекте.
-export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title" | "analyst" | "groundedness" | "compliance" | "voice_tone" | "ai_tells" | "structure" | "validation_ensemble_b";
+export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title" | "analyst" | "groundedness" | "groundedness_ensemble_b" | "compliance" | "voice_tone" | "ai_tells" | "structure" | "validation_ensemble_b" | "synthesizer";
 
 // Рабочие модели (только прибитые провайдеры, allow_fallbacks:false).
 // DeepSeek V4.1 Flash 1214 — основная модель кейсов generation/title/cleaner/analyst/
@@ -81,6 +81,8 @@ export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   analyst: { primary: DEEPSEEK_1214, fallback: INKLING, fallback2: DEEPSEEK },
   // Чекер groundedness: primary DeepSeek 1214, запасной — GLM 5.3 Flash.
   groundedness: { primary: DEEPSEEK_1214, fallback: GLM },
+  // Слот B (Прогон 2) только для groundedness: Inkling 2 Small вместо GLM на тяжёлом входе с бандлом.
+  groundedness_ensemble_b: { primary: INKLING, fallback: GLM, fallback2: DEEPSEEK },
   // Чекер compliance валидации — отдельный кейс (решение владельца): primary —
   // новый DeepSeek 1214 (relace/fp4, deepinfra/fp8), fallback — прежний DeepSeek 1017
   // (sail-research, cohere). Меняется независимо от groundedness.
@@ -99,6 +101,8 @@ export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   structure: { primary: DEEPSEEK_1214, fallback: DEEPSEEK },
   // Слот B (Прогон 2) для x2-ансамбля всех 5 чекеров: другое семейство моделей (GLM → Inkling → DeepSeek 1017).
   validation_ensemble_b: { primary: GLM, fallback: INKLING, fallback2: DEEPSEEK },
+  // Агент-синтезатор валидации: сводит замечания всех 5 чекеров без потерь в ValidationRun.summary.
+  synthesizer: { primary: DEEPSEEK_1214, fallback: DEEPSEEK, fallback2: GLM },
 };
 
 // Спека кейса (primary + fallback).

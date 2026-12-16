@@ -8,9 +8,8 @@ export const ANALYST_PROMPT_FILE = "Validation_Analyst_Prompt";
 // Вывод аналитика: полный паспорт (реестры + наблюдения) — заметно больше, чем
 // обоснование судьи. Старт с порядка JUDGE_MAX_TOKENS (12000), правим по реальным
 // выходам/регрессионной фиче; обрезка — главный режим отказа длинного JSON.
-// 15.12.2026 удвоено 32000 → 64000 решением владельца (токены не жалко): на батче
-// BEST-0005.. длинный паспорт стабильно обрывался до закрывающего JSON-объекта.
-export const ANALYST_MAX_TOKENS = 64000;
+// 15.12.2026 удвоено 32000 → 64000; 16.12.2026 поднято 64000 → 96000 по решению владельца.
+export const ANALYST_MAX_TOKENS = 96000;
 
 // Дедлайн шага аналитика (мс); переопределяется env, как STEP_TIMEOUTS в Generation.
 export const ANALYST_STEP_TIMEOUT_MS = Number(process.env.ANALYST_STEP_TIMEOUT_MS) || 20 * 60 * 1000;
@@ -39,7 +38,7 @@ export const GROUNDEDNESS_PROMPT_FILE = "Validation_Groundedness_Prompt";
 export const GROUNDEDNESS_MAX_TOKENS = 32000;
 
 // Дедлайн шага чекера (мс); переопределяется env, как ANALYST_STEP_TIMEOUT_MS.
-export const GROUNDEDNESS_STEP_TIMEOUT_MS = Number(process.env.GROUNDEDNESS_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
+export const GROUNDEDNESS_STEP_TIMEOUT_MS = Number(process.env.GROUNDEDNESS_STEP_TIMEOUT_MS) || 12 * 60 * 1000;
 
 // --- Чекер compliance (второй субагент по образцу groundedness) ---
 export const COMPLIANCE_PROMPT_FILE = "Validation_Compliance_Prompt";
@@ -83,6 +82,22 @@ export const STRUCTURE_MAX_TOKENS = 64000;
 
 // Дедлайн шага structure (мс); переопределяется env, как у ai_tells.
 export const STRUCTURE_STEP_TIMEOUT_MS = Number(process.env.STRUCTURE_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
+
+// --- Агент-синтезатор валидации (сводка всех 5 чекеров раунда в ValidationRun.summary) ---
+// Получает только Validation_Synthesizer_Prompt (без Validation_SubAgents_Base_Prompt).
+export const SYNTHESIZER_PROMPT_FILE = "Validation_Synthesizer_Prompt";
+export const SYNTHESIZER_MAX_TOKENS = 128000;
+export const SYNTHESIZER_STEP_TIMEOUT_MS = Number(process.env.SYNTHESIZER_STEP_TIMEOUT_MS) || 10 * 60 * 1000;
+
+// Иерархия приоритетов чекеров (от высшего к низшему) для определения итогового severity
+// и акцентов при слиянии (SynthesizerAgentPlan §0/§4).
+export const SYNTHESIZER_CHECKER_PRIORITY = [
+  "groundedness",
+  "structure",
+  "ai_tells",
+  "compliance",
+  "voice_tone",
+] as const;
 
 // Закрытый словарь severity находок чекеров (whitelist валидатора + подсказка в промте).
 export const SEVERITIES = ["high", "medium", "low"] as const;

@@ -15,7 +15,7 @@ import {
 } from "../lib/persist-validation";
 import type { ValidationStepEvent, ValidationStepId } from "@/features/pipeline/events";
 import type { ModelCase } from "@/config/model-registry";
-import { ANALYST_MAX_TOKENS, ANALYST_STEP_TIMEOUT_MS, COMPLIANCE_MAX_TOKENS, COMPLIANCE_STEP_TIMEOUT_MS, GROUNDEDNESS_MAX_TOKENS, GROUNDEDNESS_STEP_TIMEOUT_MS, VOICE_TONE_MAX_TOKENS, VOICE_TONE_STEP_TIMEOUT_MS, AI_TELLS_MAX_TOKENS, AI_TELLS_STEP_TIMEOUT_MS, STRUCTURE_MAX_TOKENS, STRUCTURE_STEP_TIMEOUT_MS } from "./config/validation.config";
+import { ANALYST_MAX_TOKENS, ANALYST_STEP_TIMEOUT_MS, COMPLIANCE_MAX_TOKENS, COMPLIANCE_STEP_TIMEOUT_MS, GROUNDEDNESS_MAX_TOKENS, GROUNDEDNESS_STEP_TIMEOUT_MS, VOICE_TONE_MAX_TOKENS, VOICE_TONE_STEP_TIMEOUT_MS, AI_TELLS_MAX_TOKENS, AI_TELLS_STEP_TIMEOUT_MS, STRUCTURE_MAX_TOKENS, STRUCTURE_STEP_TIMEOUT_MS, SYNTHESIZER_MAX_TOKENS, SYNTHESIZER_STEP_TIMEOUT_MS } from "./config/validation.config";
 import { analyzeText } from "./steps/analyst";
 import { checkGroundedness, GROUNDEDNESS_CHECKER_ID, groundednessEntry } from "./steps/checkers/groundedness";
 import { checkCompliance, COMPLIANCE_CHECKER_ID, complianceEntry } from "./steps/checkers/compliance";
@@ -23,6 +23,7 @@ import { checkVoiceTone, VOICE_TONE_CHECKER_ID, voiceToneEntry } from "./steps/c
 import { checkAiTells, AI_TELLS_CHECKER_ID, aiTellsEntry } from "./steps/checkers/ai-tells";
 import { checkStructure, STRUCTURE_CHECKER_ID, structureEntry } from "./steps/checkers/structure";
 import { computeVerdict } from "./steps/checkers/verdict";
+import { synthesizeValidation, type ValidationSummary } from "./steps/synthesizer";
 import type { CheckerEntry } from "./steps/checkers/types";
 import { computePassportMetrics } from "./steps/analyst/metrics";
 import { MARKER_REFERENCES } from "@/scripts/chunking/best/llm-validating/config";
@@ -133,7 +134,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     emitStep({ step: "analyst", status: "error", error: message });
     if (deps.recordCost) await deps.recordCost("validation", cost).catch(() => {});
     deps.onEvent?.({ type: "validated", runId, model: null, hasPassport: false, error: message });
-    return { validationRunId, passport: null, metrics, model: null, cost, error: message, checks: [], verdict: null };
+    return { validationRunId, passport: null, metrics, model: null, cost, error: message, checks: [], verdict: null, summary: null };
   }
 
   // --- Субагенты-чеки после аналитика (Shadow: groundedness + compliance + voice_tone + ai_tells + structure) ---
@@ -210,7 +211,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
                 loadCheckerPrompt: deps.loadGroundednessPrompt,
                 loadBasePrompt: deps.loadSubAgentsBasePrompt,
                 extractJsonObject: deps.extractJsonObject,
-                chatB: makeTrackedChat("validation_ensemble_b", GROUNDEDNESS_MAX_TOKENS, sig),
+                chatB: makeTrackedChat("groundedness_ensemble_b", GROUNDEDNESS_MAX_TOKENS, sig),
                 ensembleEnabled: deps.ensembleEnabled,
               },
               1,
@@ -322,7 +323,51 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   }
   const verdict = computeVerdict(checks);
 
-  const cost = Math.max(trackedCost, analyst.cost) + checkerCost;
+  // --- Агент-синтезатор: сводка всех 5 чекеров раунда в ValidationRun.summary ---
+  // Внутри synthesizeValidation уже работает retry-цикл и кодовый fallback (degraded: true).
+  let synthesizerCost = 0;
+  await writeProgress("synthesizer", { status: "active", startedAt: now() });
+  emitStep({ step: "synthesizer", status: "started" });
+  const summary: ValidationSummary = await withStepDeadline(
+    "synthesizer",
+    SYNTHESIZER_STEP_TIMEOUT_MS,
+    async (sig) => {
+      const base: ChatFn =
+        deps.chat ??
+        ((m) =>
+          chatWithFallback(m, {
+            case: "synthesizer",
+            temperature: 0,
+            maxTokens: SYNTHESIZER_MAX_TOKENS,
+            responseFormat: { type: "json_object" },
+            signal: sig,
+          }));
+      const tracked: ChatFn = async (m) => {
+        const r = await base(m);
+        synthesizerCost += r.cost ?? 0;
+        return r;
+      };
+      return synthesizeValidation(
+        { text: input.text, checks, round: 1 },
+        {
+          chat: tracked,
+          loadSynthesizerPrompt: deps.loadSynthesizerPrompt,
+          extractJsonObject: deps.extractJsonObject,
+        },
+      );
+    },
+  );
+  await writeProgress("synthesizer", {
+    status: "done",
+    finishedAt: now(),
+    model: summary.model,
+    cost: summary.cost,
+    promptVersion: summary.promptVersion,
+    ...(summary.error ? { error: summary.error } : {}),
+  });
+  emitStep({ step: "synthesizer", status: "done" });
+
+  const cost = Math.max(trackedCost, analyst.cost) + checkerCost + Math.max(synthesizerCost, summary.cost);
   let savedId: string | null;
   try {
     savedId = await persist({
@@ -333,6 +378,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       analysis: [{ round: 1, model: analyst.model, cost: analyst.cost, promptVersion: analyst.promptVersion, passport: analyst.passport }],
       checks,
       verdict,
+      summary,
       progress,
     });
   } catch (e) {
@@ -341,7 +387,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     const message = (e as Error).message;
     if (deps.recordCost) await deps.recordCost("validation", cost).catch(() => {});
     deps.onEvent?.({ type: "validated", runId, model: analyst.model, hasPassport: true, error: message });
-    return { validationRunId, passport: analyst.passport, metrics, model: analyst.model, cost, error: message, checks, verdict };
+    return { validationRunId, passport: analyst.passport, metrics, model: analyst.model, cost, error: message, checks, verdict, summary };
   }
 
   if (deps.recordCost) await deps.recordCost("validation", cost);
@@ -353,7 +399,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     error: null,
   });
 
-  return { validationRunId: savedId ?? validationRunId, passport: analyst.passport, metrics, model: analyst.model, cost, error: null, checks, verdict };
+  return { validationRunId: savedId ?? validationRunId, passport: analyst.passport, metrics, model: analyst.model, cost, error: null, checks, verdict, summary };
 }
 
 export * from "./types/validation-flow.types";

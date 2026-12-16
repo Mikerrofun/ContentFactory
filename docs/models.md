@@ -33,11 +33,13 @@
 | `title` | Генерация заголовков | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
 | `analyst` | Главный аналитик валидации (паспорт текста) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
 | `groundedness` | Чекер groundedness валидации (сверка текста с бандлом) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
+| `groundedness_ensemble_b` | Слот B (Прогон 2) только для `groundedness` (с бандлом) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
 | `compliance` | Чекер compliance валидации (красные линии формулировок, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
 | `voice_tone` | Чекер voice_tone валидации (тон и разговорность, warn-only, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
 | `ai_tells` | Чекер ai_tells валидации (признаки машинного письма, warn-only, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
 | `structure` | Чекер structure валидации (структурная целостность хода мысли, warn-only, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
 | `validation_ensemble_b` | Слот B (Прогон 2) x2-ансамбля всех 5 чекеров валидации | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
+| `synthesizer` | Агент-синтезатор валидации (сводка всех 5 чекеров в `ValidationRun.summary`) | `deepseek/deepseek-v4.1-flash-1214` (`relace/fp4`, `deepinfra/fp8`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
 
 > Кейс `compliance` заведён 14.12.2026 при реализации чекера (отдельный кейс по решению владельца: primary — новый DeepSeek 1214, fallback — прежний DeepSeek 1017; смена модели независимо от groundedness; см. `System/Validation/SubAgents/ComplianceAgent/ComplianceFeature.md`). Живых прогонов compliance пока не было; живые прогоны 14.12.2026 аналитик/groundedness фиксировали историчные модели (`thinkingmachines/inkling-2-small`, `deepseek/deepseek-v4.1-flash-1017`) — сверять по `ValidationRun.analysis[].model` / `checks[].model`.
 
@@ -46,6 +48,8 @@
 > Кейс `ai_tells` заведён при реализации четвёртого чекера (решение владельца: primary — новый DeepSeek 1214, fallback — прежний DeepSeek 1017, провайдеры те же, что у compliance/voice_tone; смена модели независимо). Промт чекера уже в БД (`ValidationFiles`, v3, пересид 15.12.2026); живые прогоны 15.12.2026 выполнялись на primary `deepseek/deepseek-v4.1-flash-1214` (3 поста: score 1.0 и два по 0.68 с находками М02/М04/М10/М19 — см. `AiTellsFeature.md` §9).
 
 > Кейс `structure` заведён при реализации пятого чекера (решение владельца: primary — новый DeepSeek 1214, fallback — прежний DeepSeek 1017, провайдеры те же, что у compliance/voice_tone/ai_tells; смена модели независимо). Лимит вывода чекера — 64000 токенов (`STRUCTURE_MAX_TOKENS`, указание владельца 16.12.2026), у соседних чекеров — 32000. Промт чекера в БД пока не засижен (строка в сиде есть, сид — по команде владельца); живых прогонов ещё не было.
+
+> Кейс `synthesizer` заведён при реализации агента-синтезатора (16.12.2026): primary — DeepSeek 1214, fallback — DeepSeek 1017, fallback2 — GLM 5.3 Flash (`temperature: 0`, `response_format: { type: "json_object" }`, `SYNTHESIZER_MAX_TOKENS = 128000`). Промпт `Validation_Synthesizer_Prompt` сидится в `ValidationFiles` без `Validation_SubAgents_Base_Prompt`.
 
 > У всех моделей `allow_fallbacks: false`.
 

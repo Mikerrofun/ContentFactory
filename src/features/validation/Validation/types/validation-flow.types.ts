@@ -3,6 +3,7 @@ import type { Pillar } from "@/features/generation/BodyGeneration/types/generati
 import type { PassportMetrics, TextPassport } from "../steps/analyst/types";
 import type { CheckerEntry } from "../steps/checkers/types";
 import type { ValidationVerdict } from "../steps/checkers/verdict";
+import type { ValidationSummary } from "../steps/synthesizer/types";
 import type { ValidationProgress } from "../../lib/persist-validation";
 
 // Вход оркестратора — контракт ядра из ValidationPlan §6.
@@ -43,6 +44,7 @@ export interface RunValidationOutput {
   error: string | null;
   checks: CheckerEntry[];
   verdict: ValidationVerdict | null;
+  summary?: ValidationSummary | null;
 }
 
 export interface ValidationDeps {
@@ -61,6 +63,7 @@ export interface ValidationDeps {
   // Полный GUARDRAILS из PromptGenerationsFiles — третья часть system compliance.
   loadGuardrails?: () => Promise<{ text: string; version: string }>;
   loadSubAgentsBasePrompt?: () => Promise<{ text: string; version: string }>;
+  loadSynthesizerPrompt?: () => Promise<{ text: string; version: string }>;
   ensembleEnabled?: boolean;
   persistValidationRun?: (
     report: {
@@ -71,6 +74,7 @@ export interface ValidationDeps {
       analysis: AnalysisEntry[];
       checks: CheckerEntry[];
       verdict: ValidationVerdict | null;
+      summary?: ValidationSummary | null;
       progress?: ValidationProgress | null;
     },
   ) => Promise<string | null>;

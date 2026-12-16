@@ -247,14 +247,15 @@ export interface ValidationEntryView {
 
 export type ValidationFetchState = "idle" | "loading" | "loaded" | "error";
 
-// Подэтапы Validation в порядке выполнения: аналитик, затем пять чекеров.
+// Подэтапы Validation в порядке выполнения: аналитик, пять чекеров, затем синтезатор.
 export type ValidationStepId =
   | "analyst"
   | "groundedness"
   | "compliance"
   | "voice_tone"
   | "ai_tells"
-  | "structure";
+  | "structure"
+  | "synthesizer";
 
 export type ValidationStepStatus = "pending" | "active" | "done" | "error";
 

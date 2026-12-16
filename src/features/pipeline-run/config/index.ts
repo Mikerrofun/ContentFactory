@@ -30,7 +30,7 @@ export const STEP_LABELS: Record<StepId, string> = {
   final: "Final · G7",
 };
 
-// Порядок подэтапов Validation: аналитик, затем чекеры в порядке запуска.
+// Порядок подэтапов Validation: аналитик, чекеры в порядке запуска, затем синтезатор.
 export const VALIDATION_STEP_ORDER: ValidationStepId[] = [
   "analyst",
   "groundedness",
@@ -38,6 +38,7 @@ export const VALIDATION_STEP_ORDER: ValidationStepId[] = [
   "voice_tone",
   "ai_tells",
   "structure",
+  "synthesizer",
 ];
 
 export const VALIDATION_STEP_LABELS: Record<ValidationStepId, string> = {
@@ -47,6 +48,7 @@ export const VALIDATION_STEP_LABELS: Record<ValidationStepId, string> = {
   voice_tone: "Тон и разговорность формулировок",
   ai_tells: "Признаки машинного письма",
   structure: "Структурная целостность хода мысли",
+  synthesizer: "Сводка замечаний · синтезатор",
 };
 
 
