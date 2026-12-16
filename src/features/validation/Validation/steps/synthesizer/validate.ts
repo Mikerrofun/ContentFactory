@@ -129,7 +129,7 @@ export function validateSynthesizerAnswer(
     }
     const hasHardChecker = checkers.some((ch) => HARD_SET.has(ch));
     if (severity === "high" && !hasHardChecker) {
-      return fail(`${prefix}: severity "high" запрещён без hard-чекеров (groundedness/compliance)`);
+      return fail(`${prefix}: severity "high" запрещён без hard-чекеров (groundedness/compliance/ai_tells)`);
     }
 
     let claimId: string | undefined;

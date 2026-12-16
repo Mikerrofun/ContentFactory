@@ -177,7 +177,7 @@ test("saveValidationRun: тот же хеш + пустые checks -> update с �
   const text = golden.text;
   const client = {
     validationRun: {
-      findUnique: async () => ({ id: "vr1", inputHash: inputHash(text), checks: [] }),
+      findUnique: async () => ({ id: "vr1", inputHash: inputHash(text), verdict: null }),
       update: async () => { calls.push("update"); return { id: "vr1" }; },
       create: async () => { calls.push("create"); return { id: "vr2" }; },
     },

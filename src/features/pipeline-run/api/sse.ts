@@ -1,9 +1,9 @@
 // SSE-клиент POST /api/pipeline/run; после каждого события забираем costs GET'ом,
 // после validated — паспорт аналитика GET /api/validation (в событии его нет),
-// по сигналу validation_step — прогресс подэтапов из ValidationRun.progress.
+// по сигналу validation_step (status=done) — снимок analysis/checks из ValidationRun.
 import type { SSEEvent, StartRunsInput } from "../model/types";
 import { fetchRunCosts } from "./costs";
-import { fetchValidationPassport, fetchValidationProgress } from "./validation";
+import { fetchValidationPassport, fetchValidationSnapshot } from "./validation";
 
 export interface RunHandle {
   abort: () => void;
@@ -66,13 +66,10 @@ export function startRuns(input: StartRunsInput, handlers: StartRunsHandlers): R
     handlers.onEvent(evt);
     // Цена validation пишется в PipelineRun.costs один раз в конце — на подэтапах не дёргаем GET.
     if (evt.type !== "validation_step" && evt.runId && evt.runId !== "run") void fetchRunCosts(evt.runId);
-    // validation_step — сигнал: перечитываем ValidationRun.progress из БД.
-    if (evt.type === "validation_step" && evt.runId && evt.runId !== "run") {
-      void fetchValidationProgress(evt.runId);
-    }
-    // title завершает G6 и делает Validation активным — забираем стартовый снимок прогресса.
-    if (evt.type === "title" && evt.runId && evt.runId !== "run") {
-      void fetchValidationProgress(evt.runId);
+    // validation_step (done) — сигнал: перечитываем analysis/checks из БД.
+    // При started/error статус карточки обновляется мгновенно из handlers.onEvent(evt).
+    if (evt.type === "validation_step" && evt.status === "done" && evt.runId && evt.runId !== "run") {
+      void fetchValidationSnapshot(evt.runId);
     }
     if (evt.type === "validated" && evt.hasPassport && evt.runId && evt.runId !== "run") {
       void fetchValidationPassport(evt.runId);

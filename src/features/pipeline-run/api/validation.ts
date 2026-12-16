@@ -1,7 +1,7 @@
-// Паспорт и прогресс подэтапов из БД: GET /api/validation?pipelineRunId=.
+// Паспорт и заключения чекеров из БД: GET /api/validation?pipelineRunId=.
 // События validated/validation_step — только сигналы; данные живут в ValidationRun
-// (analysis, checks, verdict, progress).
-import { setValidationPassport, setValidationProgress } from "../model/store";
+// (analysis, checks, verdict).
+import { setValidationPassport, setValidationSnapshot } from "../model/store";
 import type {
   CheckerConclusionView,
   CheckerIssueSeverity,
@@ -172,16 +172,21 @@ export function normalizeEntry(
   };
 }
 
-// Прогресс подэтапов из ValidationRun.progress: GET /api/validation → setValidationProgress.
-// Вызывается по SSE-сигналу validation_step (и на старте Validation) — данные всегда из БД.
-export async function fetchValidationProgress(runId: string): Promise<void> {
+// Инкрементальный снимок из ValidationRun (analysis, checks, verdict): GET /api/validation → setValidationSnapshot.
+// Вызывается по SSE-сигналу validation_step (status=done) — данные всегда из БД.
+export async function fetchValidationSnapshot(runId: string): Promise<void> {
   try {
     const res = await fetch(`/api/validation?pipelineRunId=${encodeURIComponent(runId)}`);
     if (!res.ok) return;
-    const body = (await res.json()) as { progress?: unknown };
-    if (body?.progress) setValidationProgress(runId, body.progress);
+    const body = (await res.json()) as {
+      entry?: unknown;
+      checks?: unknown;
+      verdict?: unknown;
+    };
+    const entry = normalizeEntry(body?.entry, body?.checks, body?.verdict);
+    if (entry) setValidationSnapshot(runId, entry);
   } catch {
-    /* прогресс — наблюдаемость: ошибка чтения не должна ломать ленту */
+    /* снимок подэтапа — наблюдаемость: ошибка чтения не должна ломать ленту */
   }
 }
 
@@ -200,11 +205,10 @@ export async function fetchValidationPassport(runId: string): Promise<void> {
         entry?: unknown;
         checks?: unknown;
         verdict?: unknown;
-        progress?: unknown;
       };
       const entry = normalizeEntry(body?.entry, body?.checks, body?.verdict);
       if (entry && (entry.passport || entry.checks.length > 0)) {
-        setValidationPassport(runId, entry, "loaded", null, body?.progress ?? null);
+        setValidationPassport(runId, entry, "loaded", null);
         return;
       }
       lastError = "паспорт ещё не записан";

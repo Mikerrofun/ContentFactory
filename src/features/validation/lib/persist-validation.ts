@@ -1,53 +1,20 @@
-// Персист валидации: строка ValidationRun создаётся в начале прогона (progress пишется по ходу),
-// в конце дописываются analysis/checks/verdict + финальный progress; плюс upsert BestPassport.
+// Персист валидации: строка ValidationRun создаётся в начале прогона (analysis/checks пишутся по ходу),
+// в конце дописываются финальные analysis/checks/verdict/summary; плюс upsert BestPassport.
 // Метрики живут внутри JSON паспорта (schema.md §2.1) — отдельных скалярных колонок нет.
 import { createHash } from "node:crypto";
 import { prisma } from "@/db/prisma";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { pillarToPostType } from "@/features/generation/BodyGeneration/lib/persist-generation";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
-import type { ValidationStepId } from "@/features/pipeline/events";
 import { isMissingParentError } from "@/features/pipeline/lib/prisma-errors";
 import type { TextPassport } from "../Validation/steps/analyst/types";
 import type { CheckerEntry } from "../Validation/steps/checkers/types";
 import type { ValidationVerdict } from "../Validation/steps/checkers/verdict";
 import type { ValidationSummary } from "../Validation/steps/synthesizer/types";
+import type { AnalysisEntry } from "../Validation/types/validation-flow.types";
 
 export function inputHash(text: string): string {
   return createHash("sha256").update(text).digest("hex");
-}
-
-export type ValidationProgressStatus = "pending" | "active" | "done" | "error";
-
-// Один подэтап в снимке ValidationRun.progress: статус + мета и результат, как только готов.
-export interface ValidationStepProgress {
-  status: ValidationProgressStatus;
-  startedAt?: string;
-  finishedAt?: string;
-  error?: string;
-  model?: string | null;
-  cost?: number | null;
-  promptVersion?: string | null;
-  passport?: TextPassport | null; // только analyst
-  check?: CheckerEntry | null; // только чекеры
-}
-
-export type ValidationProgress = Record<ValidationStepId, ValidationStepProgress>;
-
-export const VALIDATION_PROGRESS_STEPS: ValidationStepId[] = [
-  "analyst",
-  "groundedness",
-  "compliance",
-  "voice_tone",
-  "ai_tells",
-  "structure",
-  "synthesizer",
-];
-
-export function initialValidationProgress(): ValidationProgress {
-  const out = {} as ValidationProgress;
-  for (const step of VALIDATION_PROGRESS_STEPS) out[step] = { status: "pending" };
-  return out;
 }
 
 export interface SaveValidationRunInput {
@@ -55,7 +22,7 @@ export interface SaveValidationRunInput {
   pipelineRunId: string | null;
   pillar: Pillar;
   inputText: string;
-  analysis: Array<{ round: number; model: string; cost: number; promptVersion: string; passport: TextPassport }>;
+  analysis: AnalysisEntry[];
   // Заключения субагентов-чекеров раунда (groundedness и будущие). Метрики агента код не
   // досчитывает: метрика прогона — score; производные числа позже посчитает код из issues.
   checks: CheckerEntry[];
@@ -63,8 +30,6 @@ export interface SaveValidationRunInput {
   verdict: ValidationVerdict | null;
   // Сводка синтезатора по всем чекерам раунда (ValidationRun.summary).
   summary?: ValidationSummary | null;
-  // Финальный снимок прогресса подэтапов (все done/error); undefined — колонку не трогаем.
-  progress?: ValidationProgress | null;
 }
 
 export type ValidationRunClient = Pick<typeof prisma, "validationRun">;
@@ -73,19 +38,18 @@ export interface PersistValidationDeps {
   client?: ValidationRunClient;
 }
 
-export interface StartValidationRunProgressInput {
+export interface StartValidationRunInput {
   generatedPostId: string | null;
   pipelineRunId: string | null;
   pillar: Pillar;
   inputText: string;
 }
 
-// Создаёт (или переиспользует) строку ValidationRun в начале валидации: analysis/checks пустые,
-// progress — стартовый снимок (все шесть подэтапов pending). Повторный прогон того же
-// generatedPostId сбрасывает строку под новый прогон. При ошибке БД — null: наблюдаемость
-// не должна ронять валидацию.
-export async function startValidationRunProgress(
-  input: StartValidationRunProgressInput,
+// Создаёт (или сбрасывает существующую по generatedPostId) строку ValidationRun в начале валидации:
+// analysis/checks пустые, verdict/summary null. Повторный прогон того же generatedPostId
+// сбрасывает строку под новый прогон. При ошибке БД — null: наблюдаемость не должна ронять валидацию.
+export async function startValidationRun(
+  input: StartValidationRunInput,
   deps: PersistValidationDeps = {},
 ): Promise<string | null> {
   const client = deps.client ?? prisma;
@@ -98,7 +62,7 @@ export async function startValidationRunProgress(
     analysis: [] as unknown as Prisma.InputJsonValue,
     checks: [] as unknown as Prisma.InputJsonValue,
     verdict: null,
-    progress: initialValidationProgress() as unknown as Prisma.InputJsonValue,
+    summary: Prisma.JsonNull,
   };
   try {
     if (!input.generatedPostId) {
@@ -116,27 +80,32 @@ export async function startValidationRunProgress(
     const row = await client.validationRun.create({ data: { ...base, generatedPostId: input.generatedPostId }, select: { id: true } });
     return row.id;
   } catch (e) {
-    console.warn(`[validation] не удалось создать ValidationRun для progress: ${(e as Error).message}`);
+    console.warn(`[validation] не удалось создать ValidationRun: ${(e as Error).message}`);
     return null;
   }
 }
 
-// Обновляет только колонку progress (снимок целиком собирается в runValidation в памяти).
+// Инкрементально обновляет analysis и/или checks по id строки ValidationRun.
 // P2025 (строку удалили во время прогона) глотаем — как recordPipelineRunCost.
-export async function updateValidationRunProgress(
+export async function updateValidationRunPartial(
   id: string,
-  progress: ValidationProgress,
+  patch: { analysis?: AnalysisEntry[]; checks?: CheckerEntry[] },
   deps: PersistValidationDeps = {},
 ): Promise<void> {
+  const data: Prisma.ValidationRunUpdateInput = {};
+  if (patch.analysis !== undefined) data.analysis = patch.analysis as unknown as Prisma.InputJsonValue;
+  if (patch.checks !== undefined) data.checks = patch.checks as unknown as Prisma.InputJsonValue;
+  if (Object.keys(data).length === 0) return;
+
   const client = deps.client ?? prisma;
   try {
     await client.validationRun.update({
       where: { id },
-      data: { progress: progress as unknown as Prisma.InputJsonValue },
+      data,
     });
   } catch (e) {
     if (isMissingParentError(e)) return;
-    console.warn(`[validation] не удалось записать progress ValidationRun ${id}: ${(e as Error).message}`);
+    console.warn(`[validation] не удалось обновить ValidationRun ${id}: ${(e as Error).message}`);
   }
 }
 
@@ -145,7 +114,6 @@ export async function updateValidationRunProgress(
 export async function saveValidationRun(report: SaveValidationRunInput, deps: PersistValidationDeps = {}): Promise<string | null> {
   const client = deps.client ?? prisma;
   const hash = inputHash(report.inputText);
-  const progressData = report.progress ? { progress: report.progress as unknown as Prisma.InputJsonValue } : {};
   const summaryData =
     report.summary !== undefined
       ? { summary: (report.summary ?? null) as unknown as Prisma.InputJsonValue }
@@ -160,7 +128,6 @@ export async function saveValidationRun(report: SaveValidationRunInput, deps: Pe
     checks: report.checks as unknown as Prisma.InputJsonValue,
     verdict: report.verdict,
     ...summaryData,
-    ...progressData,
   };
   if (!report.generatedPostId) {
     const row = await client.validationRun.create({ data: { ...base, generatedPostId: null }, select: { id: true } });
@@ -168,13 +135,12 @@ export async function saveValidationRun(report: SaveValidationRunInput, deps: Pe
   }
   const existing = await client.validationRun.findUnique({
     where: { generatedPostId: report.generatedPostId },
-    select: { id: true, inputHash: true, checks: true },
+    select: { id: true, inputHash: true, verdict: true },
   });
   if (existing && existing.inputHash === hash) {
-    // Тот же текст, но чеки ещё не записаны (строка создана в начале прогона) — дописываем
-    // analysis/checks/verdict и финальный progress одним update.
-    const prevChecks = Array.isArray(existing.checks) ? (existing.checks as unknown[]) : [];
-    if (prevChecks.length === 0 && report.checks.length > 0) {
+    // Тот же текст, но финальный verdict ещё не записан (строка создана в начале прогона
+    // и частично заполнялась инкрементально) — дописываем финальные analysis/checks/verdict/summary.
+    if (existing.verdict === null) {
       await client.validationRun.update({
         where: { generatedPostId: report.generatedPostId },
         data: {
@@ -182,7 +148,6 @@ export async function saveValidationRun(report: SaveValidationRunInput, deps: Pe
           checks: report.checks as unknown as Prisma.InputJsonValue,
           verdict: report.verdict,
           ...summaryData,
-          ...progressData,
         },
       });
       return existing.id;
@@ -222,6 +187,7 @@ export async function upsertBestPassport(input: UpsertBestPassportInput, deps: {
     where: { chunkId: input.chunkId },
     create: {
       chunkId: input.chunkId,
+      text: input.inputText,
       inputHash: hash,
       passports: passports as unknown as Prisma.InputJsonValue,
       llmModel: input.llmModel,
@@ -229,6 +195,7 @@ export async function upsertBestPassport(input: UpsertBestPassportInput, deps: {
       llmProcessedAt: new Date(),
     },
     update: {
+      text: input.inputText,
       inputHash: hash,
       passports: passports as unknown as Prisma.InputJsonValue,
       llmModel: input.llmModel,

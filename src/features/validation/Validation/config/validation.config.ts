@@ -109,7 +109,9 @@ export const VERDICT_WARN_BELOW = 0.7;
 
 // Hard-чекеры: high-находка любого из них сразу даёт вердикт fail,
 // даже если остальные score высокие (ValidationPlan §3.1).
-export const HARD_CHECKERS = ["groundedness", "compliance"] as const;
+// ai_tells добавлен решением владельца 16.12.2026: ИИ-паттерны в тексте — брак высокой тяжести,
+// поэтому для него разрешён high (voice_tone/structure остаются warn-only без high).
+export const HARD_CHECKERS = ["groundedness", "compliance", "ai_tells"] as const;
 
 // x2-ансамбль чекеров (сложение находок двух моделей кодом).
 export const CHECKER_ENSEMBLE_ENABLED = process.env.CHECKER_ENSEMBLE_ENABLED !== "false";

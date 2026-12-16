@@ -1,17 +1,14 @@
 // Оркестратор Validation (Shadow): аналитик -> паспорт -> ValidationRun.
-// Строка ValidationRun создаётся в начале прогона, progress подэтапов пишется по ходу
-// (и дублируется SSE-сигналом validation_step), в конце дописываются analysis/checks/verdict.
+// Строка ValidationRun создаётся в начале прогона, analysis и checks пишутся инкрементально по ходу
+// (и дублируется SSE-сигналом validation_step), в конце дописываются финальные analysis/checks/verdict/summary.
 // Ошибки шага: вызывающий код (pipeline) изолирует в своём try/catch; здесь — честный throw
 // после дедлайна/ретраев, чтобы пайплайн мог залогировать и продолжить с неизменным G7.
 import { readFileSync } from "node:fs";
 import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
 import {
-  initialValidationProgress,
   saveValidationRun,
-  startValidationRunProgress,
-  updateValidationRunProgress,
-  type ValidationProgress,
-  type ValidationStepProgress,
+  startValidationRun,
+  updateValidationRunPartial,
 } from "../lib/persist-validation";
 import type { ValidationStepEvent, ValidationStepId } from "@/features/pipeline/events";
 import type { ModelCase } from "@/config/model-registry";
@@ -28,7 +25,7 @@ import type { CheckerEntry } from "./steps/checkers/types";
 import { computePassportMetrics } from "./steps/analyst/metrics";
 import { MARKER_REFERENCES } from "@/scripts/chunking/best/llm-validating/config";
 import { buildMarkerRules, type MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
-import type { RunValidationInput, RunValidationOutput, ValidationDeps } from "./types/validation-flow.types";
+import type { AnalysisEntry, RunValidationInput, RunValidationOutput, ValidationDeps } from "./types/validation-flow.types";
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
 
 // Дефолт: четыре словаря по MARKER_REFERENCES (пути из чанкинга не дублируем).
@@ -73,24 +70,24 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   const emitStep = (evt: Omit<ValidationStepEvent, "type" | "runId">): void => {
     deps.onEvent?.({ type: "validation_step", runId, ...evt });
   };
-  const now = (): string => new Date().toISOString();
-  const progress: ValidationProgress = initialValidationProgress();
   const persist = deps.persistValidationRun ?? ((report) => saveValidationRun(report));
-  // Строку ValidationRun создаём в начале валидации, чтобы писать progress по ходу.
+  // Строку ValidationRun создаём в начале валидации, чтобы инкрементально писать analysis и checks.
   // В тестах с подменённым persistValidationRun строку не создаём — только события.
   const validationRunId = deps.persistValidationRun
     ? null
-    : await startValidationRunProgress({
+    : await startValidationRun({
         generatedPostId: input.generatedPostId,
         pipelineRunId: input.pipelineRunId,
         pillar: input.pillar,
         inputText: input.text,
       });
-  // Снимок целиком собирается в памяти и пишется одним update; запись в БД — до эмита
-  // события, чтобы фронт по сигналу сразу увидел новое состояние в GET /api/validation.
-  const writeProgress = async (step: ValidationStepId, patch: ValidationStepProgress): Promise<void> => {
-    progress[step] = { ...progress[step], ...patch };
-    if (validationRunId) await updateValidationRunProgress(validationRunId, progress);
+  // Очередь записи в БД: параллельные Promise.all-чекеры сериализуют обновление checks
+  // и не перетирают друг друга; запись в БД — до эмита done, чтобы фронт сразу видел данные.
+  let writeQueue = Promise.resolve();
+  const enqueueWrite = (patch: { analysis?: AnalysisEntry[]; checks?: CheckerEntry[] }): Promise<void> => {
+    if (!validationRunId) return Promise.resolve();
+    writeQueue = writeQueue.then(() => updateValidationRunPartial(validationRunId, patch));
+    return writeQueue;
   };
 
   // Аналитик: температура 0, JSON-режим, отдельный кейс реестра.
@@ -99,7 +96,6 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
 
   let trackedCost = 0;
   let analyst: Awaited<ReturnType<typeof analyzeText>>;
-  await writeProgress("analyst", { status: "active", startedAt: now() });
   emitStep({ step: "analyst", status: "started" });
   try {
     analyst = await withStepDeadline("analyst", ANALYST_STEP_TIMEOUT_MS, async (sig) => {
@@ -116,21 +112,20 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
         rules,
       );
     });
-    await writeProgress("analyst", {
-      status: "done",
-      finishedAt: now(),
+    const analystEntry: AnalysisEntry = {
+      round: 1,
       model: analyst.model,
       cost: analyst.cost,
       promptVersion: analyst.promptVersion,
       passport: analyst.passport,
-    });
+    };
+    await enqueueWrite({ analysis: [analystEntry] });
     emitStep({ step: "analyst", status: "done" });
   } catch (e) {
     // Shadow: цена попыток не теряется даже при падении аналитика; ошибка возвращается
     // отчётом (pipeline дополнительно ловит throw в своём try/catch).
     const message = (e as Error).message;
     const cost = trackedCost;
-    await writeProgress("analyst", { status: "error", finishedAt: now(), error: message, cost });
     emitStep({ step: "analyst", status: "error", error: message });
     if (deps.recordCost) await deps.recordCost("validation", cost).catch(() => {});
     deps.onEvent?.({ type: "validated", runId, model: null, hasPassport: false, error: message });
@@ -164,27 +159,21 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     };
   };
 
-  // Один чекер: active + started → done + check + done; ошибка шага помечается в progress,
+  const completedChecks: CheckerEntry[] = [];
+
+  // Один чекер: started → запись в checks через writeQueue → done; ошибка шага
   // отменяет всю группу через groupCtrl.abort() и пробрасывается дальше.
   const runChecker = async (step: ValidationStepId, run: () => Promise<CheckerEntry>): Promise<CheckerEntry> => {
-    await writeProgress(step, { status: "active", startedAt: now() });
     emitStep({ step, status: "started" });
     try {
       const entry = await run();
-      await writeProgress(step, {
-        status: "done",
-        finishedAt: now(),
-        model: entry.model,
-        cost: entry.cost,
-        promptVersion: entry.promptVersion,
-        check: entry,
-      });
+      completedChecks.push(entry);
+      await enqueueWrite({ checks: [...completedChecks] });
       emitStep({ step, status: "done" });
       return entry;
     } catch (e) {
       groupCtrl.abort();
       const message = (e as Error).message;
-      await writeProgress(step, { status: "error", finishedAt: now(), error: message });
       emitStep({ step, status: "error", error: message });
       throw e;
     }
@@ -193,7 +182,6 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   try {
     if (!bundleContext) {
       const message = "groundedness: нет bundleContext — сверка с бандлом невозможна";
-      await writeProgress("groundedness", { status: "error", finishedAt: now(), error: message });
       emitStep({ step: "groundedness", status: "error", error: message });
       throw new Error(message);
     }
@@ -326,7 +314,6 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   // --- Агент-синтезатор: сводка всех 5 чекеров раунда в ValidationRun.summary ---
   // Внутри synthesizeValidation уже работает retry-цикл и кодовый fallback (degraded: true).
   let synthesizerCost = 0;
-  await writeProgress("synthesizer", { status: "active", startedAt: now() });
   emitStep({ step: "synthesizer", status: "started" });
   const summary: ValidationSummary = await withStepDeadline(
     "synthesizer",
@@ -357,14 +344,6 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       );
     },
   );
-  await writeProgress("synthesizer", {
-    status: "done",
-    finishedAt: now(),
-    model: summary.model,
-    cost: summary.cost,
-    promptVersion: summary.promptVersion,
-    ...(summary.error ? { error: summary.error } : {}),
-  });
   emitStep({ step: "synthesizer", status: "done" });
 
   const cost = Math.max(trackedCost, analyst.cost) + checkerCost + Math.max(synthesizerCost, summary.cost);
@@ -379,7 +358,6 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       checks,
       verdict,
       summary,
-      progress,
     });
   } catch (e) {
     // Паспорт составлен, но запись упала: цена шага всё равно пишется в costs, иначе

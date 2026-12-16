@@ -9,7 +9,7 @@ const VERDICT_TONE: Record<ValidationVerdict, "green" | "amber" | "red"> = {
   fail: "red",
 };
 
-const HARD_CHECKERS = new Set(["groundedness", "compliance"]);
+const HARD_CHECKERS = new Set(["groundedness", "compliance", "ai_tells"]);
 const VERDICT_FAIL_BELOW = 0.3;
 const VERDICT_WARN_BELOW = 0.7;
 

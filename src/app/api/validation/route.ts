@@ -1,6 +1,5 @@
-// GET ?pipelineRunId= — последний паспорт, заключения чекеров, вердикт и прогресс подэтапов
-// из ValidationRun. Все эти данные читаются из БД; в SSE едут только сигналы (validated,
-// validation_step).
+// GET ?pipelineRunId= — последний паспорт, заключения чекеров и вердикт из ValidationRun
+// (читаются напрямую из analysis/checks/verdict); в SSE едут только сигналы (validated, validation_step).
 import { prisma } from "@/db/prisma";
 
 // ValidationRun.analysis — Json: массив { round, model, cost, promptVersion, passport }.
@@ -16,7 +15,7 @@ export async function GET(req: Request) {
   try {
     const rows = await prisma.validationRun.findMany({
       where: { pipelineRunId },
-      select: { analysis: true, checks: true, verdict: true, progress: true, createdAt: true },
+      select: { analysis: true, checks: true, verdict: true, createdAt: true },
       orderBy: { createdAt: "desc" },
       take: 1,
     });
@@ -25,9 +24,8 @@ export async function GET(req: Request) {
       entry: lastEntry(validationRun?.analysis),
       checks: validationRun?.checks ?? [],
       verdict: validationRun?.verdict ?? null,
-      progress: validationRun?.progress ?? null,
     });
   } catch {
-    return Response.json({ entry: null, checks: [], verdict: null, progress: null });
+    return Response.json({ entry: null, checks: [], verdict: null });
   }
 }

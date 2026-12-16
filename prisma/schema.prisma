@@ -415,7 +415,7 @@ model ValidationRun {
   id              String   @id @default(cuid())
   generatedPostId String?  @unique
   pipelineRunId   String?
-  // Происхождение текста: generated (из G7) | human_final (финал копирайтера).
+  // Происхождение текста: generated (из G7) | regenerated (после перегенерации) | human_final (финал копирайтера).
   targetKind      String   @default("generated")
   inputText       String
   inputHash       String
@@ -424,11 +424,6 @@ model ValidationRun {
   analysis        Json
   // Заключения всех субагентов одним полем, по раундам (у каждого своя метрика score).
   checks          Json
-  // Снимок подэтапов отслеживания (аналитик → пять чекеров): статус, модель, цена,
-  // версия промпта, ошибка. Живую ленту фронт получает по SSE `validation_step`;
-  // здесь — итог для БД (сравнение прогонов, восстановление после перезагрузки).
-  // У старых строк NULL (миграция 20261216140000_add_validation_run_progress).
-  progress        Json?
   // Сборка всех заключений последним агентом (синтезатором).
   summary         Json?
   editorText      String?
@@ -437,9 +432,6 @@ model ValidationRun {
   decision        String?
   // Итоговый вердикт считает код (не среднее): fail < 0.3 ≤ warn < 0.7 ≤ pass.
   verdict         Verdict?
-  // Снимок прогресса подэтапов валидации по мере выполнения (analyst → 5 чекеров):
-  // статусы, мета и результаты подэтапов. Фронт читает его из БД (GET /api/validation).
-  progress        Json?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -456,6 +448,7 @@ model ValidationRun {
 // протух, пересчитываем. Профили по пилларам — производные из passports, не таблица.
 model BestPassport {
   chunkId          String   @id
+  text             String?
   inputHash        String
   passports        Json
   llmModel         String?

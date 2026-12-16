@@ -84,13 +84,13 @@ test("runChecker (ensemble): есть находки -> простое слож�
   assert.equal(result.conclusion.issues.length, 2);
   assert.equal(result.conclusion.issues[0].reason, "находка A");
   assert.equal(result.conclusion.issues[1].reason, "находка B");
-  // 1 medium + 1 low -> 0.74 - 0.02 = 0.72
-  assert.equal(result.conclusion.score, 0.72);
+  // ai_tells (строгий профиль): 1 medium + 1 low -> 0.65 - 0.06 = 0.59
+  assert.equal(result.conclusion.score, 0.59);
   assert.ok(Math.abs(result.cost - 0.03) < 1e-9);
   assert.equal(result.model, "deepseek-1214 + glm-5.3");
 
   const entry = toCheckerEntry({ checkerId: "ai_tells", round: 1 }, result);
-  assert.equal(entry.score, 0.72);
+  assert.equal(entry.score, 0.59);
   assert.equal(entry.model, "deepseek-1214 + glm-5.3");
 });
 

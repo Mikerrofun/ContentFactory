@@ -18,7 +18,7 @@ import type {
 } from "./types";
 import { STEP_ORDER } from "../config";
 import { normalizeEntry } from "../api/validation";
-import { applyProgress, emptySubSteps, mergeEntryIntoSubSteps } from "./validation-steps";
+import { emptySubSteps, mergeEntryIntoSubSteps } from "./validation-steps";
 
 // Зеркало RunFromDbPayload из server/run-from-db.ts (фронт бэкенд не импортирует).
 export interface RunFromDb {
@@ -79,7 +79,6 @@ export interface RunFromDb {
     checks: unknown;
     verdict: string | null;
     summary: unknown;
-    progress: unknown;
   } | null;
 }
 
@@ -209,7 +208,7 @@ function normalizeValidation(raw: RunFromDb["validation"]): ValidationData | nul
   if (!raw) return null;
   const entry = normalizeEntry(lastAnalysisEntry(raw.analysis), raw.checks, raw.verdict);
   if (!entry) return null;
-  const subSteps = mergeEntryIntoSubSteps(applyProgress(emptySubSteps(), raw.progress), entry);
+  const subSteps = mergeEntryIntoSubSteps(emptySubSteps(), entry);
   return {
     model: entry.model,
     cost: entry.cost,

@@ -14,6 +14,21 @@ function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
 }
 
+// Строгий профиль ai_tells (решение владельца 16.12.2026): ИИ-паттерны штрафуются сильнее,
+// чем остальные чекеры. low -0.12, medium стартует с 0.65, нижний предел ниже 0.3 (системные
+// паттерны дают fail), high -> [0.00, 0.59].
+function computeAiTellsScore(high: number, medium: number, low: number): number {
+  if (high > 0) {
+    const raw = 0.5 - 0.15 * (high - 1) - 0.05 * medium - 0.03 * low;
+    return clamp(round2(raw), 0.0, 0.59);
+  }
+  if (medium > 0) {
+    const raw = 0.65 - 0.1 * (medium - 1) - 0.06 * low;
+    return clamp(round2(raw), 0.2, 0.65);
+  }
+  return Math.max(0.4, round2(1.0 - 0.12 * low));
+}
+
 export function computeCheckerScore(checkerId: string, issues: CheckerIssue[]): number {
   if (issues.length === 0) return 1.0;
 
@@ -25,6 +40,8 @@ export function computeCheckerScore(checkerId: string, issues: CheckerIssue[]): 
     else if (issue.severity === "medium") mediumCount += 1;
     else lowCount += 1;
   }
+
+  if (checkerId === "ai_tells") return computeAiTellsScore(highCount, mediumCount, lowCount);
 
   const isHard = HARD_SET.has(checkerId);
 

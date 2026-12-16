@@ -120,8 +120,8 @@ export type ValidationStepId =
   | "structure"
   | "synthesizer";
 
-// Сигнал «прогресс подэтапа изменился»: данные (модель/цена/паспорт/чек) фронт читает
-// из ValidationRun.progress через GET /api/validation, в событии их нет.
+// Сигнал «статус подэтапа изменился»: данные (модель/цена/паспорт/чек) фронт читает
+// из ValidationRun (analysis/checks) через GET /api/validation, в событии их нет.
 export interface ValidationStepEvent {
   type: "validation_step";
   runId: string;

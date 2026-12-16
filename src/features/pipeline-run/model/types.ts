@@ -286,7 +286,7 @@ export interface ValidationData {
   round: number | null;
   fetchState: ValidationFetchState;
   fetchError: string | null;
-  // Подэтапы из ValidationRun.progress (читается из БД); у старых снапшотов — все pending.
+  // Подэтапы из SSE + ValidationRun (analysis/checks); у старых снапшотов — все pending.
   subSteps: Record<ValidationStepId, ValidationSubStepView>;
 }
 

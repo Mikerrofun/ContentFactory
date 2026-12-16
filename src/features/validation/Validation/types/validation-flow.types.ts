@@ -4,7 +4,6 @@ import type { PassportMetrics, TextPassport } from "../steps/analyst/types";
 import type { CheckerEntry } from "../steps/checkers/types";
 import type { ValidationVerdict } from "../steps/checkers/verdict";
 import type { ValidationSummary } from "../steps/synthesizer/types";
-import type { ValidationProgress } from "../../lib/persist-validation";
 
 // Вход оркестратора — контракт ядра из ValidationPlan §6.
 // Аналитик бандл не видит (описывает текст из текста); bundleContext нужен только
@@ -75,7 +74,6 @@ export interface ValidationDeps {
       checks: CheckerEntry[];
       verdict: ValidationVerdict | null;
       summary?: ValidationSummary | null;
-      progress?: ValidationProgress | null;
     },
   ) => Promise<string | null>;
   recordCost?: (step: import("@/features/pipeline/events").CostStep, cost: number) => Promise<void>;

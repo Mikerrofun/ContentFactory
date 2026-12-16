@@ -138,7 +138,8 @@ test("checkAiTells: system из двух частей base/specific, user без
     chat,
     deps,
   );
-  assert.equal(result.conclusion.score, 0.66);
+  // 2 medium по строгому профилю ai_tells: 0.65 - 0.10 = 0.55
+  assert.equal(result.conclusion.score, 0.55);
   assert.equal(result.conclusion.issues.length, 2);
   assert.match(result.conclusion.issues[0].reason, /М04 «Постановочный разгон/);
   assert.match(result.conclusion.issues[1].reason, /М01 «Не X, а Y»/);
@@ -195,7 +196,7 @@ test("validateCheckerAnswer(ai_tells): битая цитата/склейка/ч
     TEXT_TELLS,
     claimIds,
   );
-  assert.equal(highPasses.ok, true, "код severity не гейтит — гейтит промт (позже, по данным Shadow, вопрос владельцу)");
+  assert.equal(highPasses.ok, true, "валидатор формы severity не гейтит; тяжесть ai_tells считает код (score.ts/verdict.ts)");
 });
 
 // 3. Retry общий: мусор дважды, затем валидный JSON -> успех на попытке 3.
@@ -247,8 +248,8 @@ test("computeVerdict(ai_tells): medium -> warn (не fail), score 0.5 -> warn, �
   assert.equal(computeVerdict([mk({})]), "pass");
   assert.equal(
     computeVerdict([mk({ score: 0.9, issues: [{ quote: "q", reason: "r", severity: "high" }] })]),
-    "pass",
-    "ai_tells не hard: даже гипотетический high от модели fail не даёт (код severity не гейтит)",
+    "fail",
+    "ai_tells hard с 16.12.2026: high от модели даёт fail",
   );
 });
 
