@@ -1,0 +1,96 @@
+{
+  "meta": {
+    "chunkId": "BEST-0008",
+    "pillar": "PROOF",
+    "topic": null,
+    "format": null,
+    "inputHash": "66e5a238efe44b400deafd6dcde5b10bd320d547167042f7efc67599b7503157",
+    "passportModel": "deepseek/deepseek-v4.1-flash-1214",
+    "passportPromptVersion": "4",
+    "runAt": "2026-12-17T15:58:39.801Z",
+    "durationMs": 54111,
+    "totalCost": 0.011219018,
+    "ensembleEnabled": true,
+    "promptSource": "disk-files"
+  },
+  "text": "Если бы не существовало предпринимательства, я бы точно занимался\nпродажами. Сильный драйв, много общения и возможность влиять на свой\nрезультат. Поэтому 2 дня решил поработать на телефоне в компании.\n\nКстати, мы всегда открыты для талантливых кандидатов с опытом в\nпродажах, резюме сюда job@puzat.ru",
+  "verdict": "pass",
+  "checks": [
+    {
+      "checkerId": "compliance",
+      "round": 1,
+      "score": 1,
+      "issues": [],
+      "metrics": {},
+      "model": "deepseek/deepseek-v4.1-flash-1214 + z-ai/glm-5.3-flash",
+      "cost": 0.0016656379999999999,
+      "promptVersion": "file:compliance",
+      "basePromptVersion": "file:base",
+      "attempts": 2,
+      "droppedQuotes": 0,
+      "error": null,
+      "verdict": "pass"
+    },
+    {
+      "checkerId": "voice_tone",
+      "round": 1,
+      "score": 0.74,
+      "issues": [
+        {
+          "quote": "мы всегда открыты для талантливых кандидатов",
+          "paragraph": "P2",
+          "reason": "Официально-деловой канцелярит и школьная терминология (протокольно-договорные и справковые штампы): фраза «мы всегда открыты для талантливых кандидатов» — казённая рекрутинговая формула из вакансий, а не живая речь практика. Приглашение подано через протокольную обёртку «открыты для кандидатов» и обезличенный ярлык «талантливых», из-за чего регистр поста становится официально-деловым.\n\n[Модель B]: Группа «Официально-деловой канцелярит и школьная терминология», подтип «протокольно-договорные и справковые штампы»: оборот «открыты для талантливых кандидатов» — готовая рекрутинговая формула из служебного пласта, прямо названная маркером в этой группе. Она стоит рядом с разговорными «Кстати» и «резюме сюда», и казённый штамп на этом фоне ломает живой разговорный регистр поста. Это не метафора и не нормальная деловая речь взрослого предпринимателя из SAFE HARBORS, а именно шаблонная HR-обёртка.",
+          "severity": "medium",
+          "agreedByBoth": true
+        }
+      ],
+      "metrics": {},
+      "model": "deepseek/deepseek-v4.1-flash-1214 + z-ai/glm-5.3-flash",
+      "cost": 0.0018891199999999998,
+      "promptVersion": "file:voice_tone",
+      "basePromptVersion": "file:base",
+      "attempts": 2,
+      "droppedQuotes": 0,
+      "error": null,
+      "verdict": "pass"
+    },
+    {
+      "checkerId": "ai_tells",
+      "round": 1,
+      "score": 1,
+      "issues": [],
+      "metrics": {},
+      "model": "deepseek/deepseek-v4.1-flash-1214 + z-ai/glm-5.3-flash",
+      "cost": 0.00092836,
+      "promptVersion": "file:ai_tells",
+      "basePromptVersion": "file:base",
+      "attempts": 2,
+      "droppedQuotes": 0,
+      "error": null,
+      "verdict": "pass"
+    },
+    {
+      "checkerId": "structure",
+      "round": 1,
+      "score": 0.95,
+      "issues": [
+        {
+          "quote": "Кстати, мы всегда открыты для талантливых кандидатов",
+          "paragraph": "P2",
+          "reason": "Маркер С02 «Потеря смысловой опоры — непонятная ссылка или локальная неоднозначность» (подтип: висячая референция). В [P2] местоимение «мы» не имеет установленного референта: в [P1] компания введена неопределённо («в компании»), не названа, и не сказано, кем в ней выступает автор — он лишь «решил поработать» там 2 дня. Читатель вынужден сам достраивать, что «мы» — это та же компания и что автор говорит от её лица, хотя текст этого не устанавливает.",
+          "severity": "low",
+          "agreedByBoth": false
+        }
+      ],
+      "metrics": {},
+      "model": "deepseek/deepseek-v4.1-flash-1214 + z-ai/glm-5.3-flash",
+      "cost": 0.0067359,
+      "promptVersion": "file:structure",
+      "basePromptVersion": "file:base",
+      "attempts": 2,
+      "droppedQuotes": 0,
+      "error": null,
+      "verdict": "pass"
+    }
+  ]
+}

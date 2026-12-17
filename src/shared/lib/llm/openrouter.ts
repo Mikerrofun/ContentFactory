@@ -6,6 +6,7 @@ import {
   DEFAULT_STREAM_TTFT_MS,
 } from "./config";
 import type { ChatMessage, ChatResult, ChatTextOptions } from "./types";
+import { ReasoningLoopDetector, ReasoningLoopError } from "./reasoning-loop";
 
 interface OpenRouterStreamChunk {
   choices?: Array<{
@@ -47,6 +48,7 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
   let content = "";
   let cost = 0;
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  const loopDetector = new ReasoningLoopDetector();
 
   const clearTimers = () => {
     if (ttftTimer) { clearTimeout(ttftTimer); ttftTimer = null; }
@@ -151,8 +153,27 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
           if (ttftTimer) { clearTimeout(ttftTimer); ttftTimer = null; }
         }
         armIdleTimer();
-        if (deltaContent.length > 0) content += deltaContent;
-        if (deltaReasoning.length > 0) reasoningChunks += 1;
+        if (deltaContent.length > 0) {
+          if (content.length === 0) loopDetector.disable();
+          content += deltaContent;
+        }
+        if (deltaReasoning.length > 0) {
+          reasoningChunks += 1;
+          if (content.length === 0) {
+            const loopMatch = loopDetector.push(deltaReasoning);
+            if (loopMatch) {
+              localCtrl.abort();
+              const msg = `OpenRouter reasoning loop detected (period=${loopMatch.period}, repeats=${loopMatch.repeats}, elapsed=${secs()}, reasoningChars=${loopDetector.reasoningChars}, sample="${loopMatch.sample}")`;
+              console.log(`${tag} ← ${msg}`);
+              throw new ReasoningLoopError(msg, {
+                period: loopMatch.period,
+                repeats: loopMatch.repeats,
+                reasoningChars: loopDetector.reasoningChars,
+                sample: loopMatch.sample,
+              });
+            }
+          }
+        }
       }
 
       if (typeof chunk.usage?.cost === "number") {
@@ -185,6 +206,9 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
   } catch (err) {
     if (opts.signal?.aborted) {
       throw new DOMException("Aborted", "AbortError");
+    }
+    if (err instanceof ReasoningLoopError) {
+      throw err;
     }
     if (timeoutKind !== null) {
       // Ошибка стрим-таймаута НЕ RetryableError: withRetry не должен тратить 3 попытки на

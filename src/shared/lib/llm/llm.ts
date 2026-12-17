@@ -8,6 +8,7 @@ import { getCase, type ProviderRoute } from "@/config/model-registry";
 import { MODEL_PROVIDER_MAX_ATTEMPTS } from "./config";
 import type { ChatDeps, ChatFn, ChatMessage, ChatResult } from "./types";
 import { chatText } from "./openrouter";
+import { ReasoningLoopError } from "./reasoning-loop";
 
 function defaultTemperature(): number {
   const n = Number(process.env.LLM_TEMPERATURE);
@@ -89,9 +90,11 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
         ? Array.from({ length: MODEL_PROVIDER_MAX_ATTEMPTS }, (_, i) => queue[i % queue.length])
         : queue;
     let lastError: Error | null = null;
+    const loopedProviders = new Set<string>();
 
     for (const provider of attemptQueue) {
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      if (provider && loopedProviders.has(provider)) continue;
       const singleRoute: ProviderRoute | undefined = provider && route
         ? { order: [provider], allow_fallbacks: route.allow_fallbacks }
         : route;
@@ -117,6 +120,9 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
         return r;
       } catch (err) {
         if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        if (err instanceof ReasoningLoopError && provider) {
+          loopedProviders.add(provider);
+        }
         lastError = err instanceof Error ? err : new Error(String(err));
         console.warn(
           `[llm] ${specModel} провайдер ${provider || "—"} не дал валидного ответа: ${lastError.message.slice(0, 200)}`,
