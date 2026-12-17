@@ -198,6 +198,34 @@ test("runChecker (ensemble): матрица severity — Safety-Union (groundedn
   );
   assert.equal(cPairMed.conclusion.issues[0].severity, "medium");
 
+  // 1b. compliance (High-Only Safety-Union) vs groundedness (полный Safety-Union) для одиночных и парных находок
+  const q = "доход 500 000 рублей";
+  const cSingle = async (severity: string) =>
+    (await mkRun("compliance", [{ quote: q, reason: "rA", severity }], [])).conclusion.issues[0];
+  assert.equal((await cSingle("high")).severity, "high");
+  assert.equal((await cSingle("medium")).severity, "low", "compliance: одиночный medium -> low");
+  assert.equal((await cSingle("medium")).agreedByBoth, false);
+  assert.equal((await cSingle("low")).severity, "low");
+
+  const cLowMed = await mkRun(
+    "compliance",
+    [{ quote: q, reason: "rA", severity: "low" }],
+    [{ quote: q, reason: "rB", severity: "medium" }],
+  );
+  assert.equal(cLowMed.conclusion.issues[0].severity, "medium");
+  assert.equal(cLowMed.conclusion.issues[0].agreedByBoth, true);
+
+  const cLowHigh = await mkRun(
+    "compliance",
+    [{ quote: q, reason: "rA", severity: "low" }],
+    [{ quote: q, reason: "rB", severity: "high" }],
+  );
+  assert.equal(cLowHigh.conclusion.issues[0].severity, "high");
+
+  const gSingleMed = await mkRun("groundedness", [{ quote: q, reason: "rA", severity: "medium" }], []);
+  assert.equal(gSingleMed.conclusion.issues[0].severity, "medium", "groundedness: одиночный medium сохраняется");
+  assert.equal(gSingleMed.conclusion.issues[0].agreedByBoth, false);
+
   // 2. ai_tells (М01–М19): low+low -> low, low+medium -> medium, medium+medium -> high, одиночный не-M20 high -> low
   const aiLowLow = await mkRun(
     "ai_tells",

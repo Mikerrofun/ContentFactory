@@ -114,6 +114,13 @@ export const LARGE_INPUT_STREAM_TTFT_MS = 60_000;
 // синтезатору запрещено занижать их severity).
 export const SAFETY_CHECKERS = ["groundedness", "compliance"] as const;
 
+// Политика одиночных находок (agreedByBoth: false) внутри Safety-чекеров разведена:
+// - full: одиночный факт/число без опоры в бандле значим сам по себе -> severity сохраняется как есть;
+// - high-only: жёсткие красные линии (high) проходят от одной модели, а одиночный medium без консенсуса
+//   понижается до low, иначе score 0.68 < VERDICT_WARN_BELOW (0.70) даёт warn без согласия второй модели.
+export const FULL_SAFETY_SINGLE_CHECKERS = ["groundedness"] as const;
+export const HIGH_ONLY_SAFETY_SINGLE_CHECKERS = ["compliance"] as const;
+
 // Warn-only стилевые чекеры: потолок severity = medium (high запрещён контрактом).
 export const WARN_ONLY_CHECKERS = ["voice_tone", "structure"] as const;
 

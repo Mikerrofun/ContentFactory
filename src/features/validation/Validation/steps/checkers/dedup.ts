@@ -3,12 +3,16 @@ import {
   AI_TELLS_M20_PATTERN,
   ENSEMBLE_OVERLAP_CONTAINMENT_MIN,
   ENSEMBLE_OVERLAP_IOU_MIN,
+  FULL_SAFETY_SINGLE_CHECKERS,
+  HIGH_ONLY_SAFETY_SINGLE_CHECKERS,
   SAFETY_CHECKERS,
   WARN_ONLY_CHECKERS,
 } from "../../config/validation.config";
 import type { CheckerIssue, LocatedCheckerIssue, Severity } from "./types";
 
 const SAFETY_SET = new Set<string>(SAFETY_CHECKERS);
+const FULL_SAFETY_SINGLE_SET = new Set<string>(FULL_SAFETY_SINGLE_CHECKERS);
+const HIGH_ONLY_SAFETY_SINGLE_SET = new Set<string>(HIGH_ONLY_SAFETY_SINGLE_CHECKERS);
 const WARN_ONLY_SET = new Set<string>(WARN_ONLY_CHECKERS);
 const SEVERITY_RANK: Record<Severity, number> = { low: 1, medium: 2, high: 3 };
 
@@ -60,9 +64,14 @@ function mergeReasons(reasonA: string, reasonB: string): string {
 }
 
 // Агрегация severity для одиночной находки x2-ансамбля (agreedByBoth: false):
+// - full Safety-Union (groundedness): severity сохраняется как есть;
+// - High-Only Safety-Union (compliance): одиночный high сохраняется, medium/low -> low;
 // - ai_tells: явный M20 с high сохраняется как high; все остальные маркеры понижаются до low.
 function aggregateSingleSeverity(checkerId: string, item: LocatedCheckerIssue): Severity {
-  if (SAFETY_SET.has(checkerId)) return item.severity;
+  if (FULL_SAFETY_SINGLE_SET.has(checkerId)) return item.severity;
+  if (HIGH_ONLY_SAFETY_SINGLE_SET.has(checkerId)) {
+    return item.severity === "high" ? "high" : "low";
+  }
   if (checkerId === "ai_tells" && isM20Issue(checkerId, item.reason) && item.severity === "high") {
     return "high";
   }
