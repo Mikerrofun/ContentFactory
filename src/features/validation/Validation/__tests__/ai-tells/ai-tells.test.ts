@@ -41,24 +41,24 @@ function passport(): TextPassport {
     ...(golden.passport as unknown as Omit<TextPassport, "metrics">),
     summary: "Синтетический пост для тестов ai_tells",
     claims: [
-      { id: "C1", type: "fact" as const, text: "Три клиента в месяц дают первые заявки", quote: "три клиента в месяц дают первые заявки", paragraphIndex: 2 },
+      { id: "C1", type: "fact" as const, text: "Три клиента в месяц дают первые заявки", quote: "три клиента в месяц дают первые заявки", paragraphIndex: 1 },
     ],
     numbers: [] as TextPassport["numbers"],
     timeline: [
-      { kind: "marker" as const, quotes: ["в месяц"], paragraphIndex: 2 },
+      { kind: "marker" as const, quotes: ["в месяц"], paragraphIndex: 0 },
     ],
     repetitions: [
-      { kind: "time_marker" as const, quotes: ["в месяц"], paragraphIndexes: [2] },
+      { kind: "time_marker" as const, quotes: ["в месяц"], paragraphIndexes: [0, 1] },
     ],
     voiceObservations: [
-      { tag: "постановка", quote: "давайте разберём", paragraphIndex: 1 },
+      { tag: "постановка", quote: "давайте разберём", paragraphIndex: 0 },
     ],
     transitions: {
       openings: ["Давайте разберём, как устроен сайт"],
       finale: ["Я просто показываю, как это было у меня"],
     },
     suspicious: [
-      { quote: "самое интересное", paragraphIndex: 2, reason: "разгон перед рядовым фактом" },
+      { quote: "самое интересное", paragraphIndex: 1, reason: "разгон перед рядовым фактом" },
     ],
   };
   return {
@@ -81,7 +81,6 @@ function passport(): TextPassport {
 const deps = {
   loadCheckerPrompt: async () => ({ text: "AI-TELLS-PROMPT", version: "1" }),
   loadBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
-  ensembleEnabled: false,
 };
 
 const tellsConclusion = {
@@ -118,12 +117,15 @@ test("checkAiTells: system из двух частей base/specific, user без
     const user = messages[1].content;
     assert.match(user, /ТЕКСТ ПОСТА/);
     assert.match(user, /\[P1\]/);
+    assert.match(user, /Абзацы \(paragraphs\)/);
     assert.match(user, /Временная шкала \(timeline\)/);
-    assert.match(user, /marker \[P2\]: «в месяц»/);
+    assert.match(user, /marker \[P1\]: «в месяц»/, "0-based paragraphIndex=0 должен форматироваться как 1-based [P1], а не [P0]");
+    assert.doesNotMatch(user, /\[P0\]/);
     assert.match(user, /Повторы \(repetitions\)/);
-    assert.match(user, /time_marker \[P2\]: «в месяц»/);
-    assert.match(user, /постановка: «давайте разберём»/);
+    assert.match(user, /time_marker \[P1, P2\]: «в месяц»/);
+    assert.match(user, /постановка \[P1\]: «давайте разберём»/);
     assert.match(user, /Подозрительные места \(suspicious\)/);
+    assert.match(user, /\[P2\] «самое интересное»/);
     assert.match(user, /Кодовые метрики \(metrics/);
     assert.match(user, /dashDensity/);
     assert.match(user, /antiCount/);
@@ -138,16 +140,17 @@ test("checkAiTells: system из двух частей base/specific, user без
     chat,
     deps,
   );
-  // 2 medium по строгому профилю ai_tells: 0.65 - 0.10 = 0.55
-  assert.equal(result.conclusion.score, 0.55);
+  // x2-ансамбль: оба слота выдали 2 medium на одни и те же места -> консенсус medium+medium = 2 high -> 0.50 - 0.15 = 0.35
+  assert.equal(result.conclusion.score, 0.35);
   assert.equal(result.conclusion.issues.length, 2);
   assert.match(result.conclusion.issues[0].reason, /М04 «Постановочный разгон/);
   assert.match(result.conclusion.issues[1].reason, /М01 «Не X, а Y»/);
-  assert.equal(result.conclusion.issues[0].severity, "medium");
+  assert.equal(result.conclusion.issues[0].severity, "high");
+  assert.equal(result.conclusion.issues[0].agreedByBoth, true);
   assert.equal(result.conclusion.issues[0].claimId, undefined, "находки про форму без привязки к реестру — допустимо");
   assert.equal(result.promptVersion, "1");
   assert.equal(result.basePromptVersion, "3");
-  assert.equal(result.attempts, 1);
+  assert.equal(result.attempts, 2);
 });
 
 // Чистый пост: нет находок -> score ровно 1.0 (якорь промта; код это не гейтит, проверяем контракт мока).
@@ -160,7 +163,7 @@ test("checkAiTells: чистый пост -> пустые issues и score 1.0", 
   );
   assert.equal(result.conclusion.score, 1.0);
   assert.deepEqual(result.conclusion.issues, []);
-  assert.equal(result.attempts, 1);
+  assert.equal(result.attempts, 2);
 });
 
 
@@ -201,18 +204,20 @@ test("validateCheckerAnswer(ai_tells): битая цитата/склейка/ч
 
 // 3. Retry общий: мусор дважды, затем валидный JSON -> успех на попытке 3.
 test("checkAiTells: мусор дважды, затем валидный -> попытка 3", async () => {
-  let calls = 0;
-  const chat: ChatFn = async () => {
-    calls += 1;
-    if (calls < 3) return { text: "проза без json", model: "m", fallback: false, cost: 0.01 };
+  let callsA = 0;
+  const chatA: ChatFn = async () => {
+    callsA += 1;
+    if (callsA < 3) return { text: "проза без json", model: "m", fallback: false, cost: 0.01 };
     return { text: JSON.stringify(tellsConclusion), model: "m", fallback: false, cost: 0.01 };
   };
+  const chatB: ChatFn = async () => ({ text: JSON.stringify(tellsConclusion), model: "m-b", fallback: false, cost: 0.01 });
   const result = await checkAiTells(
     { text: TEXT_TELLS, passport: passport(), pillar: "PROOF", topic: null, format: null },
-    chat,
-    deps,
+    chatA,
+    { ...deps, chatB },
   );
-  assert.equal(result.attempts, 3);
+  assert.equal(callsA, 3);
+  assert.equal(result.attempts, 4);
   assert.equal(result.conclusion.issues.length, 2);
 });
 

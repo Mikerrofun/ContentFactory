@@ -4,13 +4,12 @@
 // навигация и вспомогательный материал, а не основание (находка — по цитате из поста;
 // при расхождении паспорта с текстом верить тексту — промт §3.2).
 // Заголовка нет сознательно; блок title паспорта в user не входит.
-import { splitParagraphs } from "../../analyst/metrics";
+import { formatParagraphTag, formatParagraphTags, numberParagraphs } from "../../analyst/metrics";
 import type { ChatMessage } from "@/features/generation/BodyGeneration/lib/chat-types";
 import type { StructureInput } from "./types";
 
 export function buildStructureMessages(input: StructureInput, lastError: string | null): ChatMessage[] {
-  const paragraphs = splitParagraphs(input.text);
-  const body = paragraphs.map((p, i) => `[P${i + 1}] ${p}`).join("\n\n");
+  const body = numberParagraphs(input.text);
 
   const header: string[] = [];
   if (input.pillar) header.push(`Пиллар: ${input.pillar}`);
@@ -18,7 +17,7 @@ export function buildStructureMessages(input: StructureInput, lastError: string 
   if (input.format) header.push(`Формат: ${input.format}`);
 
   const passport = input.passport;
-  // paragraphs[] — карта блоков и заявленных стыковок (опоры С01/С08); chars — только сигнал.
+  // paragraphs[] (index уже 1-based из analyst/validate.ts) — карта блоков и заявленных стыковок (опоры С01/С08).
   const paraMap = passport.paragraphs
     .map(
       (p) =>
@@ -26,28 +25,28 @@ export function buildStructureMessages(input: StructureInput, lastError: string 
     )
     .join("\n");
   const claims = passport.claims
-    .map((c) => `${c.id} [${c.type}] [P${c.paragraphIndex + 1}] «${c.quote}» — ${c.text}`)
+    .map((c) => `${c.id} [${c.type}] ${formatParagraphTag(c.paragraphIndex)} «${c.quote}» — ${c.text}`)
     .join("\n");
   const numbers = passport.numbers
-    .map((n) => `${n.kind} [P${n.paragraphIndex + 1}] «${n.value}» — «${n.quote}»`)
+    .map((n) => `${n.kind} ${formatParagraphTag(n.paragraphIndex)} «${n.value}» — «${n.quote}»`)
     .join("\n");
   // Timeline: kind sequence/cause — подсказки заявленного порядка/причинности (С01); marker — контекст.
   const timeline = passport.timeline
-    .map((t) => `${t.kind} [P${t.paragraphIndex + 1}]: ${t.quotes.map((q) => `«${q}»`).join(", ")}`)
+    .map((t) => `${t.kind} ${formatParagraphTag(t.paragraphIndex)}: ${t.quotes.map((q) => `«${q}»`).join(", ")}`)
     .join("\n");
   // Repetitions: kind fact — навигация для поиска повторов (С05); остальные виды — контекст, не основание.
   const repetitions = passport.repetitions
-    .map((r) => `${r.kind} [${r.paragraphIndexes.map((i) => `P${i + 1}`).join(", ")}]: ${r.quotes.map((q) => `«${q}»`).join(", ")}`)
+    .map((r) => `${r.kind} ${formatParagraphTags(r.paragraphIndexes)}: ${r.quotes.map((q) => `«${q}»`).join(", ")}`)
     .join("\n");
   const voiceObservations = passport.voiceObservations
-    .map((v) => `${v.tag} [P${v.paragraphIndex + 1}]: «${v.quote}»`)
+    .map((v) => `${v.tag} ${formatParagraphTag(v.paragraphIndex)}: «${v.quote}»`)
     .join("\n");
   // transitions.openings/finale — подсказки начал и финальных ходов (С03/С04/С06).
   const openings = passport.transitions.openings.map((o) => `«${o}»`).join("\n");
   const finale = passport.transitions.finale.map((f) => `«${f}»`).join("\n");
   // suspicious[] — приоритет проверки, не основание находки.
   const suspicious = passport.suspicious
-    .map((s) => `[P${s.paragraphIndex + 1}] «${s.quote}» — ${s.reason}`)
+    .map((s) => `${formatParagraphTag(s.paragraphIndex)} «${s.quote}» — ${s.reason}`)
     .join("\n");
   // Кодовые метрики целиком (сигналы внимания, не основания): paragraphs[].chars — длинный блок проверяем внимательнее.
   const m = passport.metrics;

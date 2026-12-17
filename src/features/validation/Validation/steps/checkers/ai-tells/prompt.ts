@@ -4,13 +4,12 @@
 // timeline[marker], voiceObservations, transitions, suspicious и кодовые метрики —
 // навигация по местам, а не основание (находка — по цитате из поста).
 // Заголовка нет сознательно; блок title паспорта в user не входит.
-import { splitParagraphs } from "../../analyst/metrics";
+import { formatParagraphTag, formatParagraphTags, numberParagraphs } from "../../analyst/metrics";
 import type { ChatMessage } from "@/features/generation/BodyGeneration/lib/chat-types";
 import type { AiTellsInput } from "./types";
 
 export function buildAiTellsMessages(input: AiTellsInput, lastError: string | null): ChatMessage[] {
-  const paragraphs = splitParagraphs(input.text);
-  const body = paragraphs.map((p, i) => `[P${i + 1}] ${p}`).join("\n\n");
+  const body = numberParagraphs(input.text);
 
   const header: string[] = [];
   if (input.pillar) header.push(`Пиллар: ${input.pillar}`);
@@ -18,28 +17,35 @@ export function buildAiTellsMessages(input: AiTellsInput, lastError: string | nu
   if (input.format) header.push(`Формат: ${input.format}`);
 
   const passport = input.passport;
+  // paragraphs[] (index уже 1-based из analyst/validate.ts) — карта ритма, коротких обрывков и стыковок.
+  const paraMap = (passport.paragraphs ?? [])
+    .map(
+      (p) =>
+        `[P${p.index}] функция: ${p.function}${p.linkToNeighbor ? `; связь с соседом: ${p.linkToNeighbor}` : ""}; символов: ${p.chars}`,
+    )
+    .join("\n");
   const claims = passport.claims
-    .map((c) => `${c.id} [${c.type}] «${c.quote}» — ${c.text}`)
+    .map((c) => `${c.id} [${c.type}] ${formatParagraphTag(c.paragraphIndex)} «${c.quote}» — ${c.text}`)
     .join("\n");
   const numbers = passport.numbers
-    .map((n) => `${n.kind} «${n.value}» — «${n.quote}»`)
+    .map((n) => `${n.kind} ${formatParagraphTag(n.paragraphIndex)} «${n.value}» — «${n.quote}»`)
     .join("\n");
   // Timeline: kind marker — опора М18 (временные цепочки); sequence/cause — контекст.
   const timeline = passport.timeline
-    .map((t) => `${t.kind} [P${t.paragraphIndex}]: ${t.quotes.map((q) => `«${q}»`).join(", ")}`)
+    .map((t) => `${t.kind} ${formatParagraphTag(t.paragraphIndex)}: ${t.quotes.map((q) => `«${q}»`).join(", ")}`)
     .join("\n");
   // Repetitions: kind — опора маркеров (time_marker — М18; circularity/formulation — М19;
   // fact/thought — только контекст, у ai_tells не оформляются).
   const repetitions = passport.repetitions
-    .map((r) => `${r.kind} [P${r.paragraphIndexes.join(", P")}]: ${r.quotes.map((q) => `«${q}»`).join(", ")}`)
+    .map((r) => `${r.kind} ${formatParagraphTags(r.paragraphIndexes)}: ${r.quotes.map((q) => `«${q}»`).join(", ")}`)
     .join("\n");
   const voiceObservations = passport.voiceObservations
-    .map((v) => `${v.tag}: «${v.quote}»`)
+    .map((v) => `${v.tag} ${formatParagraphTag(v.paragraphIndex)}: «${v.quote}»`)
     .join("\n");
   const openings = passport.transitions.openings.map((o) => `«${o}»`).join("\n");
   const finale = passport.transitions.finale.map((f) => `«${f}»`).join("\n");
   const suspicious = passport.suspicious
-    .map((s) => `«${s.quote}» — ${s.reason}`)
+    .map((s) => `${formatParagraphTag(s.paragraphIndex)} «${s.quote}» — ${s.reason}`)
     .join("\n");
   // Кодовые метрики (сигналы внимания, не основания): dashDensity -> М08, antiCount -> М12/М16/М17,
   // longSentenceShare -> перепроверка длинных предложений. Остальные поля metrics в user не подаём.
@@ -58,6 +64,9 @@ export function buildAiTellsMessages(input: AiTellsInput, lastError: string | nu
     "",
     "ПАСПОРТ (разбор аналитика; при расхождении с текстом верить тексту поста):",
     `Сводка: ${passport.summary}`,
+    "",
+    "Абзацы (paragraphs):",
+    paraMap || "(карты абзацев нет)",
     "",
     "Утверждения (claims):",
     claims || "(реестр пуст)",

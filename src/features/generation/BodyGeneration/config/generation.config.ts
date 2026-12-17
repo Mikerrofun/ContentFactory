@@ -1,5 +1,10 @@
-// Константы генерации тела.
-export const DEFAULT_MAX_TOKENS = 7000;
+// Константы генерации тела. Общие дефолты OpenRouter SSE реэкспортируются из shared/lib/llm.
+export {
+  DEFAULT_MAX_TOKENS,
+  DEFAULT_STREAM_IDLE_MS,
+  DEFAULT_STREAM_TTFT_MS,
+  MODEL_PROVIDER_MAX_ATTEMPTS,
+} from "@/shared/lib/llm/config";
 
 // Порядок секций. id = source-id.
 export const SECTION_ORDER = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09"] as const;

@@ -2,17 +2,12 @@
 // но читает ОТДЕЛЬНЫЙ ключ OPENROUTER_API_KEY_EVALKIT (деньги judge — отдельно).
 // Внутри каждой модели провайдеры перебираются по одному: пустой/не-JSON ответ
 // провайдера ведёт к следующему провайдеру ТОЙ ЖЕ модели, и только потом — к fallback-модели.
-import { RETRY_DEFAULTS, RetryableError, isRetryableStatus } from "../../../shared/lib/net/with-retry";
+import { RETRY_DEFAULTS } from "../../../shared/lib/net/with-retry";
 import { runProviderFallback, singleProviderRoute } from "../../../shared/lib/net/provider-fallback";
+import { chatText } from "../../../shared/lib/llm/openrouter";
 import { getFallback, getPrimary } from "../../../config/model-registry";
 import type { ChatJSONOptions, ChatMessage } from "../../../scripts/chunking/lib/llm/types";
 import { JUDGE_FALLBACK_MODEL, JUDGE_MAX_TOKENS, JUDGE_MODEL } from "./config";
-
-interface OpenRouterChatResponse {
-  choices?: Array<{ message?: { content?: string | null } }>;
-  error?: { message?: string };
-  usage?: { cost?: number };
-}
 
 // Снимаем markdown-обёртку, если модель вернула ```json … ```.
 function stripFences(text: string): string {
@@ -27,47 +22,26 @@ export interface EvalChatResult<T> {
   cost: number;
 }
 
-// Один запрос к OpenRouter (OpenAI-совместимый), строгий JSON, ключ EVALKIT.
+// Один запрос к OpenRouter через общий SSE-транспорт (TTFT/Idle), строгий JSON, ключ EVALKIT.
 export async function evalChatJSON<T = unknown>(messages: ChatMessage[], opts: ChatJSONOptions = {}): Promise<EvalChatResult<T>> {
   const apiKey = process.env.OPENROUTER_API_KEY_EVALKIT;
   if (!apiKey) throw new Error("OPENROUTER_API_KEY_EVALKIT не задан");
 
-  const baseUrl = process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1";
   const maxTokens = opts.maxTokens ?? JUDGE_MAX_TOKENS;
-  const res = await fetch(`${baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: opts.model,
-      messages,
-      temperature: opts.temperature ?? 0,
-      max_tokens: maxTokens,
-      response_format: { type: "json_object" },
-      ...(opts.provider ? { provider: opts.provider } : {}),
-    }),
+  const res = await chatText(messages, {
+    model: opts.model,
+    temperature: opts.temperature ?? 0,
+    maxTokens,
+    responseFormat: { type: "json_object" },
+    provider: opts.provider,
     signal: opts.signal,
+    apiKey,
   });
 
-  if (!res.ok) {
-    const status = res.status;
-    if (isRetryableStatus(status)) throw new RetryableError(`OpenRouter(eval) ${status}`, status);
-    const body = await res.text().catch(() => "");
-    throw new Error(`OpenRouter(eval) ${status}: ${body.slice(0, 200)}`);
-  }
-
-  const json = (await res.json()) as OpenRouterChatResponse;
-  if (json.error) throw new Error(`OpenRouter(eval) error: ${json.error.message ?? "unknown"}`);
-
-  const content = json.choices?.[0]?.message?.content;
-  if (!content) throw new Error("OpenRouter(eval): пустой ответ модели (проверь max_tokens/лимиты модели)");
-
-  // Стоимость: usage.cost если есть (платные), иначе 0 (free-модели).
-  const cost = typeof json.usage?.cost === "number" ? json.usage.cost : 0;
-
   try {
-    return { data: JSON.parse(stripFences(content)) as T, cost };
+    return { data: JSON.parse(stripFences(res.text)) as T, cost: res.cost ?? 0 };
   } catch {
-    throw new Error(`OpenRouter(eval): ответ не JSON: ${content.slice(0, 200)}`);
+    throw new Error(`OpenRouter(eval): ответ не JSON: ${res.text.slice(0, 200)}`);
   }
 }
 

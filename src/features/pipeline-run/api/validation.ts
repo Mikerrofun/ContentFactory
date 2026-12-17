@@ -58,9 +58,11 @@ function normalizeChecks(raw: unknown): CheckerConclusionView[] {
       }
       return [{
         quote: issue.quote,
+        ...(typeof issue.paragraph === "string" ? { paragraph: issue.paragraph } : {}),
         ...(typeof issue.claimId === "string" ? { claimId: issue.claimId } : {}),
         reason: issue.reason,
         severity: severity as CheckerIssueSeverity,
+        ...(typeof issue.agreedByBoth === "boolean" ? { agreedByBoth: issue.agreedByBoth } : {}),
       }];
     });
 

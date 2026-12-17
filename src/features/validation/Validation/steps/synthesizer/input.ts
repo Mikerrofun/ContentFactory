@@ -1,39 +1,43 @@
 // Пре-группировка и сортировка входящих замечаний 5 чекеров для синтезатора.
 // Замечания привязываются к абзацам [P1]..[Pn] и сортируются по близости в тексте,
 // чтобы дубли (как внутри x2-прогона, так и между чекерами) шли строго подряд.
-import { splitParagraphs } from "../analyst/metrics";
+import {
+  buildParagraphSpans,
+  numberParagraphs,
+  parseParagraphLabel,
+  type ParagraphSpan,
+} from "../analyst/metrics";
 import type { CheckerEntry } from "../checkers/types";
 import type { PreparedSynthesizerIssue } from "./types";
 
 const CHECKER_ORDER = ["groundedness", "compliance", "voice_tone", "ai_tells", "structure"];
 
-interface ParagraphSpan {
-  index: number; // 1-based
-  label: string; // "P1".."Pn"
-  start: number;
-  end: number;
-}
-
-function buildParagraphSpans(text: string, paragraphs: string[]): ParagraphSpan[] {
-  const spans: ParagraphSpan[] = [];
-  let cursor = 0;
-  for (let i = 0; i < paragraphs.length; i += 1) {
-    const p = paragraphs[i];
-    const found = text.indexOf(p, cursor);
-    const start = found !== -1 ? found : cursor;
-    const end = start + p.length;
-    spans.push({ index: i + 1, label: `P${i + 1}`, start, end });
-    if (found !== -1) cursor = end;
-  }
-  return spans;
-}
-
 function locateQuote(
   text: string,
   spans: ParagraphSpan[],
   quote: string,
+  paragraphHint?: string,
 ): { paragraphIndex: number; paragraph: string; charStart: number } {
   if (spans.length === 0) return { paragraphIndex: 1, paragraph: "P1", charStart: 0 };
+
+  // В первую очередь ищем внутри указанного чекером абзаца, чтобы повторяющиеся фразы
+  // из разных абзацев не сваливались в первый абзац текста.
+  const hintedNum = parseParagraphLabel(paragraphHint);
+  if (hintedNum !== null && hintedNum >= 1 && hintedNum <= spans.length) {
+    const pSpan = spans[hintedNum - 1];
+    const slice = text.slice(pSpan.start, pSpan.end);
+    let inPara = slice.indexOf(quote);
+    if (inPara === -1) {
+      inPara = slice.toLowerCase().indexOf(quote.toLowerCase());
+    }
+    if (inPara !== -1) {
+      return {
+        paragraphIndex: pSpan.index,
+        paragraph: pSpan.label,
+        charStart: pSpan.start + inPara,
+      };
+    }
+  }
 
   let charStart = text.indexOf(quote);
   if (charStart === -1) {
@@ -54,8 +58,7 @@ function checkerOrderIndex(checkerId: string): number {
 }
 
 export function prepareSynthesizerInput(text: string, checks: CheckerEntry[]): PreparedSynthesizerIssue[] {
-  const paragraphs = splitParagraphs(text);
-  const spans = buildParagraphSpans(text, paragraphs);
+  const spans = buildParagraphSpans(text);
 
   // Собираем замечания в фиксированном порядке чекеров.
   const orderedChecks = [...checks].sort(
@@ -65,7 +68,7 @@ export function prepareSynthesizerInput(text: string, checks: CheckerEntry[]): P
   const rawItems: Array<Omit<PreparedSynthesizerIssue, "id">> = [];
   for (const entry of orderedChecks) {
     for (const issue of entry.issues) {
-      const loc = locateQuote(text, spans, issue.quote);
+      const loc = locateQuote(text, spans, issue.quote, issue.paragraph);
       rawItems.push({
         paragraph: loc.paragraph,
         paragraphIndex: loc.paragraphIndex,
@@ -99,8 +102,7 @@ export function buildSynthesizerUserMessage(
   items: PreparedSynthesizerIssue[],
   lastError: string | null,
 ): string {
-  const paragraphs = splitParagraphs(text);
-  const numberedText = paragraphs.map((p, i) => `[P${i + 1}] ${p}`).join("\n\n");
+  const numberedText = numberParagraphs(text);
 
   const payload = items.map((item) => ({
     id: item.id,

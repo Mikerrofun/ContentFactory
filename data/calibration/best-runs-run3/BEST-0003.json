@@ -1,0 +1,80 @@
+{
+  "meta": {
+    "chunkId": "BEST-0003",
+    "pillar": "HUMAN",
+    "topic": null,
+    "format": null,
+    "inputHash": "827c859b717bcb70884ef7564f4e44e6dc21d4248431343f608a00d568d537d7",
+    "passportModel": "deepseek/deepseek-v4.1-flash-1214",
+    "passportPromptVersion": "4",
+    "runAt": "2026-12-17T16:38:35.402Z",
+    "durationMs": 44426,
+    "totalCost": 0.01154753,
+    "ensembleEnabled": true,
+    "promptSource": "disk-files"
+  },
+  "text": "28 лет.\n\nСамое смешное - я более полугода искренне думал, что мне уже 28 лет и\nчасто это озвучивал, но в один момент, при сверке документов, я понял\nчто мне 27. Я не придаю значение возрасту и поэтому, наверно, часто его\nпутаю или забываю. День рождения для меня - это тот день, когда можно\nзамедлиться и подвести личные итоги.\n\nВсю свою осознанную жизнь я мечтал чтобы в день моего рождения был снег\nна улицах города, так как я очень люблю зиму, но его никогда не было.\nЭто как раз та самая настоящая мечта, на которую я никак повлиять не\nмог, а остальное - это все просто задачи. И этот день рождения стал\nособенным, 8 октября выпал снег и сегодня с самого утра он шел огромными\nхлопьями.\n\nВ детстве я очень ждал этот праздник, так как знал, что скорее всего,\nисполнятся какие-то мои желания, за что я благодарен моим родителям. Но\nчем старше я становился, тем больше приходило осознание, что день\nрождения - это праздник моих родителей, так как это именно они подарили\nмне жизнь. Понимать это одно, но почувствовать я это смог только с\nрождением сына. Именно день его рождения для меня стал самым большим\nпраздником.\n\nПочему в детстве мы так сильно любим и ждем день своего рождения, но с\nвозрастом это чувство угасает и что самое грустное, есть много взрослых\nлюдей, которые не любят этот день. И какая-то частичка этого угасания\nпоселилась и во мне. И как же я рад, что я осознал это, теперь можно это\nисправить.\n\nДень рождения - это в первую очередь состояние \\\"в ожидании сюрприза\\\" и\nвнимания от близких людей. Поэтому, с ясностью в голове, в предвкушении\nи с прекрасным настроением провожу сегодняшний день.\n\nСледующий день рождения проведу с новым осознанием, подходом, будет\nвесело)\n\nP.S. прикладываю фото 2014 года, которое точно отражает мое настроение\nсегодня)",
+  "verdict": "pass",
+  "checks": [
+    {
+      "checkerId": "compliance",
+      "round": 1,
+      "score": 1,
+      "issues": [],
+      "metrics": {},
+      "model": "deepseek/deepseek-v4.1-flash-1214 + z-ai/glm-5.3-flash",
+      "cost": 0.001224772,
+      "promptVersion": "file:compliance",
+      "basePromptVersion": "file:base",
+      "attempts": 2,
+      "droppedQuotes": 0,
+      "error": null,
+      "verdict": "pass"
+    },
+    {
+      "checkerId": "voice_tone",
+      "round": 1,
+      "score": 1,
+      "issues": [],
+      "metrics": {},
+      "model": "deepseek/deepseek-v4.1-flash-1214 + z-ai/glm-5.3-flash",
+      "cost": 0.001681254,
+      "promptVersion": "file:voice_tone",
+      "basePromptVersion": "file:base",
+      "attempts": 2,
+      "droppedQuotes": 0,
+      "error": null,
+      "verdict": "pass"
+    },
+    {
+      "checkerId": "ai_tells",
+      "round": 1,
+      "score": 1,
+      "issues": [],
+      "metrics": {},
+      "model": "deepseek/deepseek-v4.1-flash-1214 + z-ai/glm-5.3-flash",
+      "cost": 0.002848624,
+      "promptVersion": "file:ai_tells",
+      "basePromptVersion": "file:base",
+      "attempts": 2,
+      "droppedQuotes": 0,
+      "error": null,
+      "verdict": "pass"
+    },
+    {
+      "checkerId": "structure",
+      "round": 1,
+      "score": 1,
+      "issues": [],
+      "metrics": {},
+      "model": "deepseek/deepseek-v4.1-flash-1214 + z-ai/glm-5.3-flash",
+      "cost": 0.00579288,
+      "promptVersion": "file:structure",
+      "basePromptVersion": "file:base",
+      "attempts": 2,
+      "droppedQuotes": 0,
+      "error": null,
+      "verdict": "pass"
+    }
+  ]
+}

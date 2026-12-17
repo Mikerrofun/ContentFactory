@@ -38,7 +38,6 @@ function passport(): TextPassport {
 const deps = {
   loadCheckerPrompt: async () => ({ text: "SPECIFIC-PROMPT", version: "1" }),
   loadBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
-  ensembleEnabled: false,
 };
 
 const goodConclusion = {
@@ -74,7 +73,7 @@ test("checkGroundedness: валидное заключение, base+specific в
   assert.equal(result.conclusion.issues[0].severity, "high");
   assert.equal(result.promptVersion, "1");
   assert.equal(result.basePromptVersion, "3");
-  assert.equal(result.attempts, 1);
+  assert.equal(result.attempts, 2);
 });
 
 // 2. Гигиена: битая цитата и чужой claimId — дропы; score вне [0,1] — ошибка валидации.
@@ -101,20 +100,22 @@ test("validateCheckerAnswer: битая цитата/чужой claimId/severity
   assert.equal(extraScore.ok, true, "лишнее поле score от модели игнорируется");
 });
 
-// 3. Retry: мусор дважды, затем валидный JSON -> успех на попытке 3.
+// 3. Retry в x2: мусор дважды в слоте A, затем валидный JSON -> 3 попытки A + 1 попытка B = 4.
 test("checkGroundedness: мусор дважды, затем валидный -> попытка 3", async () => {
-  let calls = 0;
-  const chat: ChatFn = async () => {
-    calls += 1;
-    if (calls < 3) return { text: "проза без json", model: "m", fallback: false, cost: 0.01 };
+  let callsA = 0;
+  const chatA: ChatFn = async () => {
+    callsA += 1;
+    if (callsA < 3) return { text: "проза без json", model: "m", fallback: false, cost: 0.01 };
     return { text: JSON.stringify(goodConclusion), model: "m", fallback: false, cost: 0.01 };
   };
+  const chatB: ChatFn = async () => ({ text: JSON.stringify(goodConclusion), model: "m-b", fallback: false, cost: 0.01 });
   const result = await checkGroundedness(
     { text: golden.text, passport: passport(), bundleContext: BUNDLE, pillar: "PROOF", topic: null, format: null },
-    chat,
-    deps,
+    chatA,
+    { ...deps, chatB },
   );
-  assert.equal(result.attempts, 3);
+  assert.equal(callsA, 3);
+  assert.equal(result.attempts, 4);
 });
 
 // 3b. Всегда мусор -> throw (пустого заключения дальше не уходит).

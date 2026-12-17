@@ -313,7 +313,7 @@ test("validateSynthesizerAnswer: запрет дропа groundedness, бита�
   );
   assert.equal(resBadQuote.ok, false);
 
-  // 3. Заниженный severity
+  // 3. Заниженный severity для groundedness и compliance по-прежнему запрещён
   const resLowSev = validateSynthesizerAnswer(
     {
       issues: [
@@ -343,6 +343,81 @@ test("validateSynthesizerAnswer: запрет дропа groundedness, бита�
   );
   assert.equal(resLowSev.ok, false);
   if (!resLowSev.ok) assert.ok(resLowSev.error.includes("занижен"));
+
+  // 4. Заниженный severity для чисто стилевых чекеров (ai_tells/voice_tone/structure) РАЗРЕШЁН
+  const resStyleDowngrade = validateSynthesizerAnswer(
+    {
+      issues: [
+        {
+          paragraph: "P1",
+          quote: "доход 500 000 рублей",
+          claimId: "C1",
+          checkers: ["groundedness"],
+          severity: "high",
+          sourceIds: ["I1"],
+          reason: "Факт не подтверждён источником.",
+        },
+        {
+          paragraph: "P2",
+          quote: "шаблонная фраза",
+          checkers: ["ai_tells"],
+          severity: "low",
+          sourceIds: ["I2"],
+          reason: "Локальная шероховатость формулировки.",
+        },
+      ],
+      dropped: [],
+    },
+    SAMPLE_TEXT,
+    3,
+    items,
+  );
+  assert.equal(resStyleDowngrade.ok, true, "понижение severity для стилевого ai_tells разрешено");
+
+  // 5. Занижение severity для compliance по-прежнему запрещено
+  const complianceItems = prepareSynthesizerInput(SAMPLE_TEXT, [
+    makeCheck("compliance", [
+      { quote: "доход 500 000 рублей", severity: "high", reason: "Обещание дохода" },
+    ]),
+  ]);
+  const resComplianceDowngrade = validateSynthesizerAnswer(
+    {
+      issues: [
+        {
+          paragraph: "P1",
+          quote: "доход 500 000 рублей",
+          checkers: ["compliance"],
+          severity: "medium",
+          sourceIds: ["I1"],
+          reason: "Обещание дохода.",
+        },
+      ],
+      dropped: [],
+    },
+    SAMPLE_TEXT,
+    3,
+    complianceItems,
+  );
+  assert.equal(resComplianceDowngrade.ok, false, "понижение severity для compliance запрещено");
+});
+
+test("prepareSynthesizerInput: повторяющаяся цитата привязывается к указанному issue.paragraph, а не к первому вхождению", () => {
+  const repeatedText = [
+    "Первый абзац: доход 500 000 рублей.",
+    "Второй абзац без повторов.",
+    "Третий абзац: доход 500 000 рублей снова.",
+  ].join("\n\n");
+
+  const checks: CheckerEntry[] = [
+    makeCheck("structure", [
+      { quote: "доход 500 000 рублей", paragraph: "P3", severity: "low", reason: "Повтор факта в P3" },
+    ]),
+  ];
+
+  const items = prepareSynthesizerInput(repeatedText, checks);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].paragraph, "P3");
+  assert.equal(items[0].paragraphIndex, 3);
 });
 
 test("synthesizeValidation: кодовый fallback при отказе LLM (degraded: true)", async () => {
@@ -463,7 +538,6 @@ test("runValidation: запускает синтезатор после чеке
     },
     {
       chat,
-      ensembleEnabled: false,
       loadAnalystPrompt: async () => ({ text: "ANALYST", version: "1" }),
       loadSubAgentsBasePrompt: async () => ({ text: "BASE", version: "1" }),
       loadGroundednessPrompt: async () => ({ text: "GROUNDEDNESS", version: "1" }),
@@ -496,6 +570,6 @@ test("runValidation: запускает синтезатор после чеке
   assert.deepEqual(out.summary?.issues[0].sourceIds, ["I1", "I2"]);
   assert.deepEqual(persistedSummary, out.summary);
   assert.deepEqual(synthEvents, ["started", "done"]);
-  // analyst (0.01) + 5 checkers (0.05) + synthesizer (0.005) = 0.065
-  assert.ok(Math.abs(totalCostRecorded - 0.065) < 1e-9);
+  // analyst (0.01) + 5 checkers * 2 слота x2 (0.10) + synthesizer (0.005) = 0.115
+  assert.ok(Math.abs(totalCostRecorded - 0.115) < 1e-9);
 });
