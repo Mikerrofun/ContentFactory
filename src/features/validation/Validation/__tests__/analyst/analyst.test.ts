@@ -140,7 +140,7 @@ test("validate: cause без причинного оборота -> отброс
 });
 
 // v3: привязка цитат, добор чисел, тонкий паспорт.
-import { resolveQuote, buildQuoteIndex } from "../../steps/analyst/validate";
+import { resolveQuote, resolveQuoteWithSpan, buildQuoteIndex } from "../../steps/analyst/validate";
 import { augmentNumbers } from "../../steps/analyst/numbers-augment";
 
 test("resolveQuote: пересказанная цитата привязывается к точному фрагменту", () => {
@@ -150,6 +150,37 @@ test("resolveQuote: пересказанная цитата привязывае
   assert.equal(bound, "перестал употреблять алкоголь");
   const missing = resolveQuote(idx, text, "такой фразы в тексте точно нет");
   assert.equal(missing, null);
+});
+
+test("resolveQuoteWithSpan: повторяющаяся фраза в P2 и P6 при paragraph='P6' привязывается точно к P6", () => {
+  const text = [
+    "Первый абзац вводный.",
+    "Во втором абзаце: работа идёт — и результат есть.",
+    "Третий абзац про детали.",
+    "Четвёртый абзац про опыт.",
+    "Пятый абзац про шаги.",
+    "В шестом абзаце снова: работа идет - и результат есть.",
+  ].join("\n\n");
+  const idx = buildQuoteIndex(text);
+
+  // Нормализованное совпадение (ё->е, тире->дефис) в P6 при наличии дубля в P2
+  const hitP6 = resolveQuoteWithSpan(idx, text, "работа идёт — и результат есть", "P6");
+  assert.ok(hitP6, "повторяющаяся цитата с указанным paragraph не должна дропаться");
+  assert.equal(hitP6.paragraph, "P6");
+  assert.equal(hitP6.quote, "работа идет - и результат есть");
+  assert.equal(text.slice(hitP6.start, hitP6.end), hitP6.quote);
+
+  const hitP2 = resolveQuoteWithSpan(idx, text, "работа идет - и результат есть", "P2");
+  assert.ok(hitP2);
+  assert.equal(hitP2.paragraph, "P2");
+  assert.equal(hitP2.quote, "работа идёт — и результат есть");
+  assert.ok(hitP2.start < hitP6.start);
+
+  // Фолбэк при ошибочном или отсутствующем paragraph для уникальной цитаты
+  const fallback = resolveQuoteWithSpan(idx, text, "четвертый абзац про опыт", "P1");
+  assert.ok(fallback, "при ошибке в номере абзаца срабатывает мягкий фолбэк по всему тексту");
+  assert.equal(fallback.paragraph, "P4");
+  assert.equal(fallback.quote, "Четвёртый абзац про опыт");
 });
 
 test("augmentNumbers: длительности словами добираются кодом без дублей", () => {

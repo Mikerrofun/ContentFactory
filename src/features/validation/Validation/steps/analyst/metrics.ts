@@ -10,6 +10,52 @@ export function splitParagraphs(text: string): string[] {
   return text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 }
 
+export interface ParagraphSpan {
+  index: number; // 1-based
+  label: string; // "P1".."Pn"
+  start: number;
+  end: number;
+}
+
+// Строит карту символьных границ абзацев [start, end) в исходном тексте.
+export function buildParagraphSpans(text: string, paragraphs: string[] = splitParagraphs(text)): ParagraphSpan[] {
+  const spans: ParagraphSpan[] = [];
+  let cursor = 0;
+  for (let i = 0; i < paragraphs.length; i += 1) {
+    const p = paragraphs[i];
+    const found = text.indexOf(p, cursor);
+    const start = found !== -1 ? found : cursor;
+    const end = start + p.length;
+    spans.push({ index: i + 1, label: `P${i + 1}`, start, end });
+    if (found !== -1) cursor = end;
+  }
+  return spans;
+}
+
+// Нумерует абзацы текста как [P1] ... \n\n [P2] ...
+export function numberParagraphs(text: string): string {
+  return splitParagraphs(text).map((p, i) => `[P${i + 1}] ${p}`).join("\n\n");
+}
+
+// Форматирует 0-based paragraphIndex из паспорта аналитика в 1-based тег [P1]..[Pn].
+export function formatParagraphTag(zeroBasedIndex: number): string {
+  return `[P${zeroBasedIndex + 1}]`;
+}
+
+// Форматирует массив 0-based paragraphIndexes в 1-based список [P1, P3].
+export function formatParagraphTags(zeroBasedIndexes: readonly number[]): string {
+  return `[${zeroBasedIndexes.map((i) => `P${i + 1}`).join(", ")}]`;
+}
+
+// Разбирает метку абзаца "P1".."Pn" в 1-based номер или возвращает null при невалидном формате.
+export function parseParagraphLabel(label: string | null | undefined): number | null {
+  if (!label) return null;
+  const match = label.trim().match(/^P(\d+)$/);
+  if (!match) return null;
+  const num = parseInt(match[1], 10);
+  return num >= 1 ? num : null;
+}
+
 function splitSentences(text: string): string[] {
   const flat = text.replace(/\s+/g, " ").trim();
   if (!flat) return [];

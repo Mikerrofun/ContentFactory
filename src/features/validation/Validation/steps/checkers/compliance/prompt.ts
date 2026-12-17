@@ -1,12 +1,11 @@
 // Сборка user-сообщения compliance: шапка + пост с [Pn] + компактный паспорт БЕЗ бандла.
 // System собирает раннер (base субагентов + полный GUARDRAILS + этот промт); здесь только user.
-import { splitParagraphs } from "../../analyst/metrics";
+import { formatParagraphTag, numberParagraphs } from "../../analyst/metrics";
 import type { ChatMessage } from "@/features/generation/BodyGeneration/lib/chat-types";
 import type { ComplianceInput } from "./types";
 
 export function buildComplianceMessages(input: ComplianceInput, lastError: string | null): ChatMessage[] {
-  const paragraphs = splitParagraphs(input.text);
-  const body = paragraphs.map((p, i) => `[P${i + 1}] ${p}`).join("\n\n");
+  const body = numberParagraphs(input.text);
 
   const header: string[] = [];
   if (input.pillar) header.push(`Пиллар: ${input.pillar}`);
@@ -14,10 +13,10 @@ export function buildComplianceMessages(input: ComplianceInput, lastError: strin
   if (input.format) header.push(`Формат: ${input.format}`);
 
   const claims = input.passport.claims
-    .map((c) => `${c.id} [${c.type}] «${c.quote}» — ${c.text}`)
+    .map((c) => `${c.id} [${c.type}] ${formatParagraphTag(c.paragraphIndex)} «${c.quote}» — ${c.text}`)
     .join("\n");
   const numbers = input.passport.numbers
-    .map((n) => `${n.kind} «${n.value}» — «${n.quote}»`)
+    .map((n) => `${n.kind} ${formatParagraphTag(n.paragraphIndex)} «${n.value}» — «${n.quote}»`)
     .join("\n");
 
   const user = [

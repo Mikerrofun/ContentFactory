@@ -10,16 +10,34 @@ import {
   startValidationRun,
   updateValidationRunPartial,
 } from "../lib/persist-validation";
+import { loadValidationFile } from "../lib/load-validation-files";
 import type { ValidationStepEvent, ValidationStepId } from "@/features/pipeline/events";
 import type { ModelCase } from "@/config/model-registry";
-import { ANALYST_MAX_TOKENS, ANALYST_STEP_TIMEOUT_MS, COMPLIANCE_MAX_TOKENS, COMPLIANCE_STEP_TIMEOUT_MS, GROUNDEDNESS_MAX_TOKENS, GROUNDEDNESS_STEP_TIMEOUT_MS, VOICE_TONE_MAX_TOKENS, VOICE_TONE_STEP_TIMEOUT_MS, AI_TELLS_MAX_TOKENS, AI_TELLS_STEP_TIMEOUT_MS, STRUCTURE_MAX_TOKENS, STRUCTURE_STEP_TIMEOUT_MS, SYNTHESIZER_MAX_TOKENS, SYNTHESIZER_STEP_TIMEOUT_MS } from "./config/validation.config";
+import {
+  ANALYST_MAX_TOKENS,
+  ANALYST_STEP_TIMEOUT_MS,
+  COMPLIANCE_MAX_TOKENS,
+  COMPLIANCE_STEP_TIMEOUT_MS,
+  GROUNDEDNESS_MAX_TOKENS,
+  GROUNDEDNESS_STEP_TIMEOUT_MS,
+  LARGE_INPUT_STREAM_TTFT_MS,
+  SUBAGENTS_BASE_PROMPT_FILE,
+  VOICE_TONE_MAX_TOKENS,
+  VOICE_TONE_STEP_TIMEOUT_MS,
+  AI_TELLS_MAX_TOKENS,
+  AI_TELLS_STEP_TIMEOUT_MS,
+  STRUCTURE_MAX_TOKENS,
+  STRUCTURE_STEP_TIMEOUT_MS,
+  SYNTHESIZER_MAX_TOKENS,
+  SYNTHESIZER_STEP_TIMEOUT_MS,
+} from "./config/validation.config";
 import { analyzeText } from "./steps/analyst";
 import { checkGroundedness, GROUNDEDNESS_CHECKER_ID, groundednessEntry } from "./steps/checkers/groundedness";
 import { checkCompliance, COMPLIANCE_CHECKER_ID, complianceEntry } from "./steps/checkers/compliance";
 import { checkVoiceTone, VOICE_TONE_CHECKER_ID, voiceToneEntry } from "./steps/checkers/voice-tone";
 import { checkAiTells, AI_TELLS_CHECKER_ID, aiTellsEntry } from "./steps/checkers/ai-tells";
 import { checkStructure, STRUCTURE_CHECKER_ID, structureEntry } from "./steps/checkers/structure";
-import { computeVerdict } from "./steps/checkers/verdict";
+import { computeFinalVerdict } from "./steps/checkers/verdict";
 import { synthesizeValidation, type ValidationSummary } from "./steps/synthesizer";
 import type { CheckerEntry } from "./steps/checkers/types";
 import { computePassportMetrics } from "./steps/analyst/metrics";
@@ -90,9 +108,18 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     return writeQueue;
   };
 
-  // Аналитик: температура 0, JSON-режим, отдельный кейс реестра.
+  // Аналитик: температура 0, JSON-режим, отдельный кейс реестра, расширенный TTFT под длинный prefill.
   const makeChatAnalyst = (sig: AbortSignal): ChatFn =>
-    deps.chat ?? ((m) => chatWithFallback(m, { case: "analyst", temperature: 0, maxTokens: ANALYST_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: sig }));
+    deps.chat ??
+    ((m) =>
+      chatWithFallback(m, {
+        case: "analyst",
+        temperature: 0,
+        maxTokens: ANALYST_MAX_TOKENS,
+        responseFormat: { type: "json_object" },
+        signal: sig,
+        ttftTimeoutMs: LARGE_INPUT_STREAM_TTFT_MS,
+      }));
 
   let trackedCost = 0;
   let analyst: Awaited<ReturnType<typeof analyzeText>>;
@@ -141,7 +168,12 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   const bundleContext = input.bundleContext?.trim() ? input.bundleContext : null;
   const groupCtrl = new AbortController();
 
-  const makeTrackedChat = (modelCase: ModelCase, maxTokens: number, sig: AbortSignal): ChatFn => {
+  const makeTrackedChat = (
+    modelCase: ModelCase,
+    maxTokens: number,
+    sig: AbortSignal,
+    ttftTimeoutMs?: number,
+  ): ChatFn => {
     const base: ChatFn =
       deps.chat ??
       ((m) =>
@@ -151,6 +183,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
           maxTokens,
           responseFormat: { type: "json_object" },
           signal: sig,
+          ...(ttftTimeoutMs !== undefined ? { ttftTimeoutMs } : {}),
         }));
     return async (m) => {
       const r = await base(m);
@@ -186,6 +219,10 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       throw new Error(message);
     }
 
+    // Однократная загрузка общего Base_Prompt до параллельного запуска 5 чекеров (вместо 5 запросов к БД).
+    const basePrompt = await (deps.loadSubAgentsBasePrompt ?? (() => loadValidationFile(SUBAGENTS_BASE_PROMPT_FILE)))();
+    const loadBasePromptOnce = () => Promise.resolve(basePrompt);
+
     const [grounded, compliant, voiceTone, aiTells, structured] = await Promise.all([
       runChecker("groundedness", async () => {
         const res = await withStepDeadline(
@@ -194,13 +231,12 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
           async (sig) =>
             checkGroundedness(
               { text: input.text, passport: analyst.passport, bundleContext, pillar: input.pillar, topic: input.topic, format: input.format },
-              makeTrackedChat("groundedness", GROUNDEDNESS_MAX_TOKENS, sig),
+              makeTrackedChat("groundedness", GROUNDEDNESS_MAX_TOKENS, sig, LARGE_INPUT_STREAM_TTFT_MS),
               {
                 loadCheckerPrompt: deps.loadGroundednessPrompt,
-                loadBasePrompt: deps.loadSubAgentsBasePrompt,
+                loadBasePrompt: loadBasePromptOnce,
                 extractJsonObject: deps.extractJsonObject,
-                chatB: makeTrackedChat("groundedness_ensemble_b", GROUNDEDNESS_MAX_TOKENS, sig),
-                ensembleEnabled: deps.ensembleEnabled,
+                chatB: makeTrackedChat("groundedness_ensemble_b", GROUNDEDNESS_MAX_TOKENS, sig, LARGE_INPUT_STREAM_TTFT_MS),
               },
               1,
             ),
@@ -219,11 +255,10 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
               makeTrackedChat("compliance", COMPLIANCE_MAX_TOKENS, sig),
               {
                 loadCheckerPrompt: deps.loadCompliancePrompt,
-                loadBasePrompt: deps.loadSubAgentsBasePrompt,
+                loadBasePrompt: loadBasePromptOnce,
                 loadGuardrails: deps.loadGuardrails,
                 extractJsonObject: deps.extractJsonObject,
                 chatB: makeTrackedChat("validation_ensemble_b", COMPLIANCE_MAX_TOKENS, sig),
-                ensembleEnabled: deps.ensembleEnabled,
               },
               1,
             ),
@@ -242,10 +277,9 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
               makeTrackedChat("voice_tone", VOICE_TONE_MAX_TOKENS, sig),
               {
                 loadCheckerPrompt: deps.loadVoiceTonePrompt,
-                loadBasePrompt: deps.loadSubAgentsBasePrompt,
+                loadBasePrompt: loadBasePromptOnce,
                 extractJsonObject: deps.extractJsonObject,
                 chatB: makeTrackedChat("validation_ensemble_b", VOICE_TONE_MAX_TOKENS, sig),
-                ensembleEnabled: deps.ensembleEnabled,
               },
               1,
             ),
@@ -264,10 +298,9 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
               makeTrackedChat("ai_tells", AI_TELLS_MAX_TOKENS, sig),
               {
                 loadCheckerPrompt: deps.loadAiTellsPrompt,
-                loadBasePrompt: deps.loadSubAgentsBasePrompt,
+                loadBasePrompt: loadBasePromptOnce,
                 extractJsonObject: deps.extractJsonObject,
                 chatB: makeTrackedChat("validation_ensemble_b", AI_TELLS_MAX_TOKENS, sig),
-                ensembleEnabled: deps.ensembleEnabled,
               },
               1,
             ),
@@ -286,10 +319,9 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
               makeTrackedChat("structure", STRUCTURE_MAX_TOKENS, sig),
               {
                 loadCheckerPrompt: deps.loadStructurePrompt,
-                loadBasePrompt: deps.loadSubAgentsBasePrompt,
+                loadBasePrompt: loadBasePromptOnce,
                 extractJsonObject: deps.extractJsonObject,
                 chatB: makeTrackedChat("validation_ensemble_b", STRUCTURE_MAX_TOKENS, sig),
-                ensembleEnabled: deps.ensembleEnabled,
               },
               1,
             ),
@@ -309,8 +341,6 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     deps.onEvent?.({ type: "validated", runId, model: analyst.model, hasPassport: true, error: message });
     throw e;
   }
-  const verdict = computeVerdict(checks);
-
   // --- Агент-синтезатор: сводка всех 5 чекеров раунда в ValidationRun.summary ---
   // Внутри synthesizeValidation уже работает retry-цикл и кодовый fallback (degraded: true).
   let synthesizerCost = 0;
@@ -346,6 +376,10 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   );
   await enqueueWrite({ summary });
   emitStep({ step: "synthesizer", status: "done" });
+
+  // Финальный вердикт считается после синтезатора, чтобы dropped[] и стилевые понижения severity
+  // реально отражались на ValidationRun.verdict (при summary.degraded — откат к computeVerdict(checks)).
+  const verdict = computeFinalVerdict(checks, summary);
 
   const cost = Math.max(trackedCost, analyst.cost) + checkerCost + Math.max(synthesizerCost, summary.cost);
   let savedId: string | null;

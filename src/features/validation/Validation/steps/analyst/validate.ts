@@ -3,6 +3,7 @@
 // Битые цитаты не отклоняют паспорт целиком: блок отбрасывается и считается в droppedQuotes;
 // ретрай нужен только когда пустым оказался обязательный блок или сломана форма.
 import { CLAIM_TYPES, NUMBER_KINDS, REPETITION_KINDS, TIMELINE_KINDS } from "../../config/validation.config";
+import { buildParagraphSpans, parseParagraphLabel, type ParagraphSpan } from "./metrics";
 import type {
   ClaimRecord,
   NumberRecord,
@@ -94,15 +95,91 @@ function normalizeWithMap(text: string): { norm: string; map: number[] } {
 export interface QuoteIndex {
   norm: string;
   map: number[];
+  spans: ParagraphSpan[];
+}
+
+export interface ResolvedQuoteSpan {
+  quote: string;
+  start: number;
+  end: number;
+  paragraph: string;
 }
 
 export function buildQuoteIndex(sourceText: string): QuoteIndex {
-  return normalizeWithMap(sourceText);
+  const { norm, map } = normalizeWithMap(sourceText);
+  return { norm, map, spans: buildParagraphSpans(sourceText) };
 }
 
-export function resolveQuote(index: QuoteIndex, sourceText: string, rawQuote: string): string | null {
+function paragraphLabelForOffset(spans: ParagraphSpan[], offset: number): string {
+  if (spans.length === 0) return "P1";
+  const hit = spans.find((s) => offset < s.end) ?? spans[spans.length - 1];
+  return hit.label;
+}
+
+function findQuoteInRange(
+  sourceText: string,
+  rangeStart: number,
+  rangeEnd: number,
+  rawQuote: string,
+  spans: ParagraphSpan[],
+): ResolvedQuoteSpan | null {
+  const slice = sourceText.slice(rangeStart, rangeEnd);
+  const exactIdx = slice.indexOf(rawQuote);
+  if (exactIdx !== -1) {
+    const start = rangeStart + exactIdx;
+    const end = start + rawQuote.length;
+    return { quote: sourceText.slice(start, end), start, end, paragraph: paragraphLabelForOffset(spans, start) };
+  }
+  const trimmed = rawQuote.trim();
+  if (trimmed !== rawQuote) {
+    const trimmedIdx = slice.indexOf(trimmed);
+    if (trimmedIdx !== -1) {
+      const start = rangeStart + trimmedIdx;
+      const end = start + trimmed.length;
+      return { quote: sourceText.slice(start, end), start, end, paragraph: paragraphLabelForOffset(spans, start) };
+    }
+  }
+  const { norm: nq } = normalizeWithMap(trimmed);
+  if (!nq) return null;
+  const sliceNorm = normalizeWithMap(slice);
+  const hay = sliceNorm.norm.toLowerCase();
+  const needle = nq.toLowerCase();
+  const first = hay.indexOf(needle);
+  if (first === -1) return null;
+  const startInSlice = sliceNorm.map[first];
+  const endInSlice = sliceNorm.map[first + needle.length - 1];
+  if (startInSlice === undefined || endInSlice === undefined) return null;
+  const start = rangeStart + startInSlice;
+  const end = rangeStart + endInSlice + 1;
+  return { quote: sourceText.slice(start, end), start, end, paragraph: paragraphLabelForOffset(spans, start) };
+}
+
+// Привязка цитаты с возвратом абсолютных координат [start, end) и фактического абзаца "P1".."Pn".
+// Если задан валидный paragraphHint — ищем сначала внутри границ этого абзаца (даже если та же
+// фраза повторяется в других абзацах текста); при промахе или отсутствии подсказки — мягкий фолбэк
+// по всему тексту (точное вхождение -> уникальное нормализованное вхождение).
+export function resolveQuoteWithSpan(
+  index: QuoteIndex,
+  sourceText: string,
+  rawQuote: string,
+  paragraphHint?: string | null,
+): ResolvedQuoteSpan | null {
   if (!rawQuote || !rawQuote.trim()) return null;
-  if (sourceText.includes(rawQuote)) return rawQuote;
+  const spans = index.spans;
+
+  const hintedNum = parseParagraphLabel(paragraphHint);
+  if (hintedNum !== null && hintedNum >= 1 && hintedNum <= spans.length) {
+    const pSpan = spans[hintedNum - 1];
+    const inParagraph = findQuoteInRange(sourceText, pSpan.start, pSpan.end, rawQuote, spans);
+    if (inParagraph) return inParagraph;
+  }
+
+  const exactIdx = sourceText.indexOf(rawQuote);
+  if (exactIdx !== -1) {
+    const end = exactIdx + rawQuote.length;
+    return { quote: rawQuote, start: exactIdx, end, paragraph: paragraphLabelForOffset(spans, exactIdx) };
+  }
+
   const { norm: nq } = normalizeWithMap(rawQuote.trim());
   if (!nq) return null;
   // Нормализация регистра для поиска привязки (сам фрагмент берём из оригинала).
@@ -111,11 +188,26 @@ export function resolveQuote(index: QuoteIndex, sourceText: string, rawQuote: st
   const first = hay.indexOf(needle);
   if (first === -1) return null;
   const second = hay.indexOf(needle, first + 1);
-  if (second !== -1) return null; // неоднозначно — не гадаем
+  if (second !== -1) return null; // неоднозначно без валидного paragraphHint — не гадаем
   const startOrig = index.map[first];
   const endOrig = index.map[first + needle.length - 1];
   if (startOrig === undefined || endOrig === undefined) return null;
-  return sourceText.slice(startOrig, endOrig + 1);
+  const end = endOrig + 1;
+  return {
+    quote: sourceText.slice(startOrig, end),
+    start: startOrig,
+    end,
+    paragraph: paragraphLabelForOffset(spans, startOrig),
+  };
+}
+
+export function resolveQuote(
+  index: QuoteIndex,
+  sourceText: string,
+  rawQuote: string,
+  paragraphHint?: string | null,
+): string | null {
+  return resolveQuoteWithSpan(index, sourceText, rawQuote, paragraphHint)?.quote ?? null;
 }
 
 function quoteOkResolved(index: QuoteIndex, sourceText: string, quote: string): boolean {

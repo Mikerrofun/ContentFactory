@@ -63,7 +63,6 @@ export interface ValidationDeps {
   loadGuardrails?: () => Promise<{ text: string; version: string }>;
   loadSubAgentsBasePrompt?: () => Promise<{ text: string; version: string }>;
   loadSynthesizerPrompt?: () => Promise<{ text: string; version: string }>;
-  ensembleEnabled?: boolean;
   persistValidationRun?: (
     report: {
       generatedPostId: string | null;

@@ -86,7 +86,6 @@ function passport(): TextPassport {
 const deps = {
   loadCheckerPrompt: async () => ({ text: "STRUCTURE-PROMPT", version: "1" }),
   loadBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
-  ensembleEnabled: false,
 };
 const structConclusion = {
   checkerId: "structure",
@@ -150,15 +149,17 @@ test("checkStructure: system из двух частей base/specific, user бе
     chat,
     deps,
   );
-  assert.equal(result.conclusion.score, 0.72);
+  // x2-ансамбль warn-only: medium+medium -> medium, low+low -> low -> 1 medium + 1 low = 0.68 - 0.02 = 0.66
+  assert.equal(result.conclusion.score, 0.66);
   assert.equal(result.conclusion.issues.length, 2);
   assert.match(result.conclusion.issues[0].reason, /С01 «Разрыв между фрагментами/);
   assert.match(result.conclusion.issues[1].reason, /С05 «Повтор факта/);
   assert.equal(result.conclusion.issues[0].severity, "medium");
+  assert.equal(result.conclusion.issues[1].severity, "low");
   assert.equal(result.conclusion.issues[1].claimId, "C2", "С05 — про конкретное повторное утверждение реестра");
   assert.equal(result.promptVersion, "1");
   assert.equal(result.basePromptVersion, "3");
-  assert.equal(result.attempts, 1);
+  assert.equal(result.attempts, 2);
 });
 
 test("checkStructure: чистый пост -> пустые issues и score 1.0", async () => {
@@ -170,7 +171,7 @@ test("checkStructure: чистый пост -> пустые issues и score 1.0"
   );
   assert.equal(result.conclusion.score, 1.0);
   assert.deepEqual(result.conclusion.issues, []);
-  assert.equal(result.attempts, 1);
+  assert.equal(result.attempts, 2);
 });
 // 2+. Гигиена общая: битая цитата/склейка через многоточие/чужой claimId/severity вне allowlist — дропы;
 // score вне [0,1] — ошибка целиком (ретрай). Severity код не гейтит: high пройдёт валидацию —
@@ -208,18 +209,20 @@ test("validateCheckerAnswer(structure): битая цитата/склейка/�
 });
 
 test("checkStructure: мусор дважды, затем валидный -> попытка 3", async () => {
-  let calls = 0;
-  const chat: ChatFn = async () => {
-    calls += 1;
-    if (calls < 3) return { text: "проза без json", model: "m", fallback: false, cost: 0.01 };
+  let callsA = 0;
+  const chatA: ChatFn = async () => {
+    callsA += 1;
+    if (callsA < 3) return { text: "проза без json", model: "m", fallback: false, cost: 0.01 };
     return { text: JSON.stringify(structConclusion), model: "m", fallback: false, cost: 0.01 };
   };
+  const chatB: ChatFn = async () => ({ text: JSON.stringify(structConclusion), model: "m-b", fallback: false, cost: 0.01 });
   const result = await checkStructure(
     { text: TEXT_STRUCT, passport: passport(), pillar: "PROOF", topic: null, format: null },
-    chat,
-    deps,
+    chatA,
+    { ...deps, chatB },
   );
-  assert.equal(result.attempts, 3);
+  assert.equal(callsA, 3);
+  assert.equal(result.attempts, 4);
   assert.equal(result.conclusion.issues.length, 2);
 });
 

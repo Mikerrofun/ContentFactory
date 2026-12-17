@@ -1,20 +1,14 @@
-// Общий раннер субагентов-чекеров: base-промт субагентов + специфичный промт агента ->
-// (при CHECKER_ENSEMBLE_ENABLED) x2 параллельных прогона на разных моделях -> простое
-// сложение resA.issues + resB.issues кодом -> computeCheckerScore -> заключение.
-// После всех ретраев без валидного заключения раннер БРОСАЕТ (не error-entry): пустых
-// заключений дальше не уходит, а оркестратор/пайплайн изолируют падение шага целиком.
+// Общий раннер субагентов-чекеров: всегда x2-ансамбль (Слот A + Слот B) → Span-Overlap дедуп и агрегация severity.
 import { RETRY_DEFAULTS } from "@/shared/lib/net/with-retry";
 import { extractJsonObject as sharedExtractJsonObject } from "@/shared/lib/extract-json";
-import {
-  CHECKER_ENSEMBLE_ENABLED,
-  SUBAGENTS_BASE_PROMPT_FILE,
-} from "../../config/validation.config";
+import { SUBAGENTS_BASE_PROMPT_FILE } from "../../config/validation.config";
 import { loadValidationFile } from "@/features/validation/lib/load-validation-files";
 import { buildQuoteIndex, type QuoteIndex } from "../analyst/validate";
 import { validateCheckerAnswer } from "./validate";
+import { mergeEnsembleIssues } from "./dedup";
 import { computeCheckerScore } from "./score";
-import type { ChatFn, ChatMessage } from "@/features/generation/BodyGeneration/lib/chat-types";
-import type { CheckerDeps, CheckerEntry, CheckerIssue, CheckerResult } from "./types";
+import type { ChatFn, ChatMessage } from "@/shared/lib/llm";
+import type { CheckerDeps, CheckerEntry, CheckerResult, LocatedCheckerIssue } from "./types";
 
 // CheckerEntry реэкспортируется для обратной совместимости импортов шага groundedness.
 export type { CheckerEntry };
@@ -40,7 +34,7 @@ async function defaultLoadBasePrompt(): Promise<{ text: string; version: string 
 }
 
 interface SingleRunOutput {
-  issues: CheckerIssue[];
+  located: LocatedCheckerIssue[];
   model: string;
   cost: number;
   attempts: number;
@@ -89,7 +83,7 @@ async function runSingleAttemptCycle(params: {
     lastDropped = verdict.droppedQuotes;
     if (verdict.ok) {
       return {
-        issues: verdict.value.issues,
+        located: verdict.value.located,
         model,
         cost: totalCost,
         attempts: attempt,
@@ -113,13 +107,10 @@ export async function runChecker(
   if (!chat) throw new Error(`${input.checkerId}: chat обязателен`);
   const loadBase = deps.loadBasePrompt ?? defaultLoadBasePrompt;
   const extract = deps.extractJsonObject ?? sharedExtractJsonObject;
-  const useEnsemble = deps.ensembleEnabled ?? CHECKER_ENSEMBLE_ENABLED;
 
-  // Промты грузятся один раз до цикла; нет строки в ValidationFiles — ошибка шага
-  // (фолбэка в коде нет, как у аналитика).
   const base = await loadBase();
   const specific = await input.loadCheckerPrompt();
-  // Третья часть system — только у compliance (полный GUARDRAILS между base и специфичным).
+
   const extra = input.loadExtraSystem ? await input.loadExtraSystem() : null;
   const system = extra
     ? `${base.text}\n\n---\n\n${extra.text}\n\n---\n\n${specific.text}`
@@ -127,32 +118,7 @@ export async function runChecker(
 
   const quoteIndex = buildQuoteIndex(input.text);
 
-  if (!useEnsemble) {
-    const single = await runSingleAttemptCycle({
-      label: input.checkerId,
-      system,
-      buildMessages: input.buildMessages,
-      text: input.text,
-      claimIds: input.claimIds,
-      quoteIndex,
-      chat,
-      extract,
-    });
-    return {
-      conclusion: {
-        score: computeCheckerScore(input.checkerId, single.issues),
-        issues: single.issues,
-      },
-      model: single.model,
-      cost: single.cost,
-      promptVersion: specific.version,
-      basePromptVersion: base.version,
-      attempts: single.attempts,
-      droppedQuotes: single.droppedQuotes,
-    };
-  }
-
-  // x2-ансамбль: два параллельных прогона (Слот A и Слот B), простое сложение находок кодом.
+  // x2-ансамбль: два параллельных прогона (Слот A и Слот B), Span-Overlap дедуп и агрегация severity.
   const chatB = deps.chatB ?? chat;
 
   const [resA, resB] = await Promise.all([
@@ -178,7 +144,7 @@ export async function runChecker(
     }),
   ]);
 
-  const mergedIssues = [...resA.issues, ...resB.issues];
+  const mergedIssues = mergeEnsembleIssues(input.checkerId, input.text, resA.located, resB.located);
 
   return {
     conclusion: {

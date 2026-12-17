@@ -1,6 +1,6 @@
 // Строгая программная проверка ответа синтезатора с Loss-Check (100% покрытие без потерь).
 // Любое нарушение контракта отклоняется и уходит на программный retry с точным текстом ошибки.
-import { HARD_CHECKERS, SEVERITIES } from "../../config/validation.config";
+import { HARD_CHECKERS, SAFETY_CHECKERS, SEVERITIES } from "../../config/validation.config";
 import { buildQuoteIndex, resolveQuote, type QuoteIndex } from "../analyst/validate";
 import type { Severity } from "../checkers/types";
 import type { PreparedSynthesizerIssue, SynthesizedDropped, SynthesizedIssue } from "./types";
@@ -16,6 +16,7 @@ export type SynthesizerValidation =
 
 const SEVERITY_SET = new Set<string>(SEVERITIES);
 const HARD_SET = new Set<string>(HARD_CHECKERS);
+const SAFETY_SET = new Set<string>(SAFETY_CHECKERS);
 const SEVERITY_RANK: Record<Severity, number> = { low: 1, medium: 2, high: 3 };
 
 type Raw = Record<string, unknown>;
@@ -76,7 +77,7 @@ export function validateSynthesizerAnswer(
 
     const rawQuote = typeof item.quote === "string" ? item.quote : "";
     if (!rawQuote.trim()) return fail(`${prefix}: отсутствует quote`);
-    const resolvedQuote = resolveQuote(qIndex, sourceText, rawQuote);
+    const resolvedQuote = resolveQuote(qIndex, sourceText, rawQuote, paragraph);
     if (!resolvedQuote) {
       return fail(`${prefix}: quote не найдена дословно в тексте поста ("${rawQuote.slice(0, 60)}")`);
     }
@@ -123,9 +124,14 @@ export function validateSynthesizerAnswer(
       return fail(`${prefix}: недопустимый severity "${String(item.severity)}"`);
     }
     const severity = severityRaw as Severity;
-    const maxInputRank = Math.max(...sourceEntries.map((e) => SEVERITY_RANK[e.severity]));
-    if (SEVERITY_RANK[severity] < maxInputRank) {
-      return fail(`${prefix}: severity "${severity}" занижен относительно входных замечаний из sourceIds`);
+    // Запрет на понижение severity действует только для Safety-чекеров (groundedness, compliance);
+    // для чисто стилевых замечаний (voice_tone, ai_tells, structure) синтезатору разрешено понижать severity.
+    const safetyEntries = sourceEntries.filter((e) => SAFETY_SET.has(e.checkerId));
+    if (safetyEntries.length > 0) {
+      const maxSafetyRank = Math.max(...safetyEntries.map((e) => SEVERITY_RANK[e.severity]));
+      if (SEVERITY_RANK[severity] < maxSafetyRank) {
+        return fail(`${prefix}: severity "${severity}" занижен относительно входных замечаний groundedness/compliance из sourceIds`);
+      }
     }
     const hasHardChecker = checkers.some((ch) => HARD_SET.has(ch));
     if (severity === "high" && !hasHardChecker) {

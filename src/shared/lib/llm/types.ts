@@ -1,0 +1,59 @@
+// Общие типы чат-сообщений и параметров OpenRouter для всего проекта.
+import type { ModelCase, ProviderRoute } from "@/config/model-registry";
+
+export type ChatRole = "system" | "user" | "assistant";
+
+export interface ChatMessage {
+  role: ChatRole;
+  content: string;
+}
+
+export interface ChatTextOptions {
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  signal?: AbortSignal;
+  // Маршрут к провайдеру OpenRouter (пин дешёвого провайдера).
+  provider?: ProviderRoute;
+  // JSON-режим OpenRouter: модель обязана вернуть валидный JSON-объект.
+  responseFormat?: { type: "json_object" };
+  // Таймауты SSE-стрима: ожидание первого реального токена (TTFT) и тишины между токенами (Idle).
+  ttftTimeoutMs?: number;
+  idleTimeoutMs?: number;
+  // Override API-ключа (например, OPENROUTER_API_KEY_EVALKIT для Retrieval Eval Kit).
+  apiKey?: string;
+}
+
+// Результат LLM-вызова + фактически использованная модель.
+export interface ChatResult {
+  text: string;
+  model: string;
+  fallback: boolean;
+  // Стоимость вызова (USD; free-модель → 0/undefined).
+  cost?: number;
+}
+
+// DI-функция chat (мок для тестов).
+export type ChatFn = (messages: ChatMessage[]) => Promise<ChatResult>;
+
+export interface ChatDeps {
+  primary?: ChatFn;
+  fallback?: ChatFn;
+  temperature?: number;
+  maxTokens?: number;
+  model?: string;
+  fallbackModel?: string;
+  // Общий дедлайн/отмена прогона: пробрасывается в fetch (AbortSignal).
+  signal?: AbortSignal;
+  // Кейс из реестра (fallback-модель + провайдер). По умолчанию "generation".
+  case?: ModelCase;
+  // Override попыток withRetry (тесты); без него — RETRY_DEFAULTS.attempts.
+  retryAttempts?: number;
+  // JSON-режим OpenRouter (пробрасывается во все модели кейса).
+  responseFormat?: { type: "json_object" };
+  // Таймауты SSE-стрима OpenRouter (пробрасываются во все модели кейса).
+  ttftTimeoutMs?: number;
+  idleTimeoutMs?: number;
+  // Override API-ключа (пробрасывается в chatText).
+  apiKey?: string;
+}

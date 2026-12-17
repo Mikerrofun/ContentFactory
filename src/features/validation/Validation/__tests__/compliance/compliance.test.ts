@@ -51,7 +51,6 @@ function passport(): TextPassport {
 const deps = {
   loadCheckerPrompt: async () => ({ text: "SPECIFIC-PROMPT", version: "1" }),
   loadBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
-  ensembleEnabled: false,
   loadGuardrails: async () => ({ text: "GUARDRAILS-TEXT", version: "4" }),
 };
 
@@ -98,7 +97,7 @@ test("checkCompliance: system из трёх частей в порядке base/
   assert.equal(result.conclusion.issues[1].claimId, undefined, "обесценивание без привязки к реестру — допустимо");
   assert.equal(result.promptVersion, "1");
   assert.equal(result.basePromptVersion, "3");
-  assert.equal(result.attempts, 1);
+  assert.equal(result.attempts, 2);
 });
 
 // 2. Гигиена валидатора общая с groundedness: битая цитата/чужой claimId/severity — дропы.
@@ -127,18 +126,20 @@ test("validateCheckerAnswer(compliance): битая цитата/чужой clai
 
 // 3. Retry общий: мусор дважды, затем валидный JSON -> успех на попытке 3; всегда мусор -> throw.
 test("checkCompliance: мусор дважды, затем валидный -> попытка 3", async () => {
-  let calls = 0;
-  const chat: ChatFn = async () => {
-    calls += 1;
-    if (calls < 3) return { text: "проза без json", model: "m", fallback: false, cost: 0.01 };
+  let callsA = 0;
+  const chatA: ChatFn = async () => {
+    callsA += 1;
+    if (callsA < 3) return { text: "проза без json", model: "m", fallback: false, cost: 0.01 };
     return { text: JSON.stringify(promiseConclusion), model: "m", fallback: false, cost: 0.01 };
   };
+  const chatB: ChatFn = async () => ({ text: JSON.stringify(promiseConclusion), model: "m-b", fallback: false, cost: 0.01 });
   const result = await checkCompliance(
     { text: TEXT, passport: passport(), pillar: "PROOF", topic: null, format: null },
-    chat,
-    deps,
+    chatA,
+    { ...deps, chatB },
   );
-  assert.equal(result.attempts, 3);
+  assert.equal(callsA, 3);
+  assert.equal(result.attempts, 4);
 });
 
 test("checkCompliance: всегда мусор -> throw после всех попыток", async () => {
@@ -169,7 +170,9 @@ test("computeVerdict(compliance): high(hard)->fail при 0.9, medium->warn, ч�
     checkerId: "compliance", round: 1, score: 0.9, issues: [], metrics: {}, model: "m", cost: 0,
     promptVersion: "1", basePromptVersion: "1", attempts: 1, droppedQuotes: 0, error: null, ...over,
   });
-  assert.equal(computeVerdict([mk({ issues: [{ quote: "q", reason: "r", severity: "medium" }] })]), "warn");
+  // После калибровки 1 medium при score >= 0.70 больше не форсирует warn; warn — при score < 0.70.
+  assert.equal(computeVerdict([mk({ issues: [{ quote: "q", reason: "r", severity: "medium" }] })]), "pass");
+  assert.equal(computeVerdict([mk({ score: 0.65, issues: [{ quote: "q", reason: "r", severity: "medium" }] })]), "warn");
   assert.equal(computeVerdict([mk({})]), "pass");
 });
 
@@ -257,7 +260,6 @@ test("runValidation: groundedness + compliance + voice_tone + ai_tells + structu
       loadStructurePrompt: async () => ({ text: "STRUCTURE-PROMPT", version: "1" }),
       loadGuardrails: async () => ({ text: "GUARDRAILS-TEXT", version: "4" }),
       loadSubAgentsBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
-      ensembleEnabled: false,
       persistValidationRun: async (report) => {
         persistedChecks = report.checks;
         persistedVerdict = report.verdict;

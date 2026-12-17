@@ -1,6 +1,11 @@
 // Константы этапа Validation (главный аналитик).
 // Текста промпта и константы его версии здесь нет: единственный источник — строка
 // ValidationFiles (см. AnalyticAgentPlan §2/§5); loader возвращает { text, version }.
+export {
+  HARD_CHECKERS,
+  VERDICT_FAIL_BELOW,
+  VERDICT_WARN_BELOW,
+} from "@/shared/lib/validation/verdict";
 
 // Имя строки промпта аналитика в таблице ValidationFiles.
 export const ANALYST_PROMPT_FILE = "Validation_Analyst_Prompt";
@@ -102,19 +107,24 @@ export const SYNTHESIZER_CHECKER_PRIORITY = [
 // Закрытый словарь severity находок чекеров (whitelist валидатора + подсказка в промте).
 export const SEVERITIES = ["high", "medium", "low"] as const;
 
-// Пороги вердикта кодом (ValidationPlan §3.1): fail < 0.3 ≤ warn < 0.7 ≤ pass.
-// Стартовые, калибруются в Shadow по данным §8.
-export const VERDICT_FAIL_BELOW = 0.3;
-export const VERDICT_WARN_BELOW = 0.7;
+// Увеличенный TTFT-таймаут SSE-стрима (мс) для шагов с тяжёлым входом (~50 КБ бандла у groundedness и полный паспорт у analyst).
+export const LARGE_INPUT_STREAM_TTFT_MS = 60_000;
 
-// Hard-чекеры: high-находка любого из них сразу даёт вердикт fail,
-// даже если остальные score высокие (ValidationPlan §3.1).
-// ai_tells добавлен решением владельца 16.12.2026: ИИ-паттерны в тексте — брак высокой тяжести,
-// поэтому для него разрешён high (voice_tone/structure остаются warn-only без high).
-export const HARD_CHECKERS = ["groundedness", "compliance", "ai_tells"] as const;
+// Safety / фактические чекеры: режим Safety-Union в x2-ансамбле (одиночный high сохраняется,
+// синтезатору запрещено занижать их severity).
+export const SAFETY_CHECKERS = ["groundedness", "compliance"] as const;
 
-// x2-ансамбль чекеров (сложение находок двух моделей кодом).
-export const CHECKER_ENSEMBLE_ENABLED = process.env.CHECKER_ENSEMBLE_ENABLED !== "false";
+// Warn-only стилевые чекеры: потолок severity = medium (high запрещён контрактом).
+export const WARN_ONLY_CHECKERS = ["voice_tone", "structure"] as const;
+
+// Пороги Span-Overlap дедупликации x2-ансамбля между Слотом A и Слотом B:
+// containment ловит подстроку внутри более длинной цитаты, IoU — сдвинутые границы одной фразы.
+export const ENSEMBLE_OVERLAP_CONTAINMENT_MIN = 0.5;
+export const ENSEMBLE_OVERLAP_IOU_MIN = 0.35;
+
+// Регулярное выражение для распознавания явного маркера M20/М20 (остатки LLM-чата) в ai_tells:
+// единственное исключение среди стилевых маркеров, где одиночной модели разрешён high.
+export const AI_TELLS_M20_PATTERN = /(?:^|[^A-Za-zА-Яа-яЁё0-9])[MМ]20(?![0-9])/i;
 
 // Порог «тонкого» паспорта (v3; смягчён 15.12.2026 решением владельца): если утверждений
 // меньше 90% от числа абзацев, попытка считается неполной и идёт на повтор с подсказкой

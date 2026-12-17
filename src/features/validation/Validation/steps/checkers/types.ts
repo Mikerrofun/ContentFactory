@@ -6,15 +6,28 @@ import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types
 
 export type Severity = (typeof SEVERITIES)[number];
 
-// Одна находка чекера. reason — полное объяснение 4–6+ предложений (единый стиль субагентов
-// задаёт Validation_SubAgents_Base_Prompt); отдельного поля-подсказки нет, как исправлять —
-// часть того же объяснения. claimId — якорь утверждения паспорта claims[] (код аналитика);
-// поле необязательно в форме, обязательно по смыслу у находок про утверждение реестра.
+// Символьные границы цитаты в исходном тексте поста [start, end).
+// Используются служебно внутри run-checker/dedup для Span-Overlap дедупа и не попадают в UI/БД.
+export interface QuoteSpan {
+  start: number;
+  end: number;
+}
+
+// Одна находка чекера. reason — самодостаточное объяснение сути и механизма проблемы
+// (единый стиль субагентов задаёт Validation_SubAgents_Base_Prompt); claimId — якорь
+// утверждения паспорта claims[] (код аналитика).
 export interface CheckerIssue {
   quote: string;
+  paragraph?: string;
   claimId?: string;
   reason: string;
   severity: Severity;
+  agreedByBoth?: boolean;
+}
+
+// Служебное расширение CheckerIssue с точными координатами цитаты для Span-Overlap дедупа.
+export interface LocatedCheckerIssue extends CheckerIssue {
+  span: QuoteSpan;
 }
 
 // Заключение чекера после валидации формы: то, что вернула модель (кроме служебного checkerId).
@@ -60,5 +73,4 @@ export interface CheckerDeps {
   extractJsonObject?: (raw: string) => string | null;
   chat?: ChatFn;
   chatB?: ChatFn;
-  ensembleEnabled?: boolean;
 }

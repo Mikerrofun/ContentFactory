@@ -1,4 +1,5 @@
 import { ChevronRight } from "lucide-react";
+import { computeSingleCheckerVerdict } from "@/shared/lib/validation/verdict";
 import type { CheckerConclusionView, ValidationVerdict } from "../../model/types";
 import { formatCost, VALIDATION_STEP_LABELS } from "../../config";
 import { Badge } from "../common/Badge";
@@ -9,20 +10,7 @@ const VERDICT_TONE: Record<ValidationVerdict, "green" | "amber" | "red"> = {
   fail: "red",
 };
 
-const HARD_CHECKERS = new Set(["groundedness", "compliance", "ai_tells"]);
-const VERDICT_FAIL_BELOW = 0.3;
-const VERDICT_WARN_BELOW = 0.7;
-
-export function computeSingleCheckerVerdict(check: CheckerConclusionView): ValidationVerdict | null {
-  if (check.score == null) return null;
-  if (check.score < VERDICT_FAIL_BELOW) return "fail";
-  if (HARD_CHECKERS.has(check.checkerId) && check.issues?.some((i) => i.severity === "high")) return "fail";
-  if (check.score < VERDICT_WARN_BELOW) return "warn";
-  if (check.issues?.some((i) => i.severity === "medium")) return "warn";
-  return "pass";
-}
-
-export { VERDICT_TONE };
+export { computeSingleCheckerVerdict, VERDICT_TONE };
 
 const SEVERITY_TONE = {
   high: "red",
@@ -84,6 +72,8 @@ export function CheckerDetails({
               <Badge tone={SEVERITY_TONE[issue.severity]} className="uppercase">
                 {issue.severity}
               </Badge>
+              {issue.paragraph ? <Badge tone="neutral">{issue.paragraph}</Badge> : null}
+              {issue.agreedByBoth ? <Badge tone="blue">x2</Badge> : null}
               {issue.claimId ? <Badge tone="neutral">{issue.claimId}</Badge> : null}
               <blockquote className="min-w-0 break-words border-l-2 border-primary/40 pl-3 font-display text-sm italic leading-relaxed text-ink">
                 «{issue.quote}»

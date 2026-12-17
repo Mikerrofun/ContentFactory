@@ -289,19 +289,19 @@ async function runPostCheckers(target: BestTarget): Promise<CalibrationPostResul
 
   const results = await Promise.all([
     runOne(COMPLIANCE_CHECKER_ID, "compliance", COMPLIANCE_MAX_TOKENS, COMPLIANCE_STEP_TIMEOUT_MS, async (chatA, chatB) => {
-      const res = await checkCompliance(checkerInput, chatA, { chatB, ensembleEnabled }, 1);
+      const res = await checkCompliance(checkerInput, chatA, { chatB }, 1);
       return complianceEntry(1, res);
     }),
     runOne(VOICE_TONE_CHECKER_ID, "voice_tone", VOICE_TONE_MAX_TOKENS, VOICE_TONE_STEP_TIMEOUT_MS, async (chatA, chatB) => {
-      const res = await checkVoiceTone(checkerInput, chatA, { chatB, ensembleEnabled }, 1);
+      const res = await checkVoiceTone(checkerInput, chatA, { chatB }, 1);
       return voiceToneEntry(1, res);
     }),
     runOne(AI_TELLS_CHECKER_ID, "ai_tells", AI_TELLS_MAX_TOKENS, AI_TELLS_STEP_TIMEOUT_MS, async (chatA, chatB) => {
-      const res = await checkAiTells(checkerInput, chatA, { chatB, ensembleEnabled }, 1);
+      const res = await checkAiTells(checkerInput, chatA, { chatB }, 1);
       return aiTellsEntry(1, res);
     }),
     runOne(STRUCTURE_CHECKER_ID, "structure", STRUCTURE_MAX_TOKENS, STRUCTURE_STEP_TIMEOUT_MS, async (chatA, chatB) => {
-      const res = await checkStructure(checkerInput, chatA, { chatB, ensembleEnabled }, 1);
+      const res = await checkStructure(checkerInput, chatA, { chatB }, 1);
       return structureEntry(1, res);
     }),
   ]);

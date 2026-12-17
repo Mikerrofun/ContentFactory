@@ -12,7 +12,6 @@ const TEXT = "Первый абзац про доход 500 000 рублей.\n\
 const baseDeps = {
   loadBasePrompt: async () => ({ text: "BASE", version: "4" }),
   loadCheckerPrompt: async () => ({ text: "CHECKER", version: "2" }),
-  ensembleEnabled: true,
 };
 
 test("runChecker (ensemble): оба прогона чистые -> score 1.0, пустые issues, costA + costB", async () => {
@@ -48,11 +47,11 @@ test("runChecker (ensemble): оба прогона чистые -> score 1.0, п
   assert.equal(result.model, "model-a + model-b");
 });
 
-test("runChecker (ensemble): есть находки -> простое сложение issuesA + issuesB кодом, суммирует cost, считает score кодом", async () => {
+test("runChecker (ensemble): независимые находки A и B не схлопываются, ai_tells понижает одиночный не-M20 medium до low", async () => {
   const chatA: ChatFn = async () => ({
     text: JSON.stringify({
       checkerId: "ai_tells",
-      issues: [{ quote: "доход 500 000 рублей", reason: "находка A", severity: "medium" }],
+      issues: [{ quote: "доход 500 000 рублей", paragraph: "P1", reason: "находка A", severity: "medium" }],
     }),
     model: "deepseek-1214",
     fallback: false,
@@ -61,7 +60,7 @@ test("runChecker (ensemble): есть находки -> простое слож�
   const chatB: ChatFn = async () => ({
     text: JSON.stringify({
       checkerId: "ai_tells",
-      issues: [{ quote: "без воды и без гарантий", reason: "находка B", severity: "low" }],
+      issues: [{ quote: "без воды и без гарантий", paragraph: "P2", reason: "находка B", severity: "low" }],
     }),
     model: "glm-5.3",
     fallback: false,
@@ -83,15 +82,187 @@ test("runChecker (ensemble): есть находки -> простое слож�
 
   assert.equal(result.conclusion.issues.length, 2);
   assert.equal(result.conclusion.issues[0].reason, "находка A");
+  assert.equal(result.conclusion.issues[0].severity, "low", "одиночный не-M20 medium в ai_tells понижается до low");
+  assert.equal(result.conclusion.issues[0].agreedByBoth, false);
   assert.equal(result.conclusion.issues[1].reason, "находка B");
-  // ai_tells (строгий профиль): 1 medium + 1 low -> 0.65 - 0.06 = 0.59
-  assert.equal(result.conclusion.score, 0.59);
+  assert.equal(result.conclusion.issues[1].severity, "low");
+  assert.equal(result.conclusion.issues[1].agreedByBoth, false);
+  // Калиброванный ai_tells: 2 low -> 1.0 - 0.06 * 2 = 0.88
+  assert.equal(result.conclusion.score, 0.88);
   assert.ok(Math.abs(result.cost - 0.03) < 1e-9);
   assert.equal(result.model, "deepseek-1214 + glm-5.3");
 
   const entry = toCheckerEntry({ checkerId: "ai_tells", round: 1 }, result);
-  assert.equal(entry.score, 0.59);
+  assert.equal(entry.score, 0.88);
   assert.equal(entry.model, "deepseek-1214 + glm-5.3");
+});
+
+test("runChecker (ensemble): Span-Overlap (точное совпадение + containment >= 0.5) схлопывает пары с agreedByBoth=true и сохранением обоих reason; независимые в одном абзаце не сливаются", async () => {
+  const paraText =
+    "Если алкоголь имеет место в вашей жизни, пора остановиться и принять взвешенное решение сегодня.";
+
+  const chatA: ChatFn = async () => ({
+    text: JSON.stringify({
+      checkerId: "voice_tone",
+      issues: [
+        { quote: "алкоголь имеет место", paragraph: "P1", reason: "Причина A1: канцелярит", severity: "low" },
+        { quote: "принять взвешенное решение", paragraph: "P1", reason: "Причина A2: отдельный фрагмент", severity: "medium" },
+      ],
+    }),
+    model: "m-a",
+    fallback: false,
+    cost: 0.01,
+  });
+  const chatB: ChatFn = async () => ({
+    text: JSON.stringify({
+      checkerId: "voice_tone",
+      issues: [
+        { quote: "Если алкоголь имеет место в вашей жизни", paragraph: "P1", reason: "Причина B1: глагол-костыль", severity: "low" },
+      ],
+    }),
+    model: "m-b",
+    fallback: false,
+    cost: 0.01,
+  });
+
+  const result = await runChecker(
+    {
+      checkerId: "voice_tone",
+      round: 1,
+      text: paraText,
+      claimIds: new Set(),
+      loadCheckerPrompt: baseDeps.loadCheckerPrompt,
+      buildMessages: () => [{ role: "user", content: "check" }],
+    },
+    chatA,
+    { ...baseDeps, chatB },
+  );
+
+  assert.equal(result.conclusion.issues.length, 2, "подстрока схлопнулась, независимая цитата в том же абзаце сохранена отдельно");
+  const [merged, single] = result.conclusion.issues;
+  assert.equal(merged.agreedByBoth, true);
+  assert.equal(merged.quote, "Если алкоголь имеет место в вашей жизни");
+  assert.equal(merged.paragraph, "P1");
+  assert.equal(merged.severity, "low", "voice_tone: low + low остаётся low (без искусственного надувания)");
+  assert.match(merged.reason, /Причина A1: канцелярит/);
+  assert.match(merged.reason, /Причина B1: глагол-костыль/);
+
+  assert.equal(single.agreedByBoth, false);
+  assert.equal(single.quote, "принять взвешенное решение");
+  assert.equal(single.severity, "low", "voice_tone: одиночный medium понижается до low");
+});
+
+test("runChecker (ensemble): матрица severity — Safety-Union (groundedness/compliance), ai_tells (М01–М19 vs M20) и warn-only (voice_tone/structure)", async () => {
+  const mkRun = async (
+    checkerId: string,
+    issuesA: Array<{ quote: string; reason: string; severity: string }>,
+    issuesB: Array<{ quote: string; reason: string; severity: string }>,
+  ) =>
+    runChecker(
+      {
+        checkerId,
+        round: 1,
+        text: TEXT,
+        claimIds: new Set(),
+        loadCheckerPrompt: baseDeps.loadCheckerPrompt,
+        buildMessages: () => [{ role: "user", content: "check" }],
+      },
+      async () => ({ text: JSON.stringify({ checkerId, issues: issuesA }), model: "a", fallback: false, cost: 0 }),
+      {
+        ...baseDeps,
+        chatB: async () => ({ text: JSON.stringify({ checkerId, issues: issuesB }), model: "b", fallback: false, cost: 0 }),
+      },
+    );
+
+  // 1. Safety-Union (groundedness/compliance): одиночный high -> high, low+low -> low, medium+medium -> medium
+  const gSingleHigh = await mkRun(
+    "groundedness",
+    [{ quote: "доход 500 000 рублей", reason: "нет в бандле", severity: "high" }],
+    [],
+  );
+  assert.equal(gSingleHigh.conclusion.issues[0].severity, "high");
+  assert.equal(gSingleHigh.conclusion.issues[0].agreedByBoth, false);
+
+  const cPairLow = await mkRun(
+    "compliance",
+    [{ quote: "доход 500 000 рублей", reason: "rA", severity: "low" }],
+    [{ quote: "доход 500 000 рублей", reason: "rB", severity: "low" }],
+  );
+  assert.equal(cPairLow.conclusion.issues[0].severity, "low");
+  assert.equal(cPairLow.conclusion.issues[0].agreedByBoth, true);
+
+  const cPairMed = await mkRun(
+    "compliance",
+    [{ quote: "доход 500 000 рублей", reason: "rA", severity: "medium" }],
+    [{ quote: "доход 500 000 рублей", reason: "rB", severity: "medium" }],
+  );
+  assert.equal(cPairMed.conclusion.issues[0].severity, "medium");
+
+  // 2. ai_tells (М01–М19): low+low -> low, low+medium -> medium, medium+medium -> high, одиночный не-M20 high -> low
+  const aiLowLow = await mkRun(
+    "ai_tells",
+    [{ quote: "доход 500 000 рублей", reason: "М01 контраст", severity: "low" }],
+    [{ quote: "доход 500 000 рублей", reason: "М01 контраст", severity: "low" }],
+  );
+  assert.equal(aiLowLow.conclusion.issues[0].severity, "low");
+
+  const aiLowMed = await mkRun(
+    "ai_tells",
+    [{ quote: "доход 500 000 рублей", reason: "М01 контраст", severity: "low" }],
+    [{ quote: "доход 500 000 рублей", reason: "М01 контраст", severity: "medium" }],
+  );
+  assert.equal(aiLowMed.conclusion.issues[0].severity, "medium");
+
+  const aiMedMed = await mkRun(
+    "ai_tells",
+    [{ quote: "доход 500 000 рублей", reason: "М04 разгон", severity: "medium" }],
+    [{ quote: "доход 500 000 рублей", reason: "М04 разгон", severity: "medium" }],
+  );
+  assert.equal(aiMedMed.conclusion.issues[0].severity, "high");
+
+  const aiSingleNonM20High = await mkRun(
+    "ai_tells",
+    [{ quote: "доход 500 000 рублей", reason: "М04 разгон", severity: "high" }],
+    [],
+  );
+  assert.equal(aiSingleNonM20High.conclusion.issues[0].severity, "low", "одиночный high не по M20 трактуется как medium -> понижается до low");
+
+  // 3. ai_tells (явный M20): одиночный high сохраняется как high
+  const aiSingleM20 = await mkRun(
+    "ai_tells",
+    [{ quote: "доход 500 000 рублей", reason: "М20 «Остатки чата»: фраза ассистента", severity: "high" }],
+    [],
+  );
+  assert.equal(aiSingleM20.conclusion.issues[0].severity, "high");
+
+  // 4. warn-only (voice_tone / structure): low+low -> low, low+medium -> medium, medium+medium -> medium (никогда не high), одиночный medium -> low
+  const stLowLow = await mkRun(
+    "structure",
+    [{ quote: "доход 500 000 рублей", reason: "С01 разрыв", severity: "low" }],
+    [{ quote: "доход 500 000 рублей", reason: "С01 разрыв", severity: "low" }],
+  );
+  assert.equal(stLowLow.conclusion.issues[0].severity, "low");
+
+  const stLowMed = await mkRun(
+    "structure",
+    [{ quote: "доход 500 000 рублей", reason: "С01 разрыв", severity: "low" }],
+    [{ quote: "доход 500 000 рублей", reason: "С01 разрыв", severity: "medium" }],
+  );
+  assert.equal(stLowMed.conclusion.issues[0].severity, "medium");
+
+  const stMedMed = await mkRun(
+    "structure",
+    [{ quote: "доход 500 000 рублей", reason: "С01 разрыв", severity: "medium" }],
+    [{ quote: "доход 500 000 рублей", reason: "С01 разрыв", severity: "medium" }],
+  );
+  assert.equal(stMedMed.conclusion.issues[0].severity, "medium", "warn-only чекер никогда не получает high");
+
+  const vtSingleMed = await mkRun(
+    "voice_tone",
+    [{ quote: "доход 500 000 рублей", reason: "канцелярит", severity: "medium" }],
+    [],
+  );
+  assert.equal(vtSingleMed.conclusion.issues[0].severity, "low");
 });
 
 test("runChecker (ensemble): падение одного из прогонов роняет чекер", async () => {
@@ -162,6 +333,7 @@ test("runValidation: параллельный запуск 5 чекеров, ф�
 
   const startedSteps: string[] = [];
   let recordedCost = 0;
+  let basePromptCalls = 0;
 
   const chatOk: ChatFn = async (messages) => {
     const sys = messages[0].content;
@@ -184,7 +356,10 @@ test("runValidation: параллельный запуск 5 чекеров, ф�
     {
       chat: chatOk,
       loadAnalystPrompt: async () => ({ text: "ANALYST", version: "1" }),
-      loadSubAgentsBasePrompt: async () => ({ text: "BASE", version: "4" }),
+      loadSubAgentsBasePrompt: async () => {
+        basePromptCalls += 1;
+        return { text: "BASE", version: "4" };
+      },
       loadGroundednessPrompt: async () => ({ text: "G", version: "1" }),
       loadCompliancePrompt: async () => ({ text: "C", version: "1" }),
       loadVoiceTonePrompt: async () => ({ text: "V", version: "1" }),
@@ -206,6 +381,7 @@ test("runValidation: параллельный запуск 5 чекеров, ф�
 
   assert.equal(out.error, null);
   assert.equal(out.verdict, "pass");
+  assert.equal(basePromptCalls, 1, "Validation_SubAgents_Base_Prompt должен грузиться ровно один раз на прогон");
   assert.deepEqual(
     out.checks.map((c) => c.checkerId),
     ["groundedness", "compliance", "voice_tone", "ai_tells", "structure"],

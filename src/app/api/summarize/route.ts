@@ -1,7 +1,9 @@
 // POST /api/summarize — микро-summary текста для фронта (блок Judge).
 // Фича фронта: самодостаточна, НЕ входит в основную систему (реестр моделей/генерацию).
 // Модель и провайдер прибиты здесь (хардкод): GLM-5.3-flash на wafer/us → relace/fp4.
-// В БД ничего не пишет — чистый stateless-вызов LLM.
+// В БД ничего не пишет — чистый stateless-вызов LLM через общий SSE-транспорт.
+import { chatText } from "@/shared/lib/llm";
+
 const MODEL = "z-ai/glm-5.3-flash";
 const PROVIDER = { order: ["wafer/us", "relace/fp4"], allow_fallbacks: false };
 const MAX_INPUT_CHARS = 6000;
@@ -10,10 +12,6 @@ const TIMEOUT_MS = 30000;
 
 const SYSTEM_PROMPT =
   "Ты — редактор. Сожми объяснение в 1–2 коротких предложения по-русски. Только суть, без воды, оценок и повторов.";
-
-interface OpenRouterChatResponse {
-  choices?: Array<{ message?: { content?: string | null } }>;
-}
 
 export async function POST(req: Request) {
   let text = "";
@@ -25,30 +23,25 @@ export async function POST(req: Request) {
   }
   if (!text.trim()) return Response.json({ summary: "" });
 
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) return Response.json({ summary: "" });
+  if (!process.env.OPENROUTER_API_KEY) return Response.json({ summary: "" });
 
-  const baseUrl = process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1";
   try {
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await chatText(
+      [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: text.slice(0, MAX_INPUT_CHARS) },
+      ],
+      {
         model: MODEL,
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: text.slice(0, MAX_INPUT_CHARS) },
-        ],
         temperature: 0,
-        max_tokens: MAX_TOKENS,
+        maxTokens: MAX_TOKENS,
         provider: PROVIDER,
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (!res.ok) return Response.json({ summary: "" });
-    const json = (await res.json()) as OpenRouterChatResponse;
-    const summary = json.choices?.[0]?.message?.content?.trim() ?? "";
-    return Response.json({ summary });
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        ttftTimeoutMs: TIMEOUT_MS,
+        idleTimeoutMs: TIMEOUT_MS,
+      },
+    );
+    return Response.json({ summary: res.text.trim() });
   } catch {
     return Response.json({ summary: "" });
   }

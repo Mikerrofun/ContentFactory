@@ -3,6 +3,7 @@
 // В БД ничего не пишет — чистый stateless-вызов LLM. На вход — два id прогонов;
 // сервер сам собирает полные дампы из БД (как «копировать карточку») и сравнивает.
 import { getRunFromDb, serializeRunForCompare } from "@/features/pipeline-run/server/run-from-db";
+import { chatText } from "@/shared/lib/llm";
 
 const MODEL = "z-ai/glm-5.3-flash";
 // allow_fallbacks: true — вызов тяжёлый, при недоступности wafer/us и relace/fp4
@@ -22,10 +23,6 @@ const SYSTEM_PROMPT = [
   "5. Итог: какой прогон лучше и почему; что стоит поправить.",
   "Пиши по делу, без воды. Если данных по какому-то шагу нет — так и скажи.",
 ].join("\n");
-
-interface OpenRouterChatResponse {
-  choices?: Array<{ message?: { content?: string | null } }>;
-}
 
 export async function POST(req: Request) {
   let aId = "";
@@ -54,35 +51,28 @@ export async function POST(req: Request) {
     return Response.json({ error: !runA ? `Прогон ${aId} не найден` : `Прогон ${bId} не найден` }, { status: 404 });
   }
 
-  const baseUrl = process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1";
   const userContent = `=== ПРОГОН A (${runA.id}) ===\n${serializeRunForCompare(runA)}\n\n=== ПРОГОН B (${runB.id}) ===\n${serializeRunForCompare(runB)}`;
 
   try {
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await chatText(
+      [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: userContent },
+      ],
+      {
         model: MODEL,
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: userContent },
-        ],
         temperature: 0,
-        max_tokens: MAX_TOKENS,
+        maxTokens: MAX_TOKENS,
         provider: PROVIDER,
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      return Response.json({ error: `GLM 5.3 ответил ${res.status}${detail ? `: ${detail.slice(0, 300)}` : ""}` }, { status: 502 });
-    }
-    const json = (await res.json()) as OpenRouterChatResponse;
-    const comparison = json.choices?.[0]?.message?.content?.trim() ?? "";
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+    );
+    const comparison = res.text.trim();
     if (!comparison) return Response.json({ error: "GLM 5.3 вернул пустой ответ" }, { status: 502 });
     return Response.json({ comparison });
   } catch (e) {
-    const msg = (e as Error).name === "TimeoutError" ? "GLM 5.3 не ответил за 120 с" : (e as Error).message;
+    const name = (e as Error).name;
+    const msg = name === "TimeoutError" || name === "AbortError" ? "GLM 5.3 не ответил за 120 с" : (e as Error).message;
     return Response.json({ error: msg }, { status: 502 });
   }
 }

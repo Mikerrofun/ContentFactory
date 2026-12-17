@@ -41,13 +41,13 @@ function passport(): TextPassport {
     ...(golden.passport as unknown as Omit<TextPassport, "metrics">),
     summary: "Синтетический пост для тестов voice_tone",
     claims: [
-      { id: "C1", type: "fact" as const, text: "Было принято решение о реализации проекта", quote: "Было принято решение о реализации проекта сайта", paragraphIndex: 1 },
-      { id: "C2", type: "conclusion" as const, text: "Читатель сможет легко повторить путь", quote: "Ты тоже сможешь легко повторить наш путь", paragraphIndex: 2 },
+      { id: "C1", type: "fact" as const, text: "Было принято решение о реализации проекта", quote: "Было принято решение о реализации проекта сайта", paragraphIndex: 0 },
+      { id: "C2", type: "conclusion" as const, text: "Читатель сможет легко повторить путь", quote: "Ты тоже сможешь легко повторить наш путь", paragraphIndex: 1 },
     ],
     numbers: [] as TextPassport["numbers"],
     voiceObservations: [
-      { tag: "канцелярит", quote: "было принято решение о реализации", paragraphIndex: 1 },
-      { tag: "обращение на ты", quote: "ты тоже сможешь", paragraphIndex: 2 },
+      { tag: "канцелярит", quote: "было принято решение о реализации", paragraphIndex: 0 },
+      { tag: "обращение на ты", quote: "ты тоже сможешь", paragraphIndex: 1 },
     ],
     transitions: {
       openings: ["Было принято решение о реализации проекта сайта"],
@@ -59,7 +59,6 @@ function passport(): TextPassport {
 const deps = {
   loadCheckerPrompt: async () => ({ text: "VOICE-TONE-PROMPT", version: "1" }),
   loadBasePrompt: async () => ({ text: "BASE-PROMPT", version: "3" }),
-  ensembleEnabled: false,
 };
 
 const toneConclusion = {
@@ -97,7 +96,8 @@ test("checkVoiceTone: system из двух частей base/specific, user бе
     assert.match(user, /ТЕКСТ ПОСТА/);
     assert.match(user, /\[P1\]/);
     assert.match(user, /Наблюдения аналитика о голосе/);
-    assert.match(user, /канцелярит: «было принято решение о реализации»/);
+    assert.match(user, /канцелярит \[P1\]: «было принято решение о реализации»/);
+    assert.match(user, /C1 \[fact\] \[P1\]/);
     assert.match(user, /Открытия/);
     assert.match(user, /«Я просто показываю, как это было у меня»/);
     assert.doesNotMatch(user, /БАНДЛ/, "бандла в запросе voice_tone нет");
@@ -110,7 +110,8 @@ test("checkVoiceTone: system из двух частей base/specific, user бе
     chat,
     deps,
   );
-  assert.equal(result.conclusion.score, 0.66);
+  // 2 medium -> 0.68 - 0.08 = 0.60
+  assert.equal(result.conclusion.score, 0.6);
   assert.equal(result.conclusion.issues.length, 2);
   assert.match(result.conclusion.issues[0].reason, /канцелярская фраза целиком/i);
   assert.equal(result.conclusion.issues[0].severity, "medium");
@@ -118,7 +119,7 @@ test("checkVoiceTone: system из двух частей base/specific, user бе
   assert.equal(result.conclusion.issues[1].claimId, undefined, "голосовые находки без привязки к реестру — допустимо");
   assert.equal(result.promptVersion, "1");
   assert.equal(result.basePromptVersion, "3");
-  assert.equal(result.attempts, 1);
+  assert.equal(result.attempts, 2);
 });
 
 // Чистый пост: нет находок -> score ровно 1.0 (якорь промта; код это не гейтит, проверяем контракт мока).
@@ -131,7 +132,7 @@ test("checkVoiceTone: чистый пост -> пустые issues и score 1.0"
   );
   assert.equal(result.conclusion.score, 1.0);
   assert.deepEqual(result.conclusion.issues, []);
-  assert.equal(result.attempts, 1);
+  assert.equal(result.attempts, 2);
 });
 
 // 2. Гигиена общая: битая цитата/чужой claimId/severity вне allowlist — дропы с счётчиком;
@@ -170,18 +171,20 @@ test("validateCheckerAnswer(voice_tone): битая цитата/чужой clai
 
 // 3. Retry общий: мусор дважды, затем валидный JSON -> успех на попытке 3.
 test("checkVoiceTone: мусор дважды, затем валидный -> попытка 3", async () => {
-  let calls = 0;
-  const chat: ChatFn = async () => {
-    calls += 1;
-    if (calls < 3) return { text: "проза без json", model: "m", fallback: false, cost: 0.01 };
+  let callsA = 0;
+  const chatA: ChatFn = async () => {
+    callsA += 1;
+    if (callsA < 3) return { text: "проза без json", model: "m", fallback: false, cost: 0.01 };
     return { text: JSON.stringify(toneConclusion), model: "m", fallback: false, cost: 0.01 };
   };
+  const chatB: ChatFn = async () => ({ text: JSON.stringify(toneConclusion), model: "m-b", fallback: false, cost: 0.01 });
   const result = await checkVoiceTone(
     { text: TEXT_TONE, passport: passport(), pillar: "PROOF", topic: null, format: null },
-    chat,
-    deps,
+    chatA,
+    { ...deps, chatB },
   );
-  assert.equal(result.attempts, 3);
+  assert.equal(callsA, 3);
+  assert.equal(result.attempts, 4);
   assert.equal(result.conclusion.issues.length, 2);
 });
 

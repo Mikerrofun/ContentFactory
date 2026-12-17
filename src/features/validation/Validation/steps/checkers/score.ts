@@ -14,19 +14,20 @@ function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
 }
 
-// Строгий профиль ai_tells (решение владельца 16.12.2026): ИИ-паттерны штрафуются сильнее,
-// чем остальные чекеры. low -0.12, medium стартует с 0.65, нижний предел ниже 0.3 (системные
-// паттерны дают fail), high -> [0.00, 0.59].
+// Калиброванный профиль ai_tells:
+// - high (консенсус medium+medium или явный M20) -> [0.00, 0.59] (fail);
+// - уже 1 реальный medium -> 0.65 (< 0.70, warn, уходит Редактору), шаг -0.10, -0.04 за low, пол 0.20;
+// - только low (1–5 шт.) -> 1.0 - 0.06 * low (пол 0.40): 1–3 low спокойно остаются в pass (>= 0.70).
 function computeAiTellsScore(high: number, medium: number, low: number): number {
   if (high > 0) {
     const raw = 0.5 - 0.15 * (high - 1) - 0.05 * medium - 0.03 * low;
     return clamp(round2(raw), 0.0, 0.59);
   }
   if (medium > 0) {
-    const raw = 0.65 - 0.1 * (medium - 1) - 0.06 * low;
+    const raw = 0.65 - 0.1 * (medium - 1) - 0.04 * low;
     return clamp(round2(raw), 0.2, 0.65);
   }
-  return Math.max(0.4, round2(1.0 - 0.12 * low));
+  return Math.max(0.4, round2(1.0 - 0.06 * low));
 }
 
 export function computeCheckerScore(checkerId: string, issues: CheckerIssue[]): number {
@@ -52,10 +53,11 @@ export function computeCheckerScore(checkerId: string, issues: CheckerIssue[]): 
   }
 
   // Для warn-only чекеров случайный high трактуем как medium, чтобы не уводить их в fail < 0.30.
+  // Старт 0.68 гарантирует, что уже 1 реальный medium даёт score < 0.70 -> warn (попадает к Редактору).
   const effectiveMedium = mediumCount + (isHard ? 0 : highCount);
   if (effectiveMedium > 0) {
-    const raw = 0.74 - 0.08 * (effectiveMedium - 1) - 0.02 * lowCount;
-    return clamp(round2(raw), 0.35, 0.74);
+    const raw = 0.68 - 0.08 * (effectiveMedium - 1) - 0.02 * lowCount;
+    return clamp(round2(raw), 0.35, 0.68);
   }
 
   // Только low -> [0.75, 0.95]

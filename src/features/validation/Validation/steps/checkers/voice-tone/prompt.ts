@@ -3,13 +3,12 @@
 // Паспорт подаётся компактно, как у соседей, плюс голосовые опоры: voiceObservations[]
 // и transitions — навигация по местам, а не основание (находка — по цитате из поста).
 // Заголовок и кодовые метрики паспорта в user не входят.
-import { splitParagraphs } from "../../analyst/metrics";
+import { formatParagraphTag, numberParagraphs } from "../../analyst/metrics";
 import type { ChatMessage } from "@/features/generation/BodyGeneration/lib/chat-types";
 import type { VoiceToneInput } from "./types";
 
 export function buildVoiceToneMessages(input: VoiceToneInput, lastError: string | null): ChatMessage[] {
-  const paragraphs = splitParagraphs(input.text);
-  const body = paragraphs.map((p, i) => `[P${i + 1}] ${p}`).join("\n\n");
+  const body = numberParagraphs(input.text);
 
   const header: string[] = [];
   if (input.pillar) header.push(`Пиллар: ${input.pillar}`);
@@ -18,13 +17,13 @@ export function buildVoiceToneMessages(input: VoiceToneInput, lastError: string 
 
   const passport = input.passport;
   const claims = passport.claims
-    .map((c) => `${c.id} [${c.type}] «${c.quote}» — ${c.text}`)
+    .map((c) => `${c.id} [${c.type}] ${formatParagraphTag(c.paragraphIndex)} «${c.quote}» — ${c.text}`)
     .join("\n");
   const numbers = passport.numbers
-    .map((n) => `${n.kind} «${n.value}» — «${n.quote}»`)
+    .map((n) => `${n.kind} ${formatParagraphTag(n.paragraphIndex)} «${n.value}» — «${n.quote}»`)
     .join("\n");
   const voiceObservations = passport.voiceObservations
-    .map((v) => `${v.tag}: «${v.quote}»`)
+    .map((v) => `${v.tag} ${formatParagraphTag(v.paragraphIndex)}: «${v.quote}»`)
     .join("\n");
   const openings = passport.transitions.openings.map((o) => `«${o}»`).join("\n");
   const finale = passport.transitions.finale.map((f) => `«${f}»`).join("\n");

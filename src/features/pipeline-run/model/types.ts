@@ -217,9 +217,11 @@ export type CheckerIssueSeverity = "high" | "medium" | "low";
 
 export interface CheckerIssueView {
   quote: string;
+  paragraph?: string;
   claimId?: string;
   reason: string;
   severity: CheckerIssueSeverity;
+  agreedByBoth?: boolean;
 }
 
 export interface CheckerConclusionView {
