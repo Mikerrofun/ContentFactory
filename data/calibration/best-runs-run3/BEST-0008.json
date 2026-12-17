@@ -1,0 +1,88 @@
+{
+  "meta": {
+    "chunkId": "BEST-0008",
+    "pillar": "PROOF",
+    "topic": null,
+    "format": null,
+    "inputHash": "66e5a238efe44b400deafd6dcde5b10bd320d547167042f7efc67599b7503157",
+    "passportModel": "deepseek/deepseek-v4.1-flash-1214",
+    "passportPromptVersion": "4",
+    "runAt": "2026-12-17T16:40:32.829Z",
+    "durationMs": 33710,
+    "totalCost": 0.0093758,
+    "ensembleEnabled": true,
+    "promptSource": "disk-files"
+  },
+  "text": "Если бы не существовало предпринимательства, я бы точно занимался\nпродажами. Сильный драйв, много общения и возможность влиять на свой\nрезультат. Поэтому 2 дня решил поработать на телефоне в компании.\n\nКстати, мы всегда открыты для талантливых кандидатов с опытом в\nпродажах, резюме сюда job@puzat.ru",
+  "verdict": "pass",
+  "checks": [
+    {
+      "checkerId": "compliance",
+      "round": 1,
+      "score": 1,
+      "issues": [],
+      "metrics": {},
+      "model": "deepseek/deepseek-v4.1-flash-1214 + z-ai/glm-5.3-flash",
+      "cost": 0.00115094,
+      "promptVersion": "file:compliance",
+      "basePromptVersion": "file:base",
+      "attempts": 2,
+      "droppedQuotes": 0,
+      "error": null,
+      "verdict": "pass"
+    },
+    {
+      "checkerId": "voice_tone",
+      "round": 1,
+      "score": 1,
+      "issues": [],
+      "metrics": {},
+      "model": "deepseek/deepseek-v4.1-flash-1214 + z-ai/glm-5.3-flash",
+      "cost": 0.004069412,
+      "promptVersion": "file:voice_tone",
+      "basePromptVersion": "file:base",
+      "attempts": 2,
+      "droppedQuotes": 0,
+      "error": null,
+      "verdict": "pass"
+    },
+    {
+      "checkerId": "ai_tells",
+      "round": 1,
+      "score": 1,
+      "issues": [],
+      "metrics": {},
+      "model": "deepseek/deepseek-v4.1-flash-1214 + z-ai/glm-5.3-flash",
+      "cost": 0.00111201,
+      "promptVersion": "file:ai_tells",
+      "basePromptVersion": "file:base",
+      "attempts": 2,
+      "droppedQuotes": 0,
+      "error": null,
+      "verdict": "pass"
+    },
+    {
+      "checkerId": "structure",
+      "round": 1,
+      "score": 0.95,
+      "issues": [
+        {
+          "quote": "2 дня решил поработать на телефоне в компании",
+          "paragraph": "P1",
+          "reason": "Маркер С02 «Потеря смысловой опоры — непонятная ссылка или локальная неоднозначность» (подтип: висячая референция / неясный участник). В [P1] «в компании» вводит организацию без названия и без указания, кем в ней является автор, а в [P2] «мы всегда открыты» подхватывает этот референт без явной опоры. Читатель не может установить, звучит ли приглашение от лица компании, где автор провёл два дня, или от лица его собственной компании (предпринимательство из [P1]); оба прочтения совместимы с текстом, поэтому общий рекрутинговый смысл восстанавливается, но участник, от имени которого сделан призыв, остаётся неопределённым.",
+          "severity": "low",
+          "agreedByBoth": false
+        }
+      ],
+      "metrics": {},
+      "model": "deepseek/deepseek-v4.1-flash-1214 + z-ai/glm-5.3-flash",
+      "cost": 0.003043438,
+      "promptVersion": "file:structure",
+      "basePromptVersion": "file:base",
+      "attempts": 2,
+      "droppedQuotes": 0,
+      "error": null,
+      "verdict": "pass"
+    }
+  ]
+}
