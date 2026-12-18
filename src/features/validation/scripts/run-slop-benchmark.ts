@@ -27,7 +27,6 @@ import {
   COMPLIANCE_STEP_TIMEOUT_MS,
   GROUNDEDNESS_MAX_TOKENS,
   GROUNDEDNESS_STEP_TIMEOUT_MS,
-  LARGE_INPUT_STREAM_TTFT_MS,
   STRUCTURE_MAX_TOKENS,
   STRUCTURE_STEP_TIMEOUT_MS,
   VOICE_TONE_MAX_TOKENS,
@@ -250,7 +249,6 @@ async function runSinglePost(
           maxTokens: ANALYST_MAX_TOKENS,
           responseFormat: { type: "json_object" },
           signal: sig,
-          ttftTimeoutMs: LARGE_INPUT_STREAM_TTFT_MS,
         });
         analystTrackedCost += r.cost ?? 0;
         return r;
@@ -318,7 +316,6 @@ async function runSinglePost(
     modelCaseB: ModelCase,
     maxTokens: number,
     timeoutMs: number,
-    ttftTimeoutMs: number | undefined,
     invoke: (chatA: ChatFn, chatB: ChatFn) => Promise<CheckerEntry>,
   ): Promise<{ entry: CheckerEntry; trackedCost: number }> => {
     let trackedCost = 0;
@@ -329,7 +326,6 @@ async function runSinglePost(
         maxTokens,
         responseFormat: { type: "json_object" },
         signal: sig,
-        ...(ttftTimeoutMs !== undefined ? { ttftTimeoutMs } : {}),
       });
       trackedCost += r.cost ?? 0;
       return r;
@@ -356,7 +352,6 @@ async function runSinglePost(
       "validation_ensemble_b",
       COMPLIANCE_MAX_TOKENS,
       COMPLIANCE_STEP_TIMEOUT_MS,
-      undefined,
       async (chatA, chatB) => {
         const res = await checkCompliance(
           baseInput,
@@ -378,7 +373,6 @@ async function runSinglePost(
       "validation_ensemble_b",
       VOICE_TONE_MAX_TOKENS,
       VOICE_TONE_STEP_TIMEOUT_MS,
-      undefined,
       async (chatA, chatB) => {
         const res = await checkVoiceTone(
           baseInput,
@@ -399,7 +393,6 @@ async function runSinglePost(
       "validation_ensemble_b",
       AI_TELLS_MAX_TOKENS,
       AI_TELLS_STEP_TIMEOUT_MS,
-      undefined,
       async (chatA, chatB) => {
         const res = await checkAiTells(
           baseInput,
@@ -420,7 +413,6 @@ async function runSinglePost(
       "validation_ensemble_b",
       STRUCTURE_MAX_TOKENS,
       STRUCTURE_STEP_TIMEOUT_MS,
-      undefined,
       async (chatA, chatB) => {
         const res = await checkStructure(
           baseInput,
@@ -445,7 +437,6 @@ async function runSinglePost(
         "groundedness_ensemble_b",
         GROUNDEDNESS_MAX_TOKENS,
         GROUNDEDNESS_STEP_TIMEOUT_MS,
-        LARGE_INPUT_STREAM_TTFT_MS,
         async (chatA, chatB) => {
           const res = await checkGroundedness(
             { ...baseInput, bundleContext },

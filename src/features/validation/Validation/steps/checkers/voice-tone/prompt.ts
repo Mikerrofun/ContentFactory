@@ -27,6 +27,13 @@ export function buildVoiceToneMessages(input: VoiceToneInput, lastError: string 
     .join("\n");
   const openings = passport.transitions.openings.map((o) => `«${o}»`).join("\n");
   const finale = passport.transitions.finale.map((f) => `«${f}»`).join("\n");
+  const suspicious = (passport.suspicious ?? [])
+    .map((s) => `${formatParagraphTag(s.paragraphIndex)} «${s.quote}» — ${s.reason}`)
+    .join("\n");
+  // При пустом suspicious[] секцию целиком не выводим, чтобы не создавать негативный прайминг.
+  const suspiciousSection = suspicious
+    ? ["Подозрительные места (suspicious):", suspicious, ""]
+    : [];
 
   const user = [
     ...header,
@@ -52,6 +59,7 @@ export function buildVoiceToneMessages(input: VoiceToneInput, lastError: string 
     "Финалы:",
     finale || "(финалов нет)",
     "",
+    ...suspiciousSection,
     lastError
       ? `Предыдущая попытка невалидна: ${lastError}\nВерни один строгий JSON-объект {checkerId, issues[]} по контракту чекера.`
       : 'Проверь тон и формулировки поста по группам маркеров и верни один строгий JSON-объект {checkerId: "voice_tone", issues[]} по контракту.',

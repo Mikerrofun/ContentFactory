@@ -129,15 +129,60 @@ test("chatText (SSE): прерывает стрим при зацикливан�
   assert.equal(isRetryableError(caught), false, "ReasoningLoopError не должна ретраиться на том же провайдере");
 });
 
-test("chatText (SSE): не срабатывает на повторы внутри delta.content (детектор работает только на reasoning)", async (t) => {
+test("chatText (SSE): пробельные delta.content не отключают reasoning-детектор", async (t) => {
   const prevKey = process.env.OPENROUTER_API_KEY;
   process.env.OPENROUTER_API_KEY = "test-key";
   t.after(() => {
     process.env.OPENROUTER_API_KEY = prevKey;
   });
 
-  const repeatedItem = '{"quote":"одинаковый фрагмент текста длиной больше сорока символов","severity":"low"},';
-  const bigContent = `[${repeatedItem.repeat(30)}{"end":true}]`;
+  const warmup = Array.from({ length: 20 }, (_, i) => `Шаг ${i + 1}: проверяем абзац P${i + 1}, нарушений не найдено. `).join("");
+  const loopBlock =
+    "Подожди, надо заново перепроверить фразу из абзаца P6 по бандлу — кажется, здесь есть расхождение, но давайте посмотрим ещё раз на контекст. ";
+  const chunks = [
+    `data: ${JSON.stringify({ choices: [{ delta: { content: "  " } }] })}\n\n`,
+    `data: ${JSON.stringify({ choices: [{ delta: { content: "\n\t\n" } }] })}\n\n`,
+    ...reasoningEvents(warmup + loopBlock.repeat(6)),
+  ];
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () => makeSseResponse(sseStream(chunks, true))) as typeof fetch;
+  t.after(() => {
+    globalThis.fetch = origFetch;
+  });
+
+  let caught: unknown = null;
+  try {
+    await chatText([{ role: "user", content: "check" }], {
+      model: "test/whitespace-reasoning-loop",
+      ttftTimeoutMs: 5_000,
+      idleTimeoutMs: 5_000,
+    });
+  } catch (e) {
+    caught = e;
+  }
+
+  assert.ok(caught instanceof ReasoningLoopError, "должна быть выброшена ReasoningLoopError");
+  assert.equal(caught.phase, "reasoning");
+});
+
+test("chatText (SSE): консервативный content-детектор не срабатывает на нормальном JSON-массиве похожих объектов", async (t) => {
+  const prevKey = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = "test-key";
+  t.after(() => {
+    process.env.OPENROUTER_API_KEY = prevKey;
+  });
+
+  const items = Array.from({ length: 45 }, (_, i) =>
+    JSON.stringify({
+      id: `C${i + 1}`,
+      paragraph: `P${(i % 10) + 1}`,
+      quote: `Фрагмент текста номер ${i + 1} для проверки соответствия материалам бандла`,
+      severity: "low",
+    }),
+  );
+  const bigContent = `{"issues":[${items.join(",")}]}`;
+  assert.ok(bigContent.length > 3_500, "JSON должен превышать CONTENT_LOOP_WARMUP_CHARS (3000)");
 
   const origFetch = globalThis.fetch;
   globalThis.fetch = (async () =>
@@ -153,9 +198,54 @@ test("chatText (SSE): не срабатывает на повторы внутр
   });
 
   const res = await chatText([{ role: "user", content: "check" }], {
-    model: "test/content-repeat",
+    model: "test/content-similar-json",
   });
   assert.equal(res.text, bigContent);
+});
+
+test("chatText (SSE): консервативный content-детектор прерывает буквальный повтор длинного блока 6+ раз", async (t) => {
+  const prevKey = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = "test-key";
+  t.after(() => {
+    process.env.OPENROUTER_API_KEY = prevKey;
+  });
+
+  const prefix = Array.from({ length: 30 }, (_, i) =>
+    `{"id":"C${i + 1}","quote":"Уникальная фраза ${i + 1} в тексте поста для заполнения прогрева"},`,
+  ).join("");
+  const loopBlock =
+    '{"quote":"Буквально повторяющийся длинный блок JSON с одной и той же причиной и той же самой формулировкой проблемы в тексте поста","severity":"low","reason":"повтор"},';
+  const payload = `${prefix}${loopBlock.repeat(7)}`;
+  assert.ok(loopBlock.length >= 120, "период должен быть >= 120 символов");
+  assert.ok(payload.length > 3_000, "общая длина должна превышать CONTENT_LOOP_WARMUP_CHARS");
+
+  const chunks: string[] = [];
+  for (let i = 0; i < payload.length; i += 200) {
+    chunks.push(`data: ${JSON.stringify({ choices: [{ delta: { content: payload.slice(i, i + 200) } }] })}\n\n`);
+  }
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () => makeSseResponse(sseStream(chunks, true))) as typeof fetch;
+  t.after(() => {
+    globalThis.fetch = origFetch;
+  });
+
+  let caught: unknown = null;
+  try {
+    await chatText([{ role: "user", content: "check" }], {
+      model: "test/content-loop",
+      ttftTimeoutMs: 5_000,
+      idleTimeoutMs: 5_000,
+    });
+  } catch (e) {
+    caught = e;
+  }
+
+  assert.ok(caught instanceof ReasoningLoopError, "должна быть выброшена ReasoningLoopError");
+  assert.equal(caught.phase, "content");
+  assert.equal(caught.period, loopBlock.length);
+  assert.ok(caught.repeats >= 6);
+  assert.equal(isRetryableError(caught), false);
 });
 
 test("chatWithFallback: при ReasoningLoopError пробует 2-го провайдера, а если зациклились оба — уходит сразу на fallback без возврата на 1-го", async (t) => {
@@ -206,10 +296,10 @@ test("chatWithFallback: при ReasoningLoopError пробует 2-го пров
   assert.deepEqual(
     calls.map((c) => `${c.model}@${c.provider}`),
     [
-      "deepseek/deepseek-v4.1-flash-1214@relace/fp4",
-      "deepseek/deepseek-v4.1-flash-1214@deepinfra/fp8",
+      "deepseek/deepseek-v4.1-flash-1214@anyscale",
+      "deepseek/deepseek-v4.1-flash-1214@modelrun/fp4",
       "deepseek/deepseek-v4.1-flash-1017@sail-research",
     ],
-    "не должно быть 3-й попытки обратно на зациклившийся relace/fp4",
+    "не должно быть 3-й попытки обратно на зациклившийся anyscale",
   );
 });

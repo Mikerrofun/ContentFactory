@@ -61,7 +61,7 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
 
   const makeChat = (sig: AbortSignal): ChatFn => deps.chat ?? ((m) => chatWithFallback(m, { signal: sig }));
   const makeChatTemp = (sig: AbortSignal): NonNullable<GenerationDeps["chatTemp"]> =>
-    deps.chatTemp ?? ((m, t) => chatWithFallback(m, { temperature: t, signal: sig }));
+    deps.chatTemp ?? ((m, t) => chatWithFallback(m, { case: "drafts", temperature: t, signal: sig }));
   // Cleaner: свой кейс и увеличенный вывод под большие диффы.
   const makeChatCleaner = (sig: AbortSignal): ChatFn =>
     deps.chatCleaner ?? ((m) => chatWithFallback(m, { case: "cleaner", maxTokens: CLEANER_MAX_TOKENS, signal: sig }));

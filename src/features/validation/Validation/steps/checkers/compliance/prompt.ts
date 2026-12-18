@@ -18,6 +18,13 @@ export function buildComplianceMessages(input: ComplianceInput, lastError: strin
   const numbers = input.passport.numbers
     .map((n) => `${n.kind} ${formatParagraphTag(n.paragraphIndex)} «${n.value}» — «${n.quote}»`)
     .join("\n");
+  const suspicious = (input.passport.suspicious ?? [])
+    .map((s) => `${formatParagraphTag(s.paragraphIndex)} «${s.quote}» — ${s.reason}`)
+    .join("\n");
+  // При пустом suspicious[] секцию целиком не выводим, чтобы не создавать негативный прайминг.
+  const suspiciousSection = suspicious
+    ? ["Подозрительные места (suspicious):", suspicious, ""]
+    : [];
 
   const user = [
     ...header,
@@ -34,6 +41,7 @@ export function buildComplianceMessages(input: ComplianceInput, lastError: strin
     "Числа (numbers):",
     numbers || "(реестр пуст)",
     "",
+    ...suspiciousSection,
     lastError
       ? `Предыдущая попытка невалидна: ${lastError}\nВерни один строгий JSON-объект {checkerId, issues[]} по контракту чекера.`
       : 'Проверь формулировки поста по красным линиям и верни один строгий JSON-объект {checkerId: "compliance", issues[]} по контракту.',

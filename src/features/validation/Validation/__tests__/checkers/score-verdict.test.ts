@@ -32,13 +32,16 @@ test("computeCheckerScore: 0 находок -> строго 1.0", () => {
   assert.equal(computeCheckerScore("structure", []), 1.0);
 });
 
-test("computeCheckerScore: только low -> [0.75, 0.95]", () => {
-  assert.equal(computeCheckerScore("structure", [issue("low")]), 0.95);
-  assert.equal(computeCheckerScore("structure", [issue("low"), issue("low")]), 0.90);
-  assert.equal(computeCheckerScore("structure", Array.from({ length: 6 }, () => issue("low"))), 0.75);
+test("computeCheckerScore: только low -> шаг -0.08, пол 0.50 (1–3 low в pass, 4+ low -> warn)", () => {
+  assert.equal(computeCheckerScore("structure", [issue("low")]), 0.92);
+  assert.equal(computeCheckerScore("structure", [issue("low"), issue("low")]), 0.84);
+  assert.equal(computeCheckerScore("structure", Array.from({ length: 3 }, () => issue("low"))), 0.76);
+  assert.equal(computeCheckerScore("structure", Array.from({ length: 4 }, () => issue("low"))), 0.68);
+  assert.equal(computeCheckerScore("structure", Array.from({ length: 7 }, () => issue("low"))), 0.5);
+  assert.equal(computeCheckerScore("structure", Array.from({ length: 10 }, () => issue("low"))), 0.5);
 });
 
-test("computeCheckerScore: medium без high -> [0.35, 0.68] (уже 1 medium < 0.70 -> warn)", () => {
+test("computeCheckerScore: medium без high -> [0.35, 0.68] (уже 1 medium < 0.75 -> warn)", () => {
   assert.equal(computeCheckerScore("structure", [issue("medium")]), 0.68);
   assert.equal(computeCheckerScore("structure", [issue("medium"), issue("medium"), issue("medium")]), 0.52);
   assert.equal(computeCheckerScore("structure", Array.from({ length: 7 }, () => issue("medium"))), 0.35);
@@ -53,9 +56,11 @@ test("computeCheckerScore: high у hard-чекера -> [0.00, 0.59]; у warn-on
   assert.equal(computeCheckerScore("voice_tone", [issue("high")]), 0.68);
 });
 
-test("computeCheckerScore(ai_tells): 1–3 low в pass (-0.06), 1 medium = 0.65 (warn), high -> [0, 0.59]", () => {
-  assert.equal(computeCheckerScore("ai_tells", [issue("low")]), 0.94);
-  assert.equal(computeCheckerScore("ai_tells", [issue("low"), issue("low"), issue("low")]), 0.82);
+test("computeCheckerScore(ai_tells): 1–3 low в pass (-0.08), 4+ low -> warn (пол 0.40), 1 medium = 0.65 (warn), high -> [0, 0.59]", () => {
+  assert.equal(computeCheckerScore("ai_tells", [issue("low")]), 0.92);
+  assert.equal(computeCheckerScore("ai_tells", Array.from({ length: 3 }, () => issue("low"))), 0.76);
+  assert.equal(computeCheckerScore("ai_tells", Array.from({ length: 4 }, () => issue("low"))), 0.68);
+  assert.equal(computeCheckerScore("ai_tells", Array.from({ length: 8 }, () => issue("low"))), 0.4);
   assert.equal(computeCheckerScore("ai_tells", Array.from({ length: 12 }, () => issue("low"))), 0.4);
   assert.equal(computeCheckerScore("ai_tells", [issue("medium")]), 0.65);
   assert.equal(computeCheckerScore("ai_tells", [issue("medium"), issue("medium")]), 0.55);
@@ -66,18 +71,33 @@ test("computeCheckerScore(ai_tells): 1–3 low в pass (-0.06), 1 medium = 0.65 
   assert.equal(computeCheckerScore("ai_tells", [issue("high"), issue("high")]), 0.35);
 });
 
-test("computeCheckerVerdict: 1 medium (0.65/0.68) -> warn, 1–3 low -> pass, hard+high -> fail", () => {
+test("computeCheckerVerdict: пороги warn=0.75, fail=0.35 (пол warn-only 0.35 -> warn), hard+high -> fail", () => {
   assert.equal(computeCheckerVerdict(mkEntry({})), "pass");
-  assert.equal(computeCheckerVerdict(mkEntry({ score: 0.9, issues: [issue("low")] })), "pass");
+  assert.equal(computeCheckerVerdict(mkEntry({ score: 0.75, issues: [] })), "pass");
+  assert.equal(computeCheckerVerdict(mkEntry({ score: 0.74, issues: [] })), "warn");
+  assert.equal(computeCheckerVerdict(mkEntry({ score: 0.92, issues: [issue("low")] })), "pass");
+  assert.equal(computeCheckerVerdict(mkEntry({ score: 0.76, issues: Array.from({ length: 3 }, () => issue("low")) })), "pass");
+  assert.equal(computeCheckerVerdict(mkEntry({ score: 0.68, issues: Array.from({ length: 4 }, () => issue("low")) })), "warn");
   assert.equal(computeCheckerVerdict(mkEntry({ score: 0.68, issues: [issue("medium")] })), "warn");
   assert.equal(computeCheckerVerdict(mkEntry({ checkerId: "ai_tells", score: 0.65, issues: [issue("medium")] })), "warn");
-  assert.equal(computeCheckerVerdict(mkEntry({ score: 0.65, issues: [] })), "warn");
+  assert.equal(computeCheckerVerdict(mkEntry({ checkerId: "ai_tells", score: 0.68, issues: Array.from({ length: 4 }, () => issue("low")) })), "warn");
+  // Пол warn-only чекеров (7 medium -> score ровно 0.35) при строгом < 0.35 остаётся строго "warn"
+  const sevenMedium = Array.from({ length: 7 }, () => issue("medium"));
+  assert.equal(
+    computeCheckerVerdict(mkEntry({ checkerId: "voice_tone", score: computeCheckerScore("voice_tone", sevenMedium), issues: sevenMedium })),
+    "warn",
+  );
+  assert.equal(
+    computeCheckerVerdict(mkEntry({ checkerId: "structure", score: computeCheckerScore("structure", sevenMedium), issues: sevenMedium })),
+    "warn",
+  );
+  assert.equal(computeCheckerVerdict(mkEntry({ score: 0.34, issues: [] })), "fail");
   assert.equal(computeCheckerVerdict(mkEntry({ checkerId: "groundedness", score: 0.55, issues: [issue("high")] })), "fail");
   assert.equal(computeCheckerVerdict(mkEntry({ checkerId: "ai_tells", score: 0.5, issues: [issue("high")] })), "fail");
   assert.equal(computeCheckerVerdict(mkEntry({ error: "boom", score: null })), null);
 });
 
-test("computeFinalVerdict: пересчитывает вердикт после synthesizer с учётом dropped и стилевых понижений; при degraded откатывается к checks", () => {
+test("computeFinalVerdict: пересчитывает вердикт после synthesizer с учётом dropped, новых порогов и стилевых понижений; при degraded откатывается к checks", () => {
   const checks: CheckerEntry[] = [
     mkEntry({
       checkerId: "ai_tells",
@@ -90,7 +110,7 @@ test("computeFinalVerdict: пересчитывает вердикт после 
     mkEntry({ checkerId: "structure", score: 1.0, issues: [] }),
   ];
 
-  // Синтезатор отсеял 1 галлюцинацию и понизил оставшуюся стилевую находку до low -> ai_tells score 0.94 -> pass
+  // Синтезатор отсеял 1 галлюцинацию и понизил оставшуюся стилевую находку до low -> ai_tells score 0.92 -> pass
   const summaryDowngradedToLow: ValidationSummary = {
     round: 1,
     inputCount: 2,
@@ -120,6 +140,22 @@ test("computeFinalVerdict: пересчитывает вердикт после 
     attempts: 1,
   };
   assert.equal(computeFinalVerdict(checks, summaryDowngradedToLow), "pass");
+
+  // 4 low по одному чекеру после синтезатора -> score 0.68 (< 0.75) -> warn
+  const summaryFourLow: ValidationSummary = {
+    ...summaryDowngradedToLow,
+    inputCount: 4,
+    issues: Array.from({ length: 4 }, (_, idx) => ({
+      paragraph: `P${idx + 1}`,
+      quote: `цитата ${idx + 1}`,
+      checkers: ["structure"],
+      severity: "low" as const,
+      sourceIds: [`I${idx + 1}`],
+      reason: `Локальная шероховатость ${idx + 1}`,
+    })),
+    dropped: [],
+  };
+  assert.equal(computeFinalVerdict(checks, summaryFourLow), "warn");
 
   // Если остался 1 реальный medium -> ai_tells score 0.65 -> warn (попадёт к Редактору)
   const summaryOneMedium: ValidationSummary = {

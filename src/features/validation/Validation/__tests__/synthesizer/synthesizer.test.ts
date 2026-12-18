@@ -573,3 +573,54 @@ test("runValidation: запускает синтезатор после чеке
   // analyst (0.01) + 5 checkers * 2 слота x2 (0.10) + synthesizer (0.005) = 0.115
   assert.ok(Math.abs(totalCostRecorded - 0.115) < 1e-9);
 });
+
+test("validateSynthesizerAnswer: сохраняет фактический resolved.paragraph при ошибке модели", () => {
+  const checks: CheckerEntry[] = [
+    makeCheck("ai_tells", [
+      { quote: "без лишней воды", paragraph: "P3", severity: "low", reason: "Сухая концовка" },
+    ]),
+  ];
+  const items = prepareSynthesizerInput(SAMPLE_TEXT, checks);
+
+  const res = validateSynthesizerAnswer(
+    {
+      issues: [
+        {
+          // Модель ошиблась с абзацем (указала P1 вместо P3)
+          paragraph: "P1",
+          quote: "без лишней воды",
+          checkers: ["ai_tells"],
+          severity: "low",
+          sourceIds: ["I1"],
+          reason: "Фраза звучит слишком сухо для финала.",
+        },
+      ],
+      dropped: [],
+    },
+    SAMPLE_TEXT,
+    3,
+    items,
+  );
+
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.value.issues[0].paragraph, "P3", "должен сохраняться фактический абзац из resolveQuoteWithSpan");
+  }
+});
+
+test("prepareSynthesizerInput: при промахе поиска цитаты сохраняет валидный issue.paragraph вместо принудительного P1", () => {
+  const checks: CheckerEntry[] = [
+    makeCheck("voice_tone", [
+      { quote: "фраза отсутствующая в тексте", paragraph: "P3", severity: "low", reason: "Не найдено" },
+      { quote: "ещё одна пропавшая фраза", paragraph: "P9", severity: "low", reason: "Невалидный индекс" },
+    ]),
+  ];
+
+  const items = prepareSynthesizerInput(SAMPLE_TEXT, checks);
+  const p3Item = items.find((i) => i.quote === "фраза отсутствующая в тексте");
+  const badHintItem = items.find((i) => i.quote === "ещё одна пропавшая фраза");
+  assert.equal(p3Item?.paragraph, "P3");
+  assert.equal(p3Item?.paragraphIndex, 3);
+  assert.equal(badHintItem?.paragraph, "P1", "при невалидном hint остаётся фолбэк на P1");
+  assert.equal(badHintItem?.paragraphIndex, 1);
+});

@@ -87,13 +87,13 @@ test("runChecker (ensemble): независимые находки A и B не �
   assert.equal(result.conclusion.issues[1].reason, "находка B");
   assert.equal(result.conclusion.issues[1].severity, "low");
   assert.equal(result.conclusion.issues[1].agreedByBoth, false);
-  // Калиброванный ai_tells: 2 low -> 1.0 - 0.06 * 2 = 0.88
-  assert.equal(result.conclusion.score, 0.88);
+  // Калиброванный ai_tells (V3): 2 low -> 1.0 - 0.08 * 2 = 0.84
+  assert.equal(result.conclusion.score, 0.84);
   assert.ok(Math.abs(result.cost - 0.03) < 1e-9);
   assert.equal(result.model, "deepseek-1214 + glm-5.3");
 
   const entry = toCheckerEntry({ checkerId: "ai_tells", round: 1 }, result);
-  assert.equal(entry.score, 0.88);
+  assert.equal(entry.score, 0.84);
   assert.equal(entry.model, "deepseek-1214 + glm-5.3");
 });
 
@@ -490,4 +490,103 @@ test("runValidation: падение одного чекера отменяет �
     ),
     /groundedness\/[AB]: не удалось получить валидное заключение/,
   );
+});
+
+test("runChecker (ensemble): внутрислотовый дедуп склеивает пересекающиеся span без потери reason и без метки [Модель B]:", async () => {
+  const text =
+    "Если алкоголь имеет место в вашей жизни, пора остановиться и принять решение.";
+  const chatA: ChatFn = async () => ({
+    text: JSON.stringify({
+      checkerId: "voice_tone",
+      issues: [
+        { quote: "алкоголь имеет место", paragraph: "P1", claimId: "C2", reason: "Причина A1: канцелярит", severity: "low" },
+        { quote: "Если алкоголь имеет место в вашей жизни", paragraph: "P1", reason: "Причина A2: конструкция", severity: "medium" },
+      ],
+    }),
+    model: "m-a",
+    fallback: false,
+    cost: 0.01,
+  });
+  const chatB: ChatFn = async () => ({
+    text: JSON.stringify({
+      checkerId: "voice_tone",
+      issues: [
+        { quote: "алкоголь имеет место в вашей жизни", paragraph: "P1", reason: "Причина B1: тяжеловесность", severity: "low" },
+      ],
+    }),
+    model: "m-b",
+    fallback: false,
+    cost: 0.01,
+  });
+
+  const result = await runChecker(
+    {
+      checkerId: "voice_tone",
+      round: 1,
+      text,
+      claimIds: new Set(["C2"]),
+      loadCheckerPrompt: baseDeps.loadCheckerPrompt,
+      buildMessages: () => [{ role: "user", content: "check" }],
+    },
+    chatA,
+    { ...baseDeps, chatB },
+  );
+
+  assert.equal(result.conclusion.issues.length, 1);
+  const issue = result.conclusion.issues[0];
+  assert.equal(issue.agreedByBoth, true);
+  assert.equal(issue.quote, "Если алкоголь имеет место в вашей жизни");
+  assert.equal(issue.claimId, "C2");
+  assert.equal(issue.severity, "medium", "слот A дал max(low, medium)=medium, слот B дал low -> medium");
+  assert.match(issue.reason, /Причина A1: канцелярит/);
+  assert.match(issue.reason, /Причина A2: конструкция/);
+  assert.match(issue.reason, /Причина B1: тяжеловесность/);
+  assert.match(issue.reason, /\n\n---\n\n/);
+  assert.doesNotMatch(issue.reason, /\[Модель B\]:/);
+});
+
+test("runChecker (ensemble): два непересекающихся вхождения одной фразы в одном абзаце внутри слота не склеиваются", async () => {
+  const phrase = "Это важно.";
+  const repeatedPara = `${phrase} Короткая пауза для контекста. ${phrase}`;
+  const firstStart = repeatedPara.indexOf(phrase);
+  const secondStart = repeatedPara.lastIndexOf(phrase);
+
+  const { mergeEnsembleIssues } = await import("../../steps/checkers/dedup");
+  const merged = mergeEnsembleIssues(
+    "ai_tells",
+    repeatedPara,
+    [
+      { quote: phrase, paragraph: "P1", reason: "Первое вхождение", severity: "low", span: { start: firstStart, end: firstStart + phrase.length } },
+      { quote: phrase, paragraph: "P1", reason: "Второе вхождение", severity: "low", span: { start: secondStart, end: secondStart + phrase.length } },
+    ],
+    [],
+  );
+  assert.equal(merged.length, 2, "непересекающиеся span одной фразы в одном абзаце должны остаться двумя находками");
+  assert.equal(merged[0].reason, "Первое вхождение");
+  assert.equal(merged[1].reason, "Второе вхождение");
+});
+
+test("mergeEnsembleIssues: одинаковые reason склеиваются через нейтральный разделитель без [Модель B]:", async () => {
+  const { mergeEnsembleIssues } = await import("../../steps/checkers/dedup");
+  const phrase = "доход 500 000 рублей";
+  const start = TEXT.indexOf(phrase);
+  const span = { start, end: start + phrase.length };
+
+  const merged = mergeEnsembleIssues(
+    "groundedness",
+    TEXT,
+    [{ quote: phrase, paragraph: "P1", reason: "Нет в бандле", severity: "high", span }],
+    [{ quote: phrase, paragraph: "P1", reason: "Нет в бандле", severity: "high", span }],
+  );
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].reason, "Нет в бандле\n\n---\n\nНет в бандле");
+  assert.doesNotMatch(merged[0].reason, /\[Модель B\]:/);
+
+  const withEmpty = mergeEnsembleIssues(
+    "groundedness",
+    TEXT,
+    [{ quote: phrase, paragraph: "P1", reason: "Только A", severity: "high", span }],
+    [{ quote: phrase, paragraph: "P1", reason: "   ", severity: "high", span }],
+  );
+  assert.equal(withEmpty[0].reason, "Только A", "при пустом втором reason разделитель не добавляется");
 });

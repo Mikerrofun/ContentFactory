@@ -44,10 +44,13 @@ export function buildStructureMessages(input: StructureInput, lastError: string 
   // transitions.openings/finale — подсказки начал и финальных ходов (С03/С04/С06).
   const openings = passport.transitions.openings.map((o) => `«${o}»`).join("\n");
   const finale = passport.transitions.finale.map((f) => `«${f}»`).join("\n");
-  // suspicious[] — приоритет проверки, не основание находки.
-  const suspicious = passport.suspicious
+  // suspicious[] — приоритет проверки (только если непуст), не основание находки.
+  const suspicious = (passport.suspicious ?? [])
     .map((s) => `${formatParagraphTag(s.paragraphIndex)} «${s.quote}» — ${s.reason}`)
     .join("\n");
+  const suspiciousSection = suspicious
+    ? ["Подозрительные места (suspicious):", suspicious, ""]
+    : [];
   // Кодовые метрики целиком (сигналы внимания, не основания): paragraphs[].chars — длинный блок проверяем внимательнее.
   const m = passport.metrics;
   const metrics = [
@@ -97,9 +100,7 @@ export function buildStructureMessages(input: StructureInput, lastError: string 
     "Финалы:",
     finale || "(финалов нет)",
     "",
-    "Подозрительные места (suspicious):",
-    suspicious || "(подозрительных мест нет)",
-    "",
+    ...suspiciousSection,
     "Кодовые метрики (metrics; сигналы внимания, не основания):",
     metrics,
     "",

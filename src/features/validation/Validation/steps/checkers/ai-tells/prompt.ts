@@ -44,9 +44,13 @@ export function buildAiTellsMessages(input: AiTellsInput, lastError: string | nu
     .join("\n");
   const openings = passport.transitions.openings.map((o) => `«${o}»`).join("\n");
   const finale = passport.transitions.finale.map((f) => `«${f}»`).join("\n");
-  const suspicious = passport.suspicious
+  const suspicious = (passport.suspicious ?? [])
     .map((s) => `${formatParagraphTag(s.paragraphIndex)} «${s.quote}» — ${s.reason}`)
     .join("\n");
+  // При пустом suspicious[] секцию целиком не выводим, чтобы не создавать негативный прайминг.
+  const suspiciousSection = suspicious
+    ? ["Подозрительные места (suspicious):", suspicious, ""]
+    : [];
   // Кодовые метрики (сигналы внимания, не основания): dashDensity -> М08, antiCount -> М12/М16/М17,
   // longSentenceShare -> перепроверка длинных предложений. Остальные поля metrics в user не подаём.
   const m = passport.metrics;
@@ -89,15 +93,13 @@ export function buildAiTellsMessages(input: AiTellsInput, lastError: string | nu
     "Финалы:",
     finale || "(финалов нет)",
     "",
-    "Подозрительные места (suspicious):",
-    suspicious || "(подозрительных мест нет)",
-    "",
+    ...suspiciousSection,
     "Кодовые метрики (metrics; сигналы внимания, не основания):",
     metrics,
     "",
     lastError
       ? `Предыдущая попытка невалидна: ${lastError}\nВерни один строгий JSON-объект {checkerId, issues[]} по контракту чекера.`
-      : 'Проверь пост по реестру маркеров машинного письма (М01–М20) и верни один строгий JSON-объект {checkerId: "ai_tells", issues[]} по контракту.',
+      : 'Проверь пост по реестру маркеров машинного письма (М01–М22) и верни один строгий JSON-объект {checkerId: "ai_tells", issues[]} по контракту.',
   ].join("\n");
 
   return [{ role: "user", content: user }];

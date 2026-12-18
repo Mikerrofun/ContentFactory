@@ -16,6 +16,8 @@ const schema = z.object({
   OPENROUTER_API_KEY: z.string().optional(),
   OPENROUTER_API_KEY_EMBEDING: z.string().optional(),
   OPENROUTER_API_KEY_EVALKIT: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_BASE_URL: z.string().url().default("https://generativelanguage.googleapis.com/v1beta/openai"),
   OPENAI_API_KEY: z.string().optional(),
   EMBEDDING_MODEL: z.string().default("qwen/qwen3-embedding-8b"),
   EMBEDDING_DIM: z.coerce.number().default(4096),

@@ -20,7 +20,6 @@ import {
   COMPLIANCE_STEP_TIMEOUT_MS,
   GROUNDEDNESS_MAX_TOKENS,
   GROUNDEDNESS_STEP_TIMEOUT_MS,
-  LARGE_INPUT_STREAM_TTFT_MS,
   SUBAGENTS_BASE_PROMPT_FILE,
   VOICE_TONE_MAX_TOKENS,
   VOICE_TONE_STEP_TIMEOUT_MS,
@@ -108,7 +107,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     return writeQueue;
   };
 
-  // Аналитик: температура 0, JSON-режим, отдельный кейс реестра, расширенный TTFT под длинный prefill.
+  // Аналитик: температура 0, JSON-режим, отдельный кейс реестра (общий TTFT из shared/lib/llm/config).
   const makeChatAnalyst = (sig: AbortSignal): ChatFn =>
     deps.chat ??
     ((m) =>
@@ -118,7 +117,6 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
         maxTokens: ANALYST_MAX_TOKENS,
         responseFormat: { type: "json_object" },
         signal: sig,
-        ttftTimeoutMs: LARGE_INPUT_STREAM_TTFT_MS,
       }));
 
   let trackedCost = 0;
@@ -172,7 +170,6 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     modelCase: ModelCase,
     maxTokens: number,
     sig: AbortSignal,
-    ttftTimeoutMs?: number,
   ): ChatFn => {
     const base: ChatFn =
       deps.chat ??
@@ -183,7 +180,6 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
           maxTokens,
           responseFormat: { type: "json_object" },
           signal: sig,
-          ...(ttftTimeoutMs !== undefined ? { ttftTimeoutMs } : {}),
         }));
     return async (m) => {
       const r = await base(m);
@@ -231,12 +227,12 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
           async (sig) =>
             checkGroundedness(
               { text: input.text, passport: analyst.passport, bundleContext, pillar: input.pillar, topic: input.topic, format: input.format },
-              makeTrackedChat("groundedness", GROUNDEDNESS_MAX_TOKENS, sig, LARGE_INPUT_STREAM_TTFT_MS),
+              makeTrackedChat("groundedness", GROUNDEDNESS_MAX_TOKENS, sig),
               {
                 loadCheckerPrompt: deps.loadGroundednessPrompt,
                 loadBasePrompt: loadBasePromptOnce,
                 extractJsonObject: deps.extractJsonObject,
-                chatB: makeTrackedChat("groundedness_ensemble_b", GROUNDEDNESS_MAX_TOKENS, sig, LARGE_INPUT_STREAM_TTFT_MS),
+                chatB: makeTrackedChat("groundedness_ensemble_b", GROUNDEDNESS_MAX_TOKENS, sig),
               },
               1,
             ),

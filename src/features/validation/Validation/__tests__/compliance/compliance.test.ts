@@ -82,6 +82,8 @@ test("checkCompliance: system из трёх частей в порядке base/
     assert.ok(baseAt >= 0 && guardAt > baseAt && specAt > guardAt, "порядок: base -> GUARDRAILS -> specific");
     assert.match(messages[1].content, /ТЕКСТ ПОСТА/);
     assert.match(messages[1].content, /\[P1\]/);
+    assert.match(messages[1].content, /Подозрительные места \(suspicious\):/);
+    assert.match(messages[1].content, /\[P3\] «я закрыл долги на 600 000»/);
     assert.doesNotMatch(messages[1].content, /БАНДЛ/, "бандла в запросе compliance нет");
     return { text: JSON.stringify(promiseConclusion), model: "deepseek-x", fallback: false, cost: 0.02 };
   };
@@ -281,5 +283,17 @@ test("runValidation: groundedness + compliance + voice_tone + ai_tells + structu
   assert.equal(costs.length, 1);
   assert.equal(costs[0][0], "validation");
   assert.ok(costs[0][1] >= 0.06, `цена аналитика+всех чекеров в одном recordCost, получено ${costs[0][1]}`);
+});
+
+test("checkCompliance: при пустом suspicious[] секция и заглушка полностью опускаются", async () => {
+  const emptySuspiciousPassport = { ...passport(), suspicious: [] };
+  const chat: ChatFn = async (messages) => {
+    const user = messages[1].content;
+    assert.doesNotMatch(user, /Подозрительные места \(suspicious\):/);
+    assert.doesNotMatch(user, /\(подозрительных мест нет\)/);
+    assert.doesNotMatch(user, /\n\n\n/, "не должно оставаться лишних пустых строк на стыке секций");
+    return { text: JSON.stringify({ checkerId: "compliance", issues: [] }), model: "m", fallback: false, cost: 0.01 };
+  };
+  await checkCompliance({ text: TEXT, passport: emptySuspiciousPassport, pillar: "PROOF", topic: null, format: null }, chat, deps);
 });
 

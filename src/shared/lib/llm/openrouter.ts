@@ -1,6 +1,14 @@
 // Единый OpenRouter-клиент (OpenAI-совместимый): SSE-стриминг с детекцией зависаний (TTFT/Idle).
 import { RetryableError, isRetryableStatus } from "@/shared/lib/net/with-retry";
 import {
+  CONTENT_LOOP_CHECK_INTERVAL_CHARS,
+  CONTENT_LOOP_MAX_PERIOD,
+  CONTENT_LOOP_MIN_PERIOD,
+  CONTENT_LOOP_MIN_REPEATS_LONG,
+  CONTENT_LOOP_MIN_REPEATS_SHORT,
+  CONTENT_LOOP_SHORT_PERIOD_THRESHOLD,
+  CONTENT_LOOP_WARMUP_CHARS,
+  CONTENT_LOOP_WINDOW_CHARS,
   DEFAULT_MAX_TOKENS,
   DEFAULT_STREAM_IDLE_MS,
   DEFAULT_STREAM_TTFT_MS,
@@ -15,24 +23,30 @@ interface OpenRouterStreamChunk {
       reasoning?: string | null;
       reasoning_content?: string | null;
     };
+    finish_reason?: string | null;
   }>;
   error?: { message?: string };
-  usage?: { cost?: number };
+  usage?: {
+    cost?: number;
+    completion_tokens?: number;
+    completion_tokens_details?: { reasoning_tokens?: number };
+  };
 }
 
 export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = {}): Promise<ChatResult> {
+  const isCustomBase = Boolean(opts.baseUrl);
   const apiKey = opts.apiKey ?? process.env.OPENROUTER_API_KEY;
-  if (!apiKey) throw new Error("OPENROUTER_API_KEY не задан");
+  if (!apiKey) throw new Error(isCustomBase ? "API-ключ для кастомного endpoint не задан" : "OPENROUTER_API_KEY не задан");
   if (opts.signal?.aborted) throw new DOMException("Aborted", "AbortError");
 
   const model = opts.model ?? "";
-  const baseUrl = process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1";
+  const baseUrl = (opts.baseUrl ?? process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1").replace(/\/+$/, "");
   const maxTokens = opts.maxTokens ?? DEFAULT_MAX_TOKENS;
   const ttftTimeoutMs = opts.ttftTimeoutMs ?? DEFAULT_STREAM_TTFT_MS;
   const idleTimeoutMs = opts.idleTimeoutMs ?? DEFAULT_STREAM_IDLE_MS;
   const started = Date.now();
   const secs = () => `${((Date.now() - started) / 1000).toFixed(1)}s`;
-  const tag = `[openrouter] ${model} provider=${opts.provider?.order.join(",") ?? "—"}`;
+  const tag = `[${isCustomBase ? "gemini" : "openrouter"}] ${model} provider=${opts.provider?.order.join(",") || "—"}`;
   console.log(`${tag} → stream max_tokens=${maxTokens} ttft=${Math.round(ttftTimeoutMs / 1000)}s idle=${Math.round(idleTimeoutMs / 1000)}s base=${baseUrl}`);
 
   const localCtrl = new AbortController();
@@ -45,10 +59,24 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let receivedFirstToken = false;
   let reasoningChunks = 0;
+  let contentStarted = false;
   let content = "";
   let cost = 0;
+  let lastFinishReason = "";
+  let completionTokens = 0;
+  let reasoningTokens = 0;
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-  const loopDetector = new ReasoningLoopDetector();
+  const reasoningLoopDetector = new ReasoningLoopDetector();
+  const contentLoopDetector = new ReasoningLoopDetector({
+    windowChars: CONTENT_LOOP_WINDOW_CHARS,
+    warmupChars: CONTENT_LOOP_WARMUP_CHARS,
+    checkIntervalChars: CONTENT_LOOP_CHECK_INTERVAL_CHARS,
+    minPeriod: CONTENT_LOOP_MIN_PERIOD,
+    maxPeriod: CONTENT_LOOP_MAX_PERIOD,
+    shortPeriodThreshold: CONTENT_LOOP_SHORT_PERIOD_THRESHOLD,
+    minRepeatsShort: CONTENT_LOOP_MIN_REPEATS_SHORT,
+    minRepeatsLong: CONTENT_LOOP_MIN_REPEATS_LONG,
+  });
 
   const clearTimers = () => {
     if (ttftTimer) { clearTimeout(ttftTimer); ttftTimer = null; }
@@ -93,8 +121,9 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
         temperature: opts.temperature ?? 0,
         max_tokens: maxTokens,
         stream: true,
-        ...(opts.provider ? { provider: opts.provider } : {}),
+        ...(opts.provider && opts.provider.order.length > 0 ? { provider: opts.provider } : {}),
         ...(opts.responseFormat ? { response_format: opts.responseFormat } : {}),
+        ...(opts.reasoningEffort ? { reasoning_effort: opts.reasoningEffort } : {}),
       }),
       signal: combinedSignal,
     });
@@ -154,30 +183,60 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
         }
         armIdleTimer();
         if (deltaContent.length > 0) {
-          if (content.length === 0) loopDetector.disable();
+          // Отключаем reasoning-детектор только на первом непробельном символе контента:
+          // ведущие пробелы/переносы не должны раньше времени гасить защиту от цикла в reasoning.
+          if (!contentStarted && deltaContent.trim().length > 0) {
+            contentStarted = true;
+            reasoningLoopDetector.disable();
+          }
           content += deltaContent;
+          const contentLoopMatch = contentLoopDetector.push(deltaContent);
+          if (contentLoopMatch) {
+            localCtrl.abort();
+            const msg = `OpenRouter content loop detected (period=${contentLoopMatch.period}, repeats=${contentLoopMatch.repeats}, elapsed=${secs()}, contentChars=${contentLoopDetector.reasoningChars}, sample="${contentLoopMatch.sample}")`;
+            console.log(`${tag} ← ${msg}`);
+            throw new ReasoningLoopError(msg, {
+              period: contentLoopMatch.period,
+              repeats: contentLoopMatch.repeats,
+              reasoningChars: contentLoopDetector.reasoningChars,
+              sample: contentLoopMatch.sample,
+              phase: "content",
+            });
+          }
         }
         if (deltaReasoning.length > 0) {
           reasoningChunks += 1;
-          if (content.length === 0) {
-            const loopMatch = loopDetector.push(deltaReasoning);
+          if (!contentStarted) {
+            const loopMatch = reasoningLoopDetector.push(deltaReasoning);
             if (loopMatch) {
               localCtrl.abort();
-              const msg = `OpenRouter reasoning loop detected (period=${loopMatch.period}, repeats=${loopMatch.repeats}, elapsed=${secs()}, reasoningChars=${loopDetector.reasoningChars}, sample="${loopMatch.sample}")`;
+              const msg = `OpenRouter reasoning loop detected (period=${loopMatch.period}, repeats=${loopMatch.repeats}, elapsed=${secs()}, reasoningChars=${reasoningLoopDetector.reasoningChars}, sample="${loopMatch.sample}")`;
               console.log(`${tag} ← ${msg}`);
               throw new ReasoningLoopError(msg, {
                 period: loopMatch.period,
                 repeats: loopMatch.repeats,
-                reasoningChars: loopDetector.reasoningChars,
+                reasoningChars: reasoningLoopDetector.reasoningChars,
                 sample: loopMatch.sample,
+                phase: "reasoning",
               });
             }
           }
         }
       }
 
+      const finishReason = chunk.choices?.[0]?.finish_reason;
+      if (typeof finishReason === "string" && finishReason) {
+        lastFinishReason = finishReason;
+      }
+
       if (typeof chunk.usage?.cost === "number") {
         cost = chunk.usage.cost;
+      }
+      if (typeof chunk.usage?.completion_tokens === "number") {
+        completionTokens = chunk.usage.completion_tokens;
+      }
+      if (typeof chunk.usage?.completion_tokens_details?.reasoning_tokens === "number") {
+        reasoningTokens = chunk.usage.completion_tokens_details.reasoning_tokens;
       }
 
       return false;
@@ -233,8 +292,9 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
   // Пустой ответ на длинном JSON (паспорт аналитика или исчерпание max_tokens в reasoning):
   // повтор на той же модели ситуацию не чинит -> обычная ошибка, chatWithFallback меняет провайдера/модель.
   if (!content) {
-    console.log(`${tag} ← пустой ответ ${secs()} (reasoningChunks=${reasoningChunks})`);
-    throw new Error("OpenRouter: пустой ответ модели (проверь max_tokens/лимиты модели)");
+    const details = `reasoningChunks=${reasoningChunks} finish=${lastFinishReason || "—"} completionTok=${completionTokens} reasoningTok=${reasoningTokens}`;
+    console.log(`${tag} ← пустой ответ ${secs()} (${details})`);
+    throw new Error(`OpenRouter: пустой ответ модели (${details})`);
   }
 
   console.log(`${tag} ← 200 ${secs()} out=${content.length} chars reasoning=${reasoningChunks} cost=${cost}`);

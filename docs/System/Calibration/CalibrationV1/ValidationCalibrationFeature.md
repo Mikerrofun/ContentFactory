@@ -17,7 +17,7 @@
 4. **Рассинхрон вердиктов:** `ValidationRun.verdict` считался до запуска синтезатора (игнорируя отсев галлюцинаций в `dropped[]` и пересмотр стилевых `severity`), а пороги вердиктов дублировались между сервером и фронтендом.
 5. **Переобучение и перекос промптов:** в промпты чекеров попали буквальные фразы из эталонного корпуса, а жёсткие стоп-условия гасили реальные срабатывания `ai_tells` и `voice_tone`.
 
-После реализации весь проект переведён на общий SSE-транспорт OpenRouter с таймаутами TTFT/Idle и round-robin сменой провайдеров; чекеры работают исключительно в x2-ансамбле со Span-Overlap дедупликацией и раздельной матрицей агрегации `severity`; `resolveQuoteWithSpan` привязывает цитаты внутри границ абзаца `"P1".."Pn"`; `computeFinalVerdict` пересчитывает итог прогона после синтезатора по единому изоморфному модулю с фронтендом; промпты чекеров и синтезатора переработаны и засижены в `ValidationFiles` (последний пересид — 17.12.2026, после калибровки V2).
+После реализации весь проект переведён на общий SSE-транспорт OpenRouter с таймаутами TTFT/Idle и перебором провайдеров (`MODEL_PROVIDER_MAX_ATTEMPTS = 2`); чекеры работают исключительно в x2-ансамбле со Span-Overlap дедупликацией и раздельной матрицей агрегации `severity`; `resolveQuoteWithSpan` привязывает цитаты внутри границ абзаца `"P1".."Pn"`; `passport.suspicious[]` проброшен во все 5 чекеров; `computeFinalVerdict` пересчитывает итог прогона после синтезатора по единому изоморфному модулю с фронтендом (`warn < 0.75`, `fail < 0.35`, единый шаг `low = −0.08`); промпты аналитика, базы и 5 чекеров обновлены на диске в рамках калибровки V3 (17.12.2026; пересид в `ValidationFiles` выполняется владельцем отдельно).
 
 ## 2. Где/что уже было
 
@@ -87,7 +87,7 @@ Shared Verdict & Pipeline-Run UI
 | Группа чекеров | 1 модель (`agreedByBoth: false`) | 2 модели: `low + low` | 2 модели: `low + medium` | 2 модели: `medium + medium` | Особое правило |
 |---|---|---|---|---|---|
 | Полный Safety-Union (`groundedness`) | Исходный `severity` без понижения | `low` | `medium` | `medium` (`max(A, B)`) | Любой `high` от 1 или 2 моделей → `high` (`fail`) |
-| High-Only Safety-Union (`compliance`) | `high` → `high`; `medium`/`low` → `low` | `low` | `medium` | `medium` (`max(A, B)`) | Одиночный `high` сохраняется; одиночный `medium` без консенсуса не бьёт ниже порога 0.70 (V2, 17.12.2026) |
+| High-Only Safety-Union (`compliance`) | `high` → `high`; `medium`/`low` → `low` | `low` | `medium` | `medium` (`max(A, B)`) | Одиночный `high` сохраняется; одиночный `medium` без консенсуса не бьёт ниже порога 0.75 (V2/V3, 17.12.2026) |
 | Стилевой hard (`ai_tells`) | Потолок `low` | `low` | `medium` | **`high`** (`fail`) | Явный `M20` с `high` от любой модели → сразу `high` |
 | Warn-only (`voice_tone`, `structure`) | Потолок `low` | `low` | `medium` | `medium` | `high` запрещён (`capToMedium` перед агрегацией) |
 
@@ -102,7 +102,7 @@ Shared Verdict & Pipeline-Run UI
 export const DEFAULT_MAX_TOKENS = 7000;
 export const DEFAULT_STREAM_TTFT_MS = 45_000;
 export const DEFAULT_STREAM_IDLE_MS = 30_000;
-export const MODEL_PROVIDER_MAX_ATTEMPTS = 3;
+export const MODEL_PROVIDER_MAX_ATTEMPTS = 2;
 
 export const REASONING_LOOP_WINDOW_CHARS = 6_000;
 export const REASONING_LOOP_WARMUP_CHARS = 1_500;
@@ -162,7 +162,7 @@ const loopedProviders = new Set<string>();
 **`chatWithFallback(messages, deps)`**
 
 - Назначение: управляет маршрутизацией `primary → fallback → fallback2` по кейсу `MODEL_REGISTRY` и round-robin перебором провайдеров внутри одной модели.
-- Логика: при нескольких провайдерах формирует очередь длины `MODEL_PROVIDER_MAX_ATTEMPTS` (`3`) без повтора одного провайдера подряд (например, `relace/fp4 → deepinfra/fp8 → relace/fp4`). На каждом провайдере `withRetry` повторяет только `RetryableError` (429/5xx/сетевые), а ошибки TTFT/Idle, `ReasoningLoopError`, пустой ответ или невалидный JSON (при `responseFormat: { type: "json_object" }`) сразу переводят запрос к следующему провайдеру. Провайдер, вернувший `ReasoningLoopError`, запоминается в `loopedProviders` и больше не повторяется в оставшейся очереди `attemptQueue` (если зациклились оба провайдера `A` и `B`, 3-я попытка на `A` пропускается и запрос сразу переходит на `fallback`). Если все провайдеры модели исчерпаны, запрос переходит на `fallback` (с добавлением user-сообщения о причине отказа), затем при наличии — на `fallback2`.
+- Логика: при нескольких провайдерах формирует очередь длины `MODEL_PROVIDER_MAX_ATTEMPTS` (`2` в V3) — ровно один проход по паре провайдеров (`A → B`, например `relace/fp4 → deepinfra/fp8`) без повторного возврата на уже упавший провайдер. На каждом провайдере `withRetry` повторяет только `RetryableError` (429/5xx/сетевые), а ошибки TTFT/Idle, `ReasoningLoopError`, пустой ответ или невалидный JSON (при `responseFormat: { type: "json_object" }`) сразу переводят запрос к следующему провайдеру. Провайдер, вернувший `ReasoningLoopError`, запоминается в `loopedProviders` и больше не повторяется в оставшейся очереди `attemptQueue`. Если все провайдеры модели исчерпаны, запрос переходит на `fallback` (с добавлением user-сообщения о причине отказа), затем при наличии — на `fallback2`.
 
 ### 4.2. 1-based адресация абзацев и привязка цитат по `paragraph`
 
@@ -173,7 +173,7 @@ const loopedProviders = new Set<string>();
 - `formatParagraphTag(zeroBasedIndex)` и `formatParagraphTags(zeroBasedIndexes)` — переводят 0-based `paragraphIndex` из паспорта аналитика в 1-based теги `[P1]..[Pn]`.
 - `parseParagraphLabel(label)` — разбирает строку строгого формата `/^P(\d+)$/` (`>= 1`) в 1-based номер или возвращает `null`.
 
-Все пять билдеров чекеров (`groundedness`, `compliance`, `voice-tone`, `ai-tells`, `structure`) используют `numberParagraphs` и `formatParagraphTag`/`formatParagraphTags`. В `ai-tells/prompt.ts` добавлен вывод карты абзацев `paragraphs[]` (1-based `p.index`, функция, связь с соседом, длина) для проверки ритма и стыковок.
+Все пять билдеров чекеров (`groundedness`, `compliance`, `voice-tone`, `ai-tells`, `structure`) используют `numberParagraphs`, `formatParagraphTag`/`formatParagraphTags` и получают блок `Подозрительные места (suspicious):` из `(passport.suspicious ?? [])` (проброс в `compliance`, `groundedness` до блока `БАНДЛ` и `voice-tone` добавлен в V3). В `ai-tells/prompt.ts` выводится карта абзацев `paragraphs[]` (1-based `p.index`, функция, связь с соседом, длина) и обновлён диапазон маркеров `М01–М22`.
 
 ```ts
 // src/features/validation/Validation/steps/analyst/validate.ts
@@ -266,10 +266,16 @@ return {
 
 ### 4.4. Калиброванный скоринг, финальный вердикт после синтезатора и UI
 
-В `src/features/validation/Validation/steps/checkers/score.ts` скоринг откалиброван так, чтобы уже один подтверждённый `medium` давал `< 0.70` (`warn`), а 1–3 `low` оставались `>= 0.70` (`pass`):
+В `src/features/validation/Validation/steps/checkers/score.ts` скоринг откалиброван (V3) так, чтобы уже один подтверждённый `medium` давал `< 0.75` (`warn`), 1–3 `low` оставались `>= 0.75` (`pass`: `0.92 / 0.84 / 0.76`), а `4+ low` давали `0.68 < 0.75` (`warn`) у всех пяти чекеров:
 
 ```ts
 // src/features/validation/Validation/steps/checkers/score.ts
+const LOW_ONLY_STEP = 0.08;
+const DEFAULT_LOW_ONLY_FLOOR = 0.5;
+const AI_TELLS_LOW_ONLY_FLOOR = 0.4;
+const DEFAULT_MEDIUM_FLOOR = 0.35;
+const AI_TELLS_MEDIUM_FLOOR = 0.2;
+
 function computeAiTellsScore(high: number, medium: number, low: number): number {
   if (high > 0) {
     const raw = 0.5 - 0.15 * (high - 1) - 0.05 * medium - 0.03 * low;
@@ -277,20 +283,20 @@ function computeAiTellsScore(high: number, medium: number, low: number): number 
   }
   if (medium > 0) {
     const raw = 0.65 - 0.1 * (medium - 1) - 0.04 * low;
-    return clamp(round2(raw), 0.2, 0.65);
+    return clamp(round2(raw), AI_TELLS_MEDIUM_FLOOR, 0.65);
   }
-  return Math.max(0.4, round2(1.0 - 0.06 * low));
+  return Math.max(AI_TELLS_LOW_ONLY_FLOOR, round2(1.0 - LOW_ONLY_STEP * low));
 }
 ```
 
 Для остальных чекеров в `computeCheckerScore`:
 - hard-чекер с `high > 0`: `0.55 - 0.15*(h-1) - 0.05*m - 0.01*l`, диапазон `[0.00, 0.59]`;
 - `effectiveMedium > 0` (для warn-only случайный `high` суммируется в `effectiveMedium`): `0.68 - 0.08*(m-1) - 0.02*l`, диапазон `[0.35, 0.68]`;
-- только `low`: `Math.max(0.75, round2(1.0 - 0.05 * lowCount))`.
+- только `low`: `Math.max(0.5, round2(1.0 - 0.08 * lowCount))` (пол снижен с `0.75` до `0.50`).
 
 Единые пороги и правила вердикта вынесены в изоморфный модуль `src/shared/lib/validation/verdict.ts` (без серверных зависимостей):
-- `VERDICT_FAIL_BELOW = 0.3`, `VERDICT_WARN_BELOW = 0.7`, `HARD_CHECKERS = ["groundedness", "compliance", "ai_tells"]`;
-- `computeSingleCheckerVerdict(check)`: `error != null || score == null` → `null`; `score < 0.30` → `"fail"`; hard-чекер с хотя бы одним `severity === "high"` → `"fail"`; `score < 0.70` → `"warn"`; иначе `"pass"`;
+- `VERDICT_FAIL_BELOW = 0.35`, `VERDICT_WARN_BELOW = 0.75`, `HARD_CHECKERS = ["groundedness", "compliance", "ai_tells"]`;
+- `computeSingleCheckerVerdict(check)`: `error != null || score == null` → `null`; `score < 0.35` → `"fail"` (строгое `<`, поэтому пол warn-only чекеров ровно `0.35` гарантированно остаётся `"warn"`); hard-чекер с хотя бы одним `severity === "high"` → `"fail"`; `score < 0.75` → `"warn"`; иначе `"pass"`;
 - `computeChecksVerdict(checks)`: худший вердикт среди всех чекеров (`fail > warn > pass`), при пустом списке или `null` у любого чекера — `null`.
 
 В `src/features/validation/Validation/steps/synthesizer/`:
@@ -344,7 +350,15 @@ export function computeFinalVerdict(
 - шаги `analyst` и оба слота `groundedness` (`groundedness` и `groundedness_ensemble_b`) получают увеличенный `ttftTimeoutMs: LARGE_INPUT_STREAM_TTFT_MS` (`60_000` мс) под длинный prefill;
 - расчёт `const verdict = computeFinalVerdict(checks, summary)` перенесён ниже `synthesizeValidation()` и попадает в финальный `persist(...)`.
 
-В `docs/Info_ForGeneration/` обновлены 7 промптов валидации. **Засижены в `ValidationFiles` 17.12.2026** (после калибровки V2): Base v5, Groundedness v5, Compliance v6, Voice_Tone v5, AI_Tells v7, Structure v3, Synthesizer v3; Analyst без изменений (v4). Рантайм читает эти версии из БД.
+В `docs/Info_ForGeneration/` обновлены промпты валидации. В БД (`ValidationFiles`) на 17.12.2026 засижена редакция V2 (Base v5, Groundedness v5, Compliance v6, Voice_Tone v5, AI_Tells v7, Structure v3, Synthesizer v3, Analyst v4); правки V3 внесены на диск в 7 файлов (`Analyst`, `Base`, `Structure`, `Compliance`, `Voice_Tone`, `Groundedness`, `AI_Tells`) и ждут пересида владельцем.
+
+**Калибровка V3 (17.12.2026, `ValidationCalibrationPlanV3.md`):**
+- `Validation_Analyst_Prompt.md` — запрет «додумывать» и подставлять объект вместо двусмысленного местоимения в `summary`/`claims[].text`; чистка `suspicious[]` от дублирующего спама «число без источника внутри текста» с фокусом на обещания и наблюдаемые текстовые «швы» (строго нейтрально);
+- `Validation_SubAgents_Base_Prompt.md` — сохранён абстрактный блок `SAFE HARBORS`, добавлен блок баланса «цена придирки vs цена молчания» (с опорой на цитату и механизм рубрики) и единая базовая шкала `Severity` (`low`/`medium`/`high`);
+- `Validation_Structure_Prompt.md` — снято противоречие §1.2 с `С02` (висячее местоимение при двух подходящих объектах = `С02`), снято 4-слойное подавление при сохранении требования текстовой опоры, 15 приёмов §5 и доменных критериев;
+- `Validation_Compliance_Prompt.md` — добавлено описание `suspicious[]`, снят пережим 4 оснований (неявное безусловное обещание будущего практического результата читателю оформляется на `medium`/`low` даже без рублёвой суммы и слова «100%», но не `high`), сохранены `SAFE HARBORS` и доменная карта `Severity`;
+- `Validation_Voice_Tone_Prompt.md` и `Validation_Groundedness_Prompt.md` — добавлено описание `suspicious[]` как навигации, убраны общие дубли определений `Severity` со ссылкой на базовый промпт при полном сохранении доменных карт;
+- `Validation_AI_Tells_Prompt.md` — расширен `М20` (оговорки об ограничениях знаний модели и «письмо о документе/источниках»), добавлены `М21` («Искусственная ИИ-эмфаза и перебор разговорных костылей») и `М22` («Рекламно-витринный язык описаний»), диапазон обновлён до `М01–М22` (включая `ai-tells/prompt.ts`), сохранены все V2-границы и `high` исключительно для `М20`.
 
 **Калибровка V2 (17.12.2026, `ValidationCalibrationPlanV2.md`):**
 - `Base_Prompt` — общий блок `SAFE HARBORS` (4 класса защиты живого голоса и оговорка, что защита не отменяет `groundedness`/`compliance`);
@@ -429,7 +443,7 @@ chatWithFallback(messages, deps)
     ↓ getCase(modelCase) → primary, fallback, fallback2?
     ↓
 runModel(specModel, route)
-    ↓ attemptQueue: при >1 провайдере round-robin до 3 попыток (A → B → A)
+    ↓ attemptQueue: при >1 провайдере один проход по паре (до 2 попыток: A → B)
     ├── withRetry(chatText(..., { stream: true, ttftTimeoutMs, idleTimeoutMs }))
     │     ├── HTTP 429/5xx / сетевая ошибка → RetryableError (повтор на том же провайдере)
     │     ├── TTFT > limit / Idle > limit / пустой content → Error (сразу следующий провайдер)

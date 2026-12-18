@@ -93,6 +93,39 @@ export function hasLiveSubSteps(data: ValidationData): boolean {
   return VALIDATION_STEP_ORDER.some((step) => data.subSteps[step]?.status !== "pending");
 }
 
+// Справочное среднее арифметическое score по чекерам (строго для UI-витрины,
+// на серверный вердикт ValidationRun.verdict не влияет).
+// У CheckerConclusionView нет поля error (невалидные/упавшие чеки отсекаются в normalizeChecks),
+// а для живых subSteps дополнительно проверяем sub.error == null.
+export function computeAverageCheckerScore(data: ValidationData): number | null {
+  const checks = data.checks ?? [];
+  const scores: number[] = [];
+
+  if (checks.length > 0) {
+    for (const check of checks) {
+      if (typeof check.score === "number" && Number.isFinite(check.score)) {
+        scores.push(check.score);
+      }
+    }
+  } else {
+    for (const step of VALIDATION_STEP_ORDER) {
+      if (step === "analyst" || step === "synthesizer") continue;
+      const sub = data.subSteps[step];
+      if (
+        sub?.status === "done" &&
+        sub.error == null &&
+        typeof sub.check?.score === "number" &&
+        Number.isFinite(sub.check.score)
+      ) {
+        scores.push(sub.check.score);
+      }
+    }
+  }
+
+  if (scores.length === 0) return null;
+  return scores.reduce((sum, s) => sum + s, 0) / scores.length;
+}
+
 // После validated (и на validation_step=done) паспорт и checks приходят из БД: добираем ими подэтапы.
 export function mergeEntryIntoSubSteps(
   subSteps: Record<ValidationStepId, ValidationSubStepView>,

@@ -31,20 +31,18 @@ export interface CaseSpec {
 }
 
 // «Случаи» использования моделей в проекте.
-export type ModelCase = "chunking" | "retrieve" | "generation" | "cleaner" | "title" | "analyst" | "groundedness" | "groundedness_ensemble_b" | "compliance" | "voice_tone" | "ai_tells" | "structure" | "validation_ensemble_b" | "synthesizer";
+export type ModelCase = "chunking" | "retrieve" | "generation" | "drafts" | "cleaner" | "title" | "analyst" | "groundedness" | "groundedness_ensemble_b" | "compliance" | "voice_tone" | "ai_tells" | "structure" | "validation_ensemble_b" | "synthesizer";
 
 // Рабочие модели (только прибитые провайдеры, allow_fallbacks:false).
-// DeepSeek V4.1 Flash 1214 — основная модель кейсов generation/title/cleaner/analyst/
-// retrieve/groundedness/compliance/voice_tone: маршруты — обычный Relace (relace/fp4; вход $0.08,
-// выход $0.10) первым и DeepInfra (deepinfra/fp8; вход $0.098/1M, выход $0.294 —
-// live-цена со скидкой 51%) фолбэком. Порядок поменян решением владельца 15.12.2026:
-// на полном паспорте аналитика DeepInfra стабильно отвечала 380–448с пустыми/
-// не-JSON ответами и залипала батч, а Relace fp4 проходил заметно живее.
-// Priority-маршрут relace/prime убран тем же решением.
+// DeepSeek V4.1 Flash 1214 — основная модель кейсов generation/drafts/title/cleaner/analyst/
+// retrieve/groundedness/compliance/voice_tone/ai_tells/structure/synthesizer:
+// маршруты обновлены 18.12.2026 (relace/fp4 снят у OpenRouter -> 404, deepinfra/fp8 медленный):
+// первым Anyscale (`anyscale`; $0.054/$0.216/1M, 70% off, cache $0.00108, uptime ~99.3%),
+// фолбэком ModelRun by Modular (`modelrun/fp4`; $0.035/$0.22/1M, cache $0.001, uptime 100%).
 // Подробнее — docs/models.md.
 const DEEPSEEK_1214: ModelSpec = {
   model: "deepseek/deepseek-v4.1-flash-1214",
-  provider: { order: ["relace/fp4", "deepinfra/fp8"], allow_fallbacks: false },
+  provider: { order: ["anyscale", "modelrun/fp4"], allow_fallbacks: false },
 };
 const DEEPSEEK: ModelSpec = {
   model: "deepseek/deepseek-v4.1-flash-1017",
@@ -69,8 +67,11 @@ export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   chunking: { primary: DEEPSEEK, fallback: GLM },
   // Retrieval-eval judge (вход ~50k, выход крошечный) — DeepSeek 1214, запасной GLM.
   retrieve: { primary: DEEPSEEK_1214, fallback: GLM },
-  // Генерация тела: DeepSeek 1214 (Relace) → DeepSeek 1017 → GLM 5.3 Flash.
+  // Генерация тела: DeepSeek 1214 (Anyscale → ModelRun) → DeepSeek 1017 → GLM 5.3 Flash.
   generation: { primary: DEEPSEEK_1214, fallback: DEEPSEEK, fallback2: GLM },
+  // Мультигенерация (G3, 3 драфта): те же модели, что и generation; отдельный кейс нужен
+  // для изолированного переключения профиля "Gemini" на фронте без влияния на judge/title.
+  drafts: { primary: DEEPSEEK_1214, fallback: DEEPSEEK, fallback2: GLM },
   // Cleaner (diff-агент) — DeepSeek 1214 основной, GLM запасной.
   cleaner: { primary: DEEPSEEK_1214, fallback: GLM },
   // Заголовки — та же цепочка, что и генерация.
@@ -84,19 +85,19 @@ export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   // Слот B (Прогон 2) только для groundedness: Inkling 2 Small вместо GLM на тяжёлом входе с бандлом.
   groundedness_ensemble_b: { primary: INKLING, fallback: GLM, fallback2: DEEPSEEK },
   // Чекер compliance валидации — отдельный кейс (решение владельца): primary —
-  // новый DeepSeek 1214 (relace/fp4, deepinfra/fp8), fallback — прежний DeepSeek 1017
+  // DeepSeek 1214 (anyscale, modelrun/fp4), fallback — прежний DeepSeek 1017
   // (sail-research, cohere). Меняется независимо от groundedness.
   compliance: { primary: DEEPSEEK_1214, fallback: DEEPSEEK },
   // Чекер voice_tone валидации — отдельный кейс (решение владельца): primary —
-  // новый DeepSeek 1214 (relace/fp4, deepinfra/fp8), fallback — прежний DeepSeek 1017
+  // DeepSeek 1214 (anyscale, modelrun/fp4), fallback — прежний DeepSeek 1017
   // (sail-research, cohere). Меняется независимо от compliance.
   voice_tone: { primary: DEEPSEEK_1214, fallback: DEEPSEEK },
   // Чекер ai_tells валидации — отдельный кейс (решение владельца при реализации):
-  // primary — новый DeepSeek 1214 (relace/fp4, deepinfra/fp8), fallback — прежний
+  // primary — DeepSeek 1214 (anyscale, modelrun/fp4), fallback — прежний
   // DeepSeek 1017 (sail-research, cohere). Меняется независимо от voice_tone.
   ai_tells: { primary: DEEPSEEK_1214, fallback: DEEPSEEK },
   // Чекер structure валидации — отдельный кейс (решение владельца при реализации):
-  // primary — новый DeepSeek 1214 (relace/fp4, deepinfra/fp8), fallback — прежний
+  // primary — DeepSeek 1214 (anyscale, modelrun/fp4), fallback — прежний
   // DeepSeek 1017 (sail-research, cohere). Меняется независимо от ai_tells.
   structure: { primary: DEEPSEEK_1214, fallback: DEEPSEEK },
   // Слот B (Прогон 2) для x2-ансамбля всех 5 чекеров: другое семейство моделей (GLM → Inkling → DeepSeek 1017).
