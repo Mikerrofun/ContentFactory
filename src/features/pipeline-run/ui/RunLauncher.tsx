@@ -2,8 +2,8 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Crosshair, GitCompareArrows, Layers, Play, Rocket, Shuffle } from "lucide-react";
-import type { AnchorsByPillar, Pillar, RunMode } from "../model/types";
+import { Cpu, Crosshair, GitCompareArrows, Layers, Play, Rocket, Shuffle, Sparkles } from "lucide-react";
+import type { AnchorsByPillar, ModelProfile, Pillar, RunMode } from "../model/types";
 import { MAX_RUNS, PILLAR_LEGEND } from "../config";
 import { fetchAnchors } from "../api/anchors";
 import { startRuns, type RunHandle } from "../api/sse";
@@ -27,9 +27,15 @@ const MODES: Array<{ id: RunMode; label: string; hint: string; icon: typeof Cros
   { id: "batch", label: "Batch", hint: "2–3 прогона параллельно", icon: Layers },
 ];
 
+const MODEL_PROFILES: Array<{ id: ModelProfile; label: string; hint: string; icon: typeof Cpu }> = [
+  { id: "base", label: "Base", hint: "штатный OpenRouter (MODEL_REGISTRY)", icon: Cpu },
+  { id: "gemini", label: "Gemini", hint: "drafts · analyst · synthesizer → Google AI Studio", icon: Sparkles },
+];
+
 export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void }) {
   const [tab, setTab] = useState<"run" | "compare">("run");
   const [mode, setMode] = useState<RunMode>("exact");
+  const [modelProfile, setModelProfile] = useState<ModelProfile>("base");
   const [pillar, setPillar] = useState<Pillar>("PROOF");
   const [anchors, setAnchors] = useState<AnchorsByPillar>({ PROOF: [], METHOD: [], TRUST: [], HUMAN: [] });
   // Состояние загрузки якорей: раньше ошибка запроса молча превращалась в
@@ -77,10 +83,10 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
   const start = () => {
     const input =
       mode === "batch"
-        ? { mode, pillar, count }
+        ? { mode, pillar, count, modelProfile }
         : mode === "exact"
-          ? { mode, pillar, anchorIds: anchorId ? [anchorId] : undefined }
-          : { mode, pillar };
+          ? { mode, pillar, anchorIds: anchorId ? [anchorId] : undefined, modelProfile }
+          : { mode, pillar, modelProfile };
     const handle = startRuns(input, {
       onEvent: upsert,
       onDone: () => onStreamClosed?.(),
@@ -175,6 +181,22 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
             value={mode}
             onChange={setMode}
           />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="w-16 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">модель</span>
+          <SegmentedControl
+            role="group"
+            ariaLabel="Профиль моделей"
+            options={MODEL_PROFILES}
+            value={modelProfile}
+            onChange={setModelProfile}
+          />
+          {modelProfile === "gemini" ? (
+            <span className="text-[11px] text-ink-3">
+              drafts · analyst · synthesizer → gemini-helium → gemini-4-hydrogen → gemini-3.8-flash (без OpenRouter)
+            </span>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

@@ -176,7 +176,7 @@ test("chatWithFallback: TTFT timeout на 1-м провайдере сразу �
     const prov = body.provider?.order?.[0] ?? "—";
     calls.push({ model: body.model, provider: prov });
 
-    if (prov === "relace/fp4") {
+    if (prov === "anyscale") {
       // Первый провайдер зависает (только keep-alive)
       return makeSseResponse(sseStream([{ delayMs: 10, chunk: ": OPENROUTER PROCESSING\n\n" }], true));
     }
@@ -207,9 +207,9 @@ test("chatWithFallback: TTFT timeout на 1-м провайдере сразу �
   assert.equal(res.fallback, false, "должна ответить основная модель на втором провайдере");
   assert.equal(res.text, '{"issues":[]}');
   assert.equal(res.cost, 0.004);
-  assert.equal(calls.length, 2, "ровно 1 попытка на зависшем relace/fp4 и немедленный переход на deepinfra/fp8");
-  assert.equal(calls[0].provider, "relace/fp4");
-  assert.equal(calls[1].provider, "deepinfra/fp8");
+  assert.equal(calls.length, 2, "ровно 1 попытка на зависшем anyscale и немедленный переход на modelrun/fp4");
+  assert.equal(calls[0].provider, "anyscale");
+  assert.equal(calls[1].provider, "modelrun/fp4");
   assert.equal(calls[0].model, calls[1].model);
 });
 
@@ -258,7 +258,7 @@ test("chatWithFallback: round-robin при 2 провайдерах (A -> B, м�
   assert.equal(res.fallback, true);
   assert.deepEqual(
     calls.slice(0, 2).map((c) => c.provider),
-    ["relace/fp4", "deepinfra/fp8"],
+    ["anyscale", "modelrun/fp4"],
     "ровно один проход по паре провайдеров (A -> B, максимум 2 попытки на модель без возврата на упавший)",
   );
   assert.equal(calls.length, 3, "2 попытки на primary + 1 успешная на fallback");

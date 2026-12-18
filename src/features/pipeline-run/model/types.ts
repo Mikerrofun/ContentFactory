@@ -399,9 +399,12 @@ export interface AnchorMeta {
 
 export type AnchorsByPillar = Record<Pillar, AnchorMeta[]>;
 
+export type ModelProfile = "base" | "gemini";
+
 export interface StartRunsInput {
   mode: RunMode;
   pillar: Pillar;
   anchorIds?: string[];
   count?: number;
+  modelProfile?: ModelProfile;
 }

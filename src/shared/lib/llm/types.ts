@@ -20,8 +20,12 @@ export interface ChatTextOptions {
   // Таймауты SSE-стрима: ожидание первого реального токена (TTFT) и тишины между токенами (Idle).
   ttftTimeoutMs?: number;
   idleTimeoutMs?: number;
-  // Override API-ключа (например, OPENROUTER_API_KEY_EVALKIT для Retrieval Eval Kit).
+  // Override API-ключа (например, OPENROUTER_API_KEY_EVALKIT или GEMINI_API_KEY).
   apiKey?: string;
+  // Override базового URL OpenAI-compatible API (например, Google AI Studio).
+  baseUrl?: string;
+  // Уровень рассуждений (передаётся только там, где явно задан, напр. профиль Gemini).
+  reasoningEffort?: "minimal" | "low" | "medium" | "high";
 }
 
 // Результат LLM-вызова + фактически использованная модель.

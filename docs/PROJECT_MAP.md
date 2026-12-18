@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 18.12.2026): 185 `.md` в `docs/`; 36 автоотчётов (34 `eval/report/`
+Покрытие (пересчёт 18.12.2026): 186 `.md` в `docs/`; 36 автоотчётов (34 `eval/report/`
 + 2 `Generation/runs/`) сгруппированы в §10, остальные перечислены по точным путям в §2–§11.
 
 ## 0. Легенда типов
@@ -45,8 +45,8 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (149 строк, без служебного `.gitkeep`):
-✅ Актуально 20 · ✅ Реализован 21 · ⚠️ Частично устарело 26 · ⚠️ Частично реализован 18 ·
+Сводка аудита по строкам таблиц §2–§11 (150 строк, без служебного `.gitkeep`):
+✅ Актуально 21 · ✅ Реализован 21 · ⚠️ Частично устарело 26 · ⚠️ Частично реализован 18 ·
 ❌ Устарело 6 · 📋 Не реализован 5 · 🗄 Архив 17 · 📦 36.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
@@ -285,6 +285,7 @@ docs/
 | `System/Calibration/CalibrationV3/CalibrationSystemV3Feature.md` | ✅ Актуально | — | Техническая заметка реализованной калибровки валидации V3 (17.12.2026): `MODEL_PROVIDER_MAX_ATTEMPTS = 2` (`shared/lib/llm/config.ts`), изоморфные пороги `0.75`/`0.35` (`shared/lib/validation/verdict.ts`) и единый шаг `low = −0.08` с полами `0.50`/`0.40` (`steps/checkers/score.ts`), проброс `(passport.suspicious ?? [])` в `compliance`/`groundedness`/`voice_tone`, диапазон `М01–М22` в `ai-tells/prompt.ts` и калибровка 7 промптов на диске (`docs/Info_ForGeneration/Validation_*.md`), потоки данных и граничные случаи. |
 | `System/Calibration/CalibrationV4/ValidationCalibrationPlanV4.md` | ✅ Реализован | — (код, промпты и пересид `ValidationFiles` выполнены; тесты и `tsc` не запускались по указанию владельца) | **План калибровки этапа валидации V4 (18.12.2026):** примеры `suspicious[]` у аналитика, удаление `suspicious[]` из `groundedness`, скрытие пустого блока у остальных 4 чекеров и правило «паспорт — карта, а не закрытый список» в базовом промпте; внутрислотовый дедуп в `dedup.ts` по пересечению `span` со сложением `reason` и удаление `[Модель B]: ` (+ чистка `Validation_Synthesizer_Prompt.md`); совместный фикс P1-дыр привязки цитат и абзацев (`analyst/validate.ts`, `resolveQuoteWithSpan` exact-уникальность, `synthesizer/validate.ts` + `input.ts`); фикс раннего отключения `ReasoningLoopDetector` на пробелах, мягкий `content`-детектор циклов в `openrouter.ts` и единый TTFT `45s`; витринный средний `score` строго на фронтенде (`ValidationBlock.tsx`). |
 | `System/Calibration/CalibrationV4/CalibrationSystemV4Feature.md` | ✅ Актуально | — | Краткая техническая заметка калибровки валидации V4 (18.12.2026): условный `suspicious[]`, внутрислотовый `dedupWithinSlot` и нейтральный разделитель `"\n\n---\n\n"`, фикс P1 привязки цитат и фактических абзацев, `content`-детектор циклов и `contentStarted` в `openrouter.ts`, единый TTFT `45s`, `computeAverageCheckerScore` в `ValidationBlock.tsx`, пересиженные версии `ValidationFiles`. |
+| `System/Calibration/CalibrationV4/ValidationAudit4.md` | ✅ Актуально | — | Контрольный аудит V4 + первый живой прогон с `synthesizer` и `computeFinalVerdict` (18.12.2026) на 5 `BEST` (`R4 → V4`) и 4 `SLOP` (`S2 → V4`, 19/19 = 100% Recall, пробит `SLOP-07-D4` на x2, 0 ERR из 36 чекеров, 0 деградаций и 0 утечек меток в синтезаторе, сжатие шума на SLOP `73 → 38` = −48%, `BEST-0001` `warn → pass`, `BEST-0022` `warn → pass`, фиксация 404 на `relace/fp4`). |
 | `System/Peregeneration/plan/PeregenerationPlan.md` | 📋 План не реализован | кода перегенератора нет; `agreedByBoth` пока не прокинут в `SynthesizedIssue` | Черновые заметки к этапу перегенерации (17.12.2026): отказ от отдельного поля `suspected` в пользу `severity` + `agreedByBoth` (`high`/`medium` и `agreedByBoth: true` — править обязательно, `low` + `agreedByBoth: false` — опционально) и техдолг по пробросу `agreedByBoth` через `synthesizer`. |
 | `System/Metrics/plan/MetricsPlan.md` | 📋 План не реализован | 17 метрик в коде нет (только eval-шкалы 0–3) | 17 метрик: формулы/пороги/веса. В коде только retrieval-eval (4 шкалы 0–3); имён метрик спеки в `src/` нет. |
 | `System/Learning/plan/LearningPlan.md` | 📋 План не реализован | `prisma.rule/weight/episode` в коде не используются (0 обращений) | 3 слоя (правила/веса/эпизоды), жизненный цикл правила. Модели `Rule/Weight/Episode` в Prisma есть, обращений `prisma.rule/weight/episode` в коде — 0. |

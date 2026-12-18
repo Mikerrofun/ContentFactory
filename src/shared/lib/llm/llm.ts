@@ -4,11 +4,21 @@
 // ответа сразу переводят запрос на следующего провайдера той же модели.
 import { RETRY_DEFAULTS, withRetry } from "@/shared/lib/net/with-retry";
 import { extractJsonObject } from "@/shared/lib/extract-json";
-import { getCase, type ProviderRoute } from "@/config/model-registry";
+import { getCase, type ModelCase, type ProviderRoute } from "@/config/model-registry";
 import { MODEL_PROVIDER_MAX_ATTEMPTS } from "./config";
+import { getModelProfile } from "./model-profile-context";
 import type { ChatDeps, ChatFn, ChatMessage, ChatResult } from "./types";
 import { chatText } from "./openrouter";
 import { ReasoningLoopError } from "./reasoning-loop";
+
+// Этапы, которые переключаются на Google AI Studio при профиле прогона "gemini".
+// Все остальные этапы (и любые запуски без фронта) всегда работают на штатном OpenRouter.
+const GEMINI_PROFILE_CASES = new Set<ModelCase>(["drafts", "analyst", "synthesizer"]);
+const GEMINI_PROFILE_MODELS = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash"] as const;
+// Для Google thinking-моделей: thinking-токены делят общий лимит max_tokens с текстом ответа
+// и не стримятся в delta.reasoning, поэтому держим минимум 64k и увеличенный TTFT (только ветка gemini).
+const GEMINI_MIN_MAX_TOKENS = 64_000;
+const GEMINI_STREAM_TTFT_MS = 120_000;
 
 function defaultTemperature(): number {
   const n = Number(process.env.LLM_TEMPERATURE);
@@ -25,6 +35,8 @@ function buildChat(
   ttftTimeoutMs?: number,
   idleTimeoutMs?: number,
   apiKey?: string,
+  baseUrl?: string,
+  reasoningEffort?: "minimal" | "low" | "medium" | "high",
 ): ChatFn {
   return (messages) =>
     chatText(messages, {
@@ -37,6 +49,8 @@ function buildChat(
       ttftTimeoutMs,
       idleTimeoutMs,
       apiKey,
+      baseUrl,
+      reasoningEffort,
     });
 }
 
@@ -65,6 +79,57 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
   const apiKey = deps.apiKey;
   const attempts = deps.retryAttempts ?? RETRY_DEFAULTS.attempts;
   const modelCase = deps.case ?? "generation";
+
+  // Профиль "gemini" с фронта: только drafts/analyst/synthesizer и только Google-цепочка
+  // с дефолтными ретраями withRetry и без отката на OpenRouter.
+  if (getModelProfile() === "gemini" && GEMINI_PROFILE_CASES.has(modelCase) && !deps.primary) {
+    const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!geminiApiKey) {
+      throw new Error(`GEMINI_API_KEY не задан (профиль gemini, кейс ${modelCase})`);
+    }
+    const geminiBaseUrl = process.env.GEMINI_BASE_URL?.trim() || "https://generativelanguage.googleapis.com/v1beta/openai";
+    const geminiMaxTokens = Math.max(maxTokens ?? 0, GEMINI_MIN_MAX_TOKENS);
+    const geminiTtftMs = ttftTimeoutMs ?? GEMINI_STREAM_TTFT_MS;
+    const geminiReasoningEffort = modelCase === "drafts" ? "medium" : "high";
+    let lastError: Error | null = null;
+    for (let i = 0; i < GEMINI_PROFILE_MODELS.length; i += 1) {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      const targetModel = GEMINI_PROFILE_MODELS[i];
+      const isFallback = i > 0;
+      try {
+        const r = await withRetry(
+          () =>
+            buildChat(
+              targetModel,
+              temperature,
+              geminiMaxTokens,
+              undefined,
+              signal,
+              responseFormat,
+              geminiTtftMs,
+              idleTimeoutMs,
+              geminiApiKey,
+              geminiBaseUrl,
+              geminiReasoningEffort,
+            )(messages),
+          { attempts, signal },
+        );
+        if (!isUsableChatResult(r, responseFormat)) {
+          throw new Error(`ответ модели ${targetModel} пуст или не является валидным JSON`);
+        }
+        console.log(`[llm/gemini] ${targetModel} ответил (кейс ${modelCase}, fallback=${isFallback})`);
+        return { text: r.text, model: targetModel, fallback: isFallback, cost: r.cost };
+      } catch (err) {
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        lastError = err instanceof Error ? err : new Error(String(err));
+        console.warn(
+          `[llm/gemini] ${targetModel} недоступна (кейс ${modelCase}): ${lastError.message.slice(0, 200)}`,
+        );
+      }
+    }
+    throw lastError ?? new Error(`профиль gemini (кейс ${modelCase}): все модели Google недоступны`);
+  }
+
   const spec = getCase(modelCase);
   const model = deps.model ?? spec.primary.model;
   const fallbackModel = deps.fallbackModel ?? spec.fallback.model;

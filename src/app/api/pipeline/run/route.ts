@@ -3,6 +3,7 @@ import { prisma } from "@/db/prisma";
 import { runPipeline } from "@/features/pipeline";
 import { normalizeStepCosts } from "@/features/pipeline/lib/pipeline-run";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
+import { runWithModelProfile, type ModelProfile } from "@/shared/lib/llm/model-profile-context";
 import type { PipelineEvent, RunMode } from "@/features/pipeline/events";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 
@@ -17,6 +18,7 @@ interface RunRequest {
   pillar?: Pillar;
   anchorIds?: string[];
   count?: number;
+  modelProfile?: ModelProfile;
 }
 
 function clampCount(n: unknown): number {
@@ -34,6 +36,7 @@ export async function POST(req: Request) {
   }
 
   const mode: RunMode = body.mode && ["exact", "random", "batch"].includes(body.mode) ? body.mode : "exact";
+  const modelProfile: ModelProfile = body.modelProfile === "gemini" ? "gemini" : "base";
   const pillar = body.pillar as Pillar;
   if (!PILLARS.includes(pillar)) {
     return Response.json({ error: `pillar обязателен: ${PILLARS.join(" | ")}` }, { status: 400 });
@@ -88,7 +91,11 @@ export async function POST(req: Request) {
 
 
       await Promise.race([
-        Promise.allSettled(targets.map((anchorId) => runPipeline(pillar, { mode, onEvent: forward }, anchorId))),
+        Promise.allSettled(
+          targets.map((anchorId) =>
+            runWithModelProfile(modelProfile, () => runPipeline(pillar, { mode, onEvent: forward }, anchorId)),
+          ),
+        ),
         new Promise<void>((r) => setTimeout(r, RUN_TIMEOUT_MS)),
       ]);
     } catch (e) {

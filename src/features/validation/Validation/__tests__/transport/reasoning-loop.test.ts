@@ -296,10 +296,10 @@ test("chatWithFallback: при ReasoningLoopError пробует 2-го пров
   assert.deepEqual(
     calls.map((c) => `${c.model}@${c.provider}`),
     [
-      "deepseek/deepseek-v4.1-flash-1214@relace/fp4",
-      "deepseek/deepseek-v4.1-flash-1214@deepinfra/fp8",
+      "deepseek/deepseek-v4.1-flash-1214@anyscale",
+      "deepseek/deepseek-v4.1-flash-1214@modelrun/fp4",
       "deepseek/deepseek-v4.1-flash-1017@sail-research",
     ],
-    "не должно быть 3-й попытки обратно на зациклившийся relace/fp4",
+    "не должно быть 3-й попытки обратно на зациклившийся anyscale",
   );
 });
