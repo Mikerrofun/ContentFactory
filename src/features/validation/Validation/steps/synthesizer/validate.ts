@@ -1,7 +1,7 @@
 // Строгая программная проверка ответа синтезатора с Loss-Check (100% покрытие без потерь).
 // Любое нарушение контракта отклоняется и уходит на программный retry с точным текстом ошибки.
 import { HARD_CHECKERS, SAFETY_CHECKERS, SEVERITIES } from "../../config/validation.config";
-import { buildQuoteIndex, resolveQuote, type QuoteIndex } from "../analyst/validate";
+import { buildQuoteIndex, resolveQuoteWithSpan, type QuoteIndex } from "../analyst/validate";
 import type { Severity } from "../checkers/types";
 import type { PreparedSynthesizerIssue, SynthesizedDropped, SynthesizedIssue } from "./types";
 
@@ -77,8 +77,8 @@ export function validateSynthesizerAnswer(
 
     const rawQuote = typeof item.quote === "string" ? item.quote : "";
     if (!rawQuote.trim()) return fail(`${prefix}: отсутствует quote`);
-    const resolvedQuote = resolveQuote(qIndex, sourceText, rawQuote, paragraph);
-    if (!resolvedQuote) {
+    const resolved = resolveQuoteWithSpan(qIndex, sourceText, rawQuote, paragraph);
+    if (!resolved) {
       return fail(`${prefix}: quote не найдена дословно в тексте поста ("${rawQuote.slice(0, 60)}")`);
     }
 
@@ -153,8 +153,8 @@ export function validateSynthesizerAnswer(
     if (!reason) return fail(`${prefix}: отсутствует содержательный reason`);
 
     issues.push({
-      paragraph,
-      quote: resolvedQuote,
+      paragraph: resolved.paragraph,
+      quote: resolved.quote,
       ...(claimId ? { claimId } : {}),
       checkers,
       severity,

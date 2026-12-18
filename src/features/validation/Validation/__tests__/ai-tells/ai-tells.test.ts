@@ -414,3 +414,15 @@ test("runValidation: всегда мусор у ai_tells -> throw, persist не 
   assert.ok(costs[0][1] > 0, `цена попыток не потеряна, получено ${costs[0][1]}`);
 });
 
+test("checkAiTells: при пустом suspicious[] секция и заглушка полностью опускаются", async () => {
+  const emptySuspiciousPassport = { ...passport(), suspicious: [] };
+  const chat: ChatFn = async (messages) => {
+    const user = messages[1].content;
+    assert.doesNotMatch(user, /Подозрительные места \(suspicious\):/);
+    assert.doesNotMatch(user, /\(подозрительных мест нет\)/);
+    assert.doesNotMatch(user, /\n\n\n/, "не должно оставаться лишних пустых строк на стыке секций");
+    return { text: JSON.stringify(cleanConclusion), model: "m", fallback: false, cost: 0.01 };
+  };
+  await checkAiTells({ text: TEXT_TELLS, passport: emptySuspiciousPassport, pillar: "PROOF", topic: null, format: null }, chat, deps);
+});
+

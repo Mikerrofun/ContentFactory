@@ -58,6 +58,12 @@ test("checkGroundedness: валидное заключение, base+specific в
   const chat: ChatFn = async (messages) => {
     assert.match(messages[0].content, /BASE-PROMPT/);
     assert.match(messages[0].content, /SPECIFIC-PROMPT/);
+    assert.doesNotMatch(
+      messages[1].content,
+      /Подозрительные места \(suspicious\):/,
+      "groundedness не должен получать блок suspicious даже при непустом passport.suspicious",
+    );
+    assert.doesNotMatch(messages[1].content, /\(подозрительных мест нет\)/);
     assert.match(messages[1].content, /БАНДЛ/);
     assert.match(messages[1].content, /\[P1\]/);
     return { text: JSON.stringify(goodConclusion), model: "deepseek-x", fallback: false, cost: 0.02 };

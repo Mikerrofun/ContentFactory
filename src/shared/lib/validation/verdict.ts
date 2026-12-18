@@ -4,9 +4,11 @@
 
 export type ValidationVerdict = "pass" | "warn" | "fail";
 
-// Пороги вердикта кодом: fail < 0.30 <= warn < 0.70 <= pass.
-export const VERDICT_FAIL_BELOW = 0.3;
-export const VERDICT_WARN_BELOW = 0.7;
+// Пороги вердикта кодом: fail < 0.35 <= warn < 0.75 <= pass.
+// Порог fail = 0.35 безопасен для warn-only чекеров (voice_tone, structure):
+// их минимальный пол в score.ts ровно 0.35, а проверка ниже строгая (< VERDICT_FAIL_BELOW).
+export const VERDICT_FAIL_BELOW = 0.35;
+export const VERDICT_WARN_BELOW = 0.75;
 
 // Hard-чекеры: high-находка любого из них сразу даёт вердикт fail,
 export const HARD_CHECKERS = ["groundedness", "compliance", "ai_tells"] as const;

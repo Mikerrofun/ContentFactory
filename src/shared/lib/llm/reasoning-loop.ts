@@ -1,4 +1,4 @@
-// Детектор точного периодического зацикливания в потоке reasoning (только пока нет content).
+// Детектор точного периодического зацикливания в SSE-потоке (переиспользуется для reasoning и content).
 // Использует Z-функцию на развёрнутом скользящем хвосте за O(W): ищет блок длиной
 // minPeriod..maxPeriod символов, повторяющийся строго подряд в самом конце хвоста.
 import {
@@ -29,17 +29,24 @@ export interface ReasoningLoopDetectorOptions {
   minRepeatsLong?: number;
 }
 
-// Ошибка зацикливания reasoning: намеренно НЕ RetryableError, чтобы withRetry не повторял
-// запрос на том же провайдере, а chatWithFallback пропустил зациклившегося провайдера.
+// Ошибка зацикливания потока (reasoning или content): намеренно НЕ RetryableError, чтобы withRetry
+// не повторял запрос на том же провайдере, а chatWithFallback пропустил зациклившегося провайдера.
 export class ReasoningLoopError extends Error {
   readonly period: number;
   readonly repeats: number;
   readonly reasoningChars: number;
   readonly sample: string;
+  readonly phase: "reasoning" | "content";
 
   constructor(
     message: string,
-    info: { period: number; repeats: number; reasoningChars: number; sample: string },
+    info: {
+      period: number;
+      repeats: number;
+      reasoningChars: number;
+      sample: string;
+      phase?: "reasoning" | "content";
+    },
   ) {
     super(message);
     this.name = "ReasoningLoopError";
@@ -47,6 +54,7 @@ export class ReasoningLoopError extends Error {
     this.repeats = info.repeats;
     this.reasoningChars = info.reasoningChars;
     this.sample = info.sample;
+    this.phase = info.phase ?? "reasoning";
   }
 }
 

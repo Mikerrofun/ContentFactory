@@ -213,7 +213,7 @@ test("chatWithFallback: TTFT timeout на 1-м провайдере сразу �
   assert.equal(calls[0].model, calls[1].model);
 });
 
-test("chatWithFallback: round-robin при 2 провайдерах (A -> B -> A, макс 3 попытки) до перехода на fallback-модель", async (t) => {
+test("chatWithFallback: round-robin при 2 провайдерах (A -> B, макс 2 попытки) до перехода на fallback-модель", async (t) => {
   const prevKey = process.env.OPENROUTER_API_KEY;
   process.env.OPENROUTER_API_KEY = "test-key";
   t.after(() => {
@@ -257,9 +257,9 @@ test("chatWithFallback: round-robin при 2 провайдерах (A -> B -> A
 
   assert.equal(res.fallback, true);
   assert.deepEqual(
-    calls.slice(0, 3).map((c) => c.provider),
-    ["relace/fp4", "deepinfra/fp8", "relace/fp4"],
-    "round-robin без повторения одного провайдера подряд (максимум 3 попытки на модель)",
+    calls.slice(0, 2).map((c) => c.provider),
+    ["relace/fp4", "deepinfra/fp8"],
+    "ровно один проход по паре провайдеров (A -> B, максимум 2 попытки на модель без возврата на упавший)",
   );
-  assert.equal(calls.length, 4, "3 попытки на primary + 1 успешная на fallback");
+  assert.equal(calls.length, 3, "2 попытки на primary + 1 успешная на fallback");
 });

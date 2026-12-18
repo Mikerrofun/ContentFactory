@@ -5,7 +5,7 @@
 import { ChevronRight } from "lucide-react";
 import type { ValidationData } from "../../model/types";
 import { formatCost, VALIDATION_STEP_ORDER } from "../../config";
-import { hasLiveSubSteps } from "../../model/validation-steps";
+import { computeAverageCheckerScore, hasLiveSubSteps } from "../../model/validation-steps";
 import { Badge } from "../common/Badge";
 import { PassportBody } from "./PassportBody";
 import { ValidationChecksBlock } from "./ValidationChecksBlock";
@@ -31,6 +31,7 @@ export function ValidationBlock({
     0,
   );
   const validationTotal = totalCost ?? breakdownTotal ?? (liveCost > 0 ? liveCost : undefined);
+  const avgScore = computeAverageCheckerScore(data);
   const live = hasLiveSubSteps(data) || active;
 
   return (
@@ -40,6 +41,11 @@ export function ValidationBlock({
           {data.verdict ? (
             <Badge tone={data.verdict === "pass" ? "green" : data.verdict === "warn" ? "amber" : "red"} className="text-[12px] font-semibold">
               итог: {data.verdict}
+            </Badge>
+          ) : null}
+          {avgScore !== null ? (
+            <Badge tone="blue" className="text-[12px] font-medium">
+              ср. score {avgScore.toFixed(2)}
             </Badge>
           ) : null}
           <span className="text-xs text-ink-3">аналитик и отдельные проверки</span>

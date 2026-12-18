@@ -157,7 +157,7 @@ function findQuoteInRange(
 // Привязка цитаты с возвратом абсолютных координат [start, end) и фактического абзаца "P1".."Pn".
 // Если задан валидный paragraphHint — ищем сначала внутри границ этого абзаца (даже если та же
 // фраза повторяется в других абзацах текста); при промахе или отсутствии подсказки — мягкий фолбэк
-// по всему тексту (точное вхождение -> уникальное нормализованное вхождение).
+// по всему тексту (уникальное точное вхождение -> уникальное нормализованное вхождение).
 export function resolveQuoteWithSpan(
   index: QuoteIndex,
   sourceText: string,
@@ -174,8 +174,11 @@ export function resolveQuoteWithSpan(
     if (inParagraph) return inParagraph;
   }
 
+  // Без валидного попадания в paragraphHint требуем уникальность и в точном фолбэке:
+  // иначе повторяющаяся цитата молча привяжется к первому вхождению в тексте.
   const exactIdx = sourceText.indexOf(rawQuote);
   if (exactIdx !== -1) {
+    if (sourceText.indexOf(rawQuote, exactIdx + 1) !== -1) return null;
     const end = exactIdx + rawQuote.length;
     return { quote: rawQuote, start: exactIdx, end, paragraph: paragraphLabelForOffset(spans, exactIdx) };
   }
@@ -223,6 +226,15 @@ export function validateAnalystAnswer(
 ): AnalystValidation {
   const qIndex = quoteIndex ?? buildQuoteIndex(sourceText);
   const resolveQ = (q: string): string | null => resolveQuote(qIndex, sourceText, q);
+  // Передаём paragraphHint (1-based) из индекса модели и возвращаем фактический 0-based абзац:
+  // это снимает неоднозначность повторяющихся цитат и автоматически исправляет сдвиги индексации.
+  const resolveAt = (q: string, zeroBasedIdx: number): { quote: string; paragraphIndex: number } | null => {
+    const resolved = resolveQuoteWithSpan(qIndex, sourceText, q, `P${zeroBasedIdx + 1}`);
+    if (!resolved) return null;
+    const pNum = parseParagraphLabel(resolved.paragraph);
+    const actualIdx = pNum !== null && pNum >= 1 && pNum <= paragraphCount ? pNum - 1 : zeroBasedIdx;
+    return { quote: resolved.quote, paragraphIndex: actualIdx };
+  };
   let droppedQuotes = 0;
   const fail = (error: string): AnalystValidation => ({ ok: false, error, droppedQuotes });
 
@@ -274,9 +286,9 @@ export function validateAnalystAnswer(
     // Id модели не доверяем (дырки/дубли): финальную нумерацию C1..Cn ставит шаг после валидации.
     void id; // id модели не используется: перенумерация кодом в шаге
     if (!inRange(item.paragraphIndex, paragraphCount)) return fail("claims[].paragraphIndex вне диапазона");
-    const resolvedQuote = resolveQ(quote);
-    if (!resolvedQuote) { droppedQuotes += 1; continue; }
-    claims.push({ id, type: type as ClaimRecord["type"], text, quote: resolvedQuote, paragraphIndex: item.paragraphIndex });
+    const resolved = resolveAt(quote, item.paragraphIndex);
+    if (!resolved) { droppedQuotes += 1; continue; }
+    claims.push({ id, type: type as ClaimRecord["type"], text, quote: resolved.quote, paragraphIndex: resolved.paragraphIndex });
   }
   if (claims.length === 0) return fail("claims пуст после отброса битых цитат");
 
@@ -292,11 +304,11 @@ export function validateAnalystAnswer(
     if (!kind || !value || !quote) return fail("numbers[]: нужны kind/value/quote строками");
     if (!NUMBER_SET.has(kind)) return fail(`numbers[].kind вне словаря: ${kind}`);
     if (!inRange(item.paragraphIndex, paragraphCount)) return fail("numbers[].paragraphIndex вне диапазона");
-    const resolvedQuote = resolveQ(quote);
-    if (!resolvedQuote) { droppedQuotes += 1; continue; }
+    const resolved = resolveAt(quote, item.paragraphIndex);
+    if (!resolved) { droppedQuotes += 1; continue; }
     // Значение обязано буквально встречаться внутри (привязанной) цитаты.
-    if (!resolvedQuote.includes(value)) { droppedQuotes += 1; continue; }
-    numbers.push({ kind: kind as NumberRecord["kind"], value, quote: resolvedQuote, paragraphIndex: item.paragraphIndex });
+    if (!resolved.quote.includes(value)) { droppedQuotes += 1; continue; }
+    numbers.push({ kind: kind as NumberRecord["kind"], value, quote: resolved.quote, paragraphIndex: resolved.paragraphIndex });
   }
 
   // --- timeline: marker=1 quote, sequence/cause=2 ---
@@ -311,12 +323,14 @@ export function validateAnalystAnswer(
     const need = kind === "marker" ? 1 : 2;
     if (quotes.length < need) return fail(`timeline[${kind}]: нужно минимум ${need} цитат(ы)`);
     if (!inRange(item.paragraphIndex, paragraphCount)) return fail("timeline[].paragraphIndex вне диапазона");
-    const resolvedQuotes = quotes.map((q) => resolveQ(q));
-    if (resolvedQuotes.some((q) => q === null)) { droppedQuotes += 1; continue; }
-    const boundQuotes = resolvedQuotes as string[];
+    const pIdx = item.paragraphIndex;
+    const resolvedItems = quotes.map((q) => resolveAt(q, pIdx));
+    if (resolvedItems.some((r) => r === null)) { droppedQuotes += 1; continue; }
+    const bound = resolvedItems as Array<{ quote: string; paragraphIndex: number }>;
+    const boundQuotes = bound.map((b) => b.quote);
     // Cause без явной причинной связки в тексте — додуманная причинность: отбрасываем запись.
     if (kind === "cause" && !hasCauseConnector(boundQuotes)) { droppedQuotes += 1; continue; }
-    timeline.push({ kind: kind as TimelineRecord["kind"], quotes: boundQuotes.slice(0, need), paragraphIndex: item.paragraphIndex });
+    timeline.push({ kind: kind as TimelineRecord["kind"], quotes: boundQuotes.slice(0, need), paragraphIndex: bound[0].paragraphIndex });
   }
 
   // --- repetitions: все вхождения, индексы в том же порядке ---
@@ -331,9 +345,14 @@ export function validateAnalystAnswer(
     const indexes = asArray(item.paragraphIndexes)?.filter((n): n is number => typeof n === "number") ?? [];
     if (quotes.length === 0 || indexes.length !== quotes.length) return fail("repetitions[]: quotes и paragraphIndexes разной длины");
     if (!indexes.every((n) => inRange(n, paragraphCount))) return fail("repetitions[].paragraphIndexes вне диапазона");
-    const resolvedQuotes = quotes.map((q) => resolveQ(q));
-    if (resolvedQuotes.some((q) => q === null)) { droppedQuotes += 1; continue; }
-    repetitions.push({ kind: kind as RepetitionRecord["kind"], quotes: resolvedQuotes as string[], paragraphIndexes: indexes });
+    const resolvedItems = quotes.map((q, k) => resolveAt(q, indexes[k]));
+    if (resolvedItems.some((r) => r === null)) { droppedQuotes += 1; continue; }
+    const bound = resolvedItems as Array<{ quote: string; paragraphIndex: number }>;
+    repetitions.push({
+      kind: kind as RepetitionRecord["kind"],
+      quotes: bound.map((b) => b.quote),
+      paragraphIndexes: bound.map((b) => b.paragraphIndex),
+    });
   }
 
   // --- transitions ---
@@ -360,9 +379,9 @@ export function validateAnalystAnswer(
     const quote = asString(item.quote);
     if (!tag || !quote) return fail("voiceObservations[]: нужны tag/quote строками");
     if (!inRange(item.paragraphIndex, paragraphCount)) return fail("voiceObservations[].paragraphIndex вне диапазона");
-    const resolvedQuote = resolveQ(quote);
-    if (!resolvedQuote) { droppedQuotes += 1; continue; }
-    voiceObservations.push({ tag, quote: resolvedQuote, paragraphIndex: item.paragraphIndex });
+    const resolved = resolveAt(quote, item.paragraphIndex);
+    if (!resolved) { droppedQuotes += 1; continue; }
+    voiceObservations.push({ tag, quote: resolved.quote, paragraphIndex: resolved.paragraphIndex });
   }
 
   // --- suspicious ---
@@ -375,9 +394,9 @@ export function validateAnalystAnswer(
     const reason = asString(item.reason);
     if (!quote || !reason) return fail("suspicious[]: нужны quote/reason строками");
     if (!inRange(item.paragraphIndex, paragraphCount)) return fail("suspicious[].paragraphIndex вне диапазона");
-    const resolvedQuote = resolveQ(quote);
-    if (!resolvedQuote) { droppedQuotes += 1; continue; }
-    suspicious.push({ quote: resolvedQuote, paragraphIndex: item.paragraphIndex, reason });
+    const resolved = resolveAt(quote, item.paragraphIndex);
+    if (!resolved) { droppedQuotes += 1; continue; }
+    suspicious.push({ quote: resolved.quote, paragraphIndex: resolved.paragraphIndex, reason });
   }
 
   // --- title: только когда заголовок передан на вход ---

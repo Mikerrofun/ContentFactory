@@ -107,9 +107,6 @@ export const SYNTHESIZER_CHECKER_PRIORITY = [
 // Закрытый словарь severity находок чекеров (whitelist валидатора + подсказка в промте).
 export const SEVERITIES = ["high", "medium", "low"] as const;
 
-// Увеличенный TTFT-таймаут SSE-стрима (мс) для шагов с тяжёлым входом (~50 КБ бандла у groundedness и полный паспорт у analyst).
-export const LARGE_INPUT_STREAM_TTFT_MS = 60_000;
-
 // Safety / фактические чекеры: режим Safety-Union в x2-ансамбле (одиночный high сохраняется,
 // синтезатору запрещено занижать их severity).
 export const SAFETY_CHECKERS = ["groundedness", "compliance"] as const;
@@ -117,7 +114,7 @@ export const SAFETY_CHECKERS = ["groundedness", "compliance"] as const;
 // Политика одиночных находок (agreedByBoth: false) внутри Safety-чекеров разведена:
 // - full: одиночный факт/число без опоры в бандле значим сам по себе -> severity сохраняется как есть;
 // - high-only: жёсткие красные линии (high) проходят от одной модели, а одиночный medium без консенсуса
-//   понижается до low, иначе score 0.68 < VERDICT_WARN_BELOW (0.70) даёт warn без согласия второй модели.
+//   понижается до low, иначе score 0.68 < VERDICT_WARN_BELOW (0.75) даёт warn без согласия второй модели.
 export const FULL_SAFETY_SINGLE_CHECKERS = ["groundedness"] as const;
 export const HIGH_ONLY_SAFETY_SINGLE_CHECKERS = ["compliance"] as const;
 

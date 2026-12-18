@@ -44,6 +44,10 @@ function locateQuote(
     charStart = text.toLowerCase().indexOf(quote.toLowerCase());
   }
   if (charStart === -1) {
+    if (hintedNum !== null && hintedNum >= 1 && hintedNum <= spans.length) {
+      const pSpan = spans[hintedNum - 1];
+      return { paragraphIndex: hintedNum, paragraph: pSpan.label, charStart: pSpan.start };
+    }
     return { paragraphIndex: 1, paragraph: "P1", charStart: 0 };
   }
 

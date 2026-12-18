@@ -100,6 +100,8 @@ test("checkVoiceTone: system из двух частей base/specific, user бе
     assert.match(user, /C1 \[fact\] \[P1\]/);
     assert.match(user, /Открытия/);
     assert.match(user, /«Я просто показываю, как это было у меня»/);
+    assert.match(user, /Подозрительные места \(suspicious\):/);
+    assert.match(user, /\[P3\] «я закрыл долги на 600 000»/);
     assert.doesNotMatch(user, /БАНДЛ/, "бандла в запросе voice_tone нет");
     assert.doesNotMatch(user, /Заголовок/, "заголовок в проверку не входит");
 
@@ -356,5 +358,17 @@ test("runValidation: всегда мусор у voice_tone -> throw, persist н�
   assert.equal(costs.length, 1);
   assert.equal(costs[0][0], "validation");
   assert.ok(costs[0][1] > 0, `цена попыток не потеряна, получено ${costs[0][1]}`);
+});
+
+test("checkVoiceTone: при пустом suspicious[] секция и заглушка полностью опускаются", async () => {
+  const emptySuspiciousPassport = { ...passport(), suspicious: [] };
+  const chat: ChatFn = async (messages) => {
+    const user = messages[1].content;
+    assert.doesNotMatch(user, /Подозрительные места \(suspicious\):/);
+    assert.doesNotMatch(user, /\(подозрительных мест нет\)/);
+    assert.doesNotMatch(user, /\n\n\n/, "не должно оставаться лишних пустых строк на стыке секций");
+    return { text: JSON.stringify(cleanConclusion), model: "m", fallback: false, cost: 0.01 };
+  };
+  await checkVoiceTone({ text: TEXT_TONE, passport: emptySuspiciousPassport, pillar: "PROOF", topic: null, format: null }, chat, deps);
 });
 

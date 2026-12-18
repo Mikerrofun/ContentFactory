@@ -1,6 +1,14 @@
 // Единый OpenRouter-клиент (OpenAI-совместимый): SSE-стриминг с детекцией зависаний (TTFT/Idle).
 import { RetryableError, isRetryableStatus } from "@/shared/lib/net/with-retry";
 import {
+  CONTENT_LOOP_CHECK_INTERVAL_CHARS,
+  CONTENT_LOOP_MAX_PERIOD,
+  CONTENT_LOOP_MIN_PERIOD,
+  CONTENT_LOOP_MIN_REPEATS_LONG,
+  CONTENT_LOOP_MIN_REPEATS_SHORT,
+  CONTENT_LOOP_SHORT_PERIOD_THRESHOLD,
+  CONTENT_LOOP_WARMUP_CHARS,
+  CONTENT_LOOP_WINDOW_CHARS,
   DEFAULT_MAX_TOKENS,
   DEFAULT_STREAM_IDLE_MS,
   DEFAULT_STREAM_TTFT_MS,
@@ -45,10 +53,21 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let receivedFirstToken = false;
   let reasoningChunks = 0;
+  let contentStarted = false;
   let content = "";
   let cost = 0;
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-  const loopDetector = new ReasoningLoopDetector();
+  const reasoningLoopDetector = new ReasoningLoopDetector();
+  const contentLoopDetector = new ReasoningLoopDetector({
+    windowChars: CONTENT_LOOP_WINDOW_CHARS,
+    warmupChars: CONTENT_LOOP_WARMUP_CHARS,
+    checkIntervalChars: CONTENT_LOOP_CHECK_INTERVAL_CHARS,
+    minPeriod: CONTENT_LOOP_MIN_PERIOD,
+    maxPeriod: CONTENT_LOOP_MAX_PERIOD,
+    shortPeriodThreshold: CONTENT_LOOP_SHORT_PERIOD_THRESHOLD,
+    minRepeatsShort: CONTENT_LOOP_MIN_REPEATS_SHORT,
+    minRepeatsLong: CONTENT_LOOP_MIN_REPEATS_LONG,
+  });
 
   const clearTimers = () => {
     if (ttftTimer) { clearTimeout(ttftTimer); ttftTimer = null; }
@@ -154,22 +173,41 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
         }
         armIdleTimer();
         if (deltaContent.length > 0) {
-          if (content.length === 0) loopDetector.disable();
+          // Отключаем reasoning-детектор только на первом непробельном символе контента:
+          // ведущие пробелы/переносы не должны раньше времени гасить защиту от цикла в reasoning.
+          if (!contentStarted && deltaContent.trim().length > 0) {
+            contentStarted = true;
+            reasoningLoopDetector.disable();
+          }
           content += deltaContent;
+          const contentLoopMatch = contentLoopDetector.push(deltaContent);
+          if (contentLoopMatch) {
+            localCtrl.abort();
+            const msg = `OpenRouter content loop detected (period=${contentLoopMatch.period}, repeats=${contentLoopMatch.repeats}, elapsed=${secs()}, contentChars=${contentLoopDetector.reasoningChars}, sample="${contentLoopMatch.sample}")`;
+            console.log(`${tag} ← ${msg}`);
+            throw new ReasoningLoopError(msg, {
+              period: contentLoopMatch.period,
+              repeats: contentLoopMatch.repeats,
+              reasoningChars: contentLoopDetector.reasoningChars,
+              sample: contentLoopMatch.sample,
+              phase: "content",
+            });
+          }
         }
         if (deltaReasoning.length > 0) {
           reasoningChunks += 1;
-          if (content.length === 0) {
-            const loopMatch = loopDetector.push(deltaReasoning);
+          if (!contentStarted) {
+            const loopMatch = reasoningLoopDetector.push(deltaReasoning);
             if (loopMatch) {
               localCtrl.abort();
-              const msg = `OpenRouter reasoning loop detected (period=${loopMatch.period}, repeats=${loopMatch.repeats}, elapsed=${secs()}, reasoningChars=${loopDetector.reasoningChars}, sample="${loopMatch.sample}")`;
+              const msg = `OpenRouter reasoning loop detected (period=${loopMatch.period}, repeats=${loopMatch.repeats}, elapsed=${secs()}, reasoningChars=${reasoningLoopDetector.reasoningChars}, sample="${loopMatch.sample}")`;
               console.log(`${tag} ← ${msg}`);
               throw new ReasoningLoopError(msg, {
                 period: loopMatch.period,
                 repeats: loopMatch.repeats,
-                reasoningChars: loopDetector.reasoningChars,
+                reasoningChars: reasoningLoopDetector.reasoningChars,
                 sample: loopMatch.sample,
+                phase: "reasoning",
               });
             }
           }

@@ -255,3 +255,68 @@ test("analyzeText: покрытие claims >=90% абзацев принимае
   assert.equal(result.attempts, 1);
   assert.equal(result.passport.claims.length, 9);
 });
+
+// V4: проверка уникальности exact-фолбэка и автокоррекция paragraphIndex в validateAnalystAnswer.
+test("resolveQuoteWithSpan: без валидного paragraphHint точная повторяющаяся цитата возвращает null", () => {
+  const text = [
+    "Первый абзац: важное число 100.",
+    "Второй абзац без повтора.",
+    "Третий абзац: важное число 100.",
+  ].join("\n\n");
+  const idx = buildQuoteIndex(text);
+
+  assert.equal(resolveQuoteWithSpan(idx, text, "важное число 100"), null, "без hint дубль неоднозначен");
+  assert.equal(resolveQuoteWithSpan(idx, text, "важное число 100", "P9"), null, "невалидный hint падает в глобальный фолбэк -> null");
+
+  const hitP3 = resolveQuoteWithSpan(idx, text, "важное число 100", "P3");
+  assert.ok(hitP3, "с валидным hint дубль привязывается точно");
+  assert.equal(hitP3.paragraph, "P3");
+});
+
+test("validateAnalystAnswer: ошибочный paragraphIndex корректируется автоматически, а повторяющиеся цитаты с верным индексом не дропаются", () => {
+  const text = [
+    "Старт: система дала сбой.",
+    "Второй абзац с уникальным фактом 42 тысячи рублей.",
+    "Повтор: система дала сбой.",
+  ].join("\n\n");
+  const raw = {
+    summary: "Пост с повтором и фактом.",
+    paragraphs: [
+      { index: 1, function: "хук", linkToNeighbor: null },
+      { index: 2, function: "факт", linkToNeighbor: null },
+      { index: 3, function: "повтор", linkToNeighbor: null },
+    ],
+    claims: [
+      // off-by-one: модель передала 2 вместо фактического 1
+      { id: "C1", type: "fact", text: "факт 42 тысячи", quote: "уникальным фактом 42 тысячи рублей", paragraphIndex: 2 },
+      // повторяющаяся цитата с верным индексом 2 (P3)
+      { id: "C2", type: "fact", text: "сбой повторно", quote: "система дала сбой", paragraphIndex: 2 },
+    ],
+    numbers: [
+      { kind: "number", value: "42 тысячи", quote: "42 тысячи рублей", paragraphIndex: 0 },
+    ],
+    timeline: [],
+    repetitions: [
+      { kind: "formulation", quotes: ["система дала сбой", "система дала сбой"], paragraphIndexes: [0, 2] },
+    ],
+    transitions: { openings: ["Старт: система дала сбой"], finale: ["Повтор: система дала сбой"] },
+    voiceObservations: [
+      { tag: "деталь", quote: "уникальным фактом 42 тысячи рублей", paragraphIndex: 0 },
+    ],
+    suspicious: [
+      { quote: "уникальным фактом 42 тысячи рублей", paragraphIndex: 0, reason: "нужна сверка" },
+    ],
+  };
+
+  const v = validateAnalystAnswer(raw, text, 3, false);
+  assert.equal(v.ok, true);
+  if (v.ok) {
+    assert.equal(v.droppedQuotes, 0);
+    assert.equal(v.value.claims[0].paragraphIndex, 1, "claims[0] должен автоскорректироваться 2 -> 1");
+    assert.equal(v.value.claims[1].paragraphIndex, 2, "повторяющаяся цитата с верным P3 сохраняется в 2");
+    assert.equal(v.value.numbers[0].paragraphIndex, 1, "numbers[0] должен автоскорректироваться 0 -> 1");
+    assert.deepEqual(v.value.repetitions[0].paragraphIndexes, [0, 2], "repetitions[] с верными индексами не дропается");
+    assert.equal(v.value.voiceObservations[0].paragraphIndex, 1);
+    assert.equal(v.value.suspicious[0].paragraphIndex, 1);
+  }
+});
