@@ -70,7 +70,7 @@ export function AiCompareBlock({ aId, bId }: { aId: string; bId: string }) {
           </div>
           <div>
             <h2 className="font-display text-base font-semibold leading-tight text-ink">AI-разбор · GLM 5.3</h2>
-            <p className="text-xs text-ink-3">Полные дампы обоих прогонов (как «копировать карточку») → сравнение</p>
+            <p className="text-xs text-ink-3">Полные дампы обоих прогонов (как «скачать карточку») → сравнение</p>
           </div>
         </div>
         {showDone ? (

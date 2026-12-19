@@ -5,9 +5,9 @@ import { useState } from "react";
 import type { StepId } from "../../model/types";
 import type { CompareRun } from "../../model/from-db";
 import { formatCost, STEP_ORDER, sumStepCosts } from "../../config";
-import { nextPaint } from "../../lib/copy";
+import { nextPaint } from "../../lib/download";
 import { Badge } from "../common/Badge";
-import { CopyButton } from "../common/CopyButton";
+import { DownloadButton } from "../common/DownloadButton";
 import { StepBlock } from "../StepBlock";
 import { BundleBlock } from "../blocks/BundleBlock";
 import { EvalBlock } from "../blocks/EvalBlock";
@@ -68,7 +68,7 @@ export function CompareRunCard({
   const st = dbStatusMeta(run.dbStatus);
   const anchorLabel = run.anchor?.topic?.trim() ? run.anchor.topic : null;
 
-  // Копирование карточки: раскрыть всё → перерисовка → restore.
+  // Скачивание карточки: раскрыть всё → перерисовка → restore.
   const prepareCardCopy = async () => {
     const prev = expanded;
     const all = {} as Record<StepId, boolean>;
@@ -116,10 +116,10 @@ export function CompareRunCard({
               </div>
             </div>
             <span data-copy-skip>
-              <CopyButton
+              <DownloadButton
                 target={`[data-run="${state.runId}"]`}
-                label="копировать карточку"
-                ariaLabel="Скопировать весь текст карточки"
+                label="скачать карточку"
+                ariaLabel="Скачать данные карточки файлом"
                 prepare={prepareCardCopy}
               />
             </span>

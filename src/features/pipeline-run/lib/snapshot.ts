@@ -1,13 +1,13 @@
 // Статичный HTML-снапшот дашборда: клонируем уже отрендеренный DOM, инлайним CSS
 // и шрифты → один самодостаточный файл. Удаление и генерация в снапшоте
 // отсутствуют, шаги сворачиваются нативным <details>, а из интерактива остаётся
-// только копирование данных блока (inline-скрипт COPY_SCRIPT).
+// только скачивание данных блока файлом (inline-скрипт DOWNLOAD_SCRIPT).
 // Сравнения (cf.compare.v1) встраиваются отдельной вкладкой: AI-разбор +
 // side-by-side карточки из БД; переключение — radio + CSS, без JS.
 import { expandAll, getSnapshot, setExpanded } from "../model/store";
 import { formatCost, sumStepCosts } from "../config";
-import { COPY_SCRIPT } from "./copy-script";
-import { nextPaint } from "./copy";
+import { DOWNLOAD_SCRIPT } from "./download-script";
+import { nextPaint } from "./download";
 import { renderComparesForSnapshot } from "./snapshot-compares";
 
 const HIDE_ATTR = "data-snapshot-hide";
@@ -253,7 +253,7 @@ ${css}
   <section class="snap-panel snap-panel-compares" aria-label="Сравнения">${comparesPanel}</section>
 </main>
 <script>
-${COPY_SCRIPT}
+${DOWNLOAD_SCRIPT}
 </script>
 </body>
 </html>`;

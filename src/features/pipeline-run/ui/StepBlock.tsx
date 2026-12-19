@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight } from "lucide-react";
 import type { StepId, StepStatus } from "../model/types";
 import { formatCost, STEP_LABELS } from "../config";
-import { CopyButton } from "./common/CopyButton";
+import { DownloadButton } from "./common/DownloadButton";
 import { cn } from "@/shared/lib/utils";
 
 const STATUS_RING: Record<StepStatus, string> = {
@@ -113,7 +113,7 @@ export function StepBlock({
                 transition={{ duration: 0.3, delay: 0.09, ease: "easeOut" }}
               >
                 <div className="flex items-center justify-end px-4 pt-3" data-copy-skip>
-                  <CopyButton />
+                  <DownloadButton />
                 </div>
                 {children}
               </motion.div>
