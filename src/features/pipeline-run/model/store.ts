@@ -361,6 +361,14 @@ export function setExpanded(expanded: ExpandedState): void {
 }
 
 
+export function expandRun(runId: string): () => void {
+  const previous = state.expanded;
+  const perStep: Record<string, boolean> = {};
+  for (const step of STEP_ORDER) perStep[step] = true;
+  commit({ ...state, expanded: { ...state.expanded, [runId]: perStep } });
+  return () => setExpanded(previous);
+}
+
 export function removeRun(runId: string): void {
   const runs = { ...state.runs };
   delete runs[runId];

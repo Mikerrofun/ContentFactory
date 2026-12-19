@@ -18,7 +18,7 @@
 - `PipelineRun` + `RetrievalBundle` + `EvalRun` + `GeneratedPost` + `DraftJudge`/`DraftJudgeStep` + `PromptFileUsage` + `ValidationRun` — всё уже пишется пайплайном; каскад `onDelete: Cascade`. `prisma/schema.prisma`.
 - Блоки шагов (`BundleBlock`, `EvalBlock`, `AssembledBlock`, `DraftsBlock`, `JudgeBlock`, `TitleBlock`, `ValidationBlock`, `FinalBlock`) и `StepBlock` — переиспользуются как есть; состояние раскрытия локальное (стор/localStorage не трогаем).
 - `normalizeEntry`/`normalizePassport` (`api/validation.ts`) — чистые функции, переиспользуются для шага validation из БД.
-- `DownloadButton` + `DumpPayload` — скачивание карточки файлом: полный дамп из данных (`lib/run-dump.ts`, с `RunDumpExtras`: дата, статус БД, тема, формат, статус поста, якорь, промпты G1/G2), fallback на текст из DOM.
+- `DownloadButton` + `nextPaint` — скачивание карточки файлом из DOM (раскрыть всё → прочитать → restore).
 - `POST /api/summarize` — образец stateless-вызова GLM 5.3 Flash через OpenRouter (модель/провайдер прибиты, в БД ничего не пишет).
 - Визуальная система «Editorial Studio» — токены в `globals.css`, см. `refactoring/FrontendRedesignRefactoring.md`.
 
@@ -98,7 +98,7 @@ POST /api/compare (route.ts)
 - AI-разбор встраивается целиком: текст + дата + модель + дисклеймер; переключение между сравнениями — вложенные radio + CSS (`#snap-compare-N`).
 - Деградация по сторонам: один битый прогон/сравнение не роняет снапшот (`runFromDbToCompare` в try/catch, `renderComparesForSnapshot` обёрнут в try/catch — при полном сбое снапшот скачивается только с прогонами).
 - Кнопка «Скачать снапшот» активна, если есть прогоны ИЛИ сохранённые сравнения (раньше — только прогоны).
-- Скачивание в снапшоте: `DOWNLOAD_SCRIPT` читает встроенный `DumpPayload` (`data-download-text="run|step"`) — полный дамп данных, включая промпты G1/G2 и поля, не показанные в UI; если дампа нет (старый снапшот) — открывает все `<details>` и читает `innerText` (файл `.txt.gz`).
+- Скачивание в снапшоте работает как раньше: `DOWNLOAD_SCRIPT` открывает все `<details>` перед чтением `innerText`, поэтому «скачать карточку» отдаёт полный текст даже со свёрнутыми шагами (файл `.txt.gz`).
 
 ## 5. Проверка
 

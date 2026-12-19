@@ -5,7 +5,6 @@ import { ChevronRight } from "lucide-react";
 import type { StepId, StepStatus } from "../model/types";
 import { formatCost, STEP_LABELS } from "../config";
 import { DownloadButton } from "./common/DownloadButton";
-import { DumpPayload } from "./common/DumpPayload";
 import { cn } from "@/shared/lib/utils";
 
 const STATUS_RING: Record<StepStatus, string> = {
@@ -36,7 +35,6 @@ export function StepBlock({
   expanded,
   onToggle,
   expandableWhileActive = false,
-  dumpText,
   children,
 }: {
   stepId: StepId;
@@ -46,8 +44,6 @@ export function StepBlock({
   onToggle: () => void;
   // Validation можно раскрыть уже во время выполнения — видна живая лента подэтапов.
   expandableWhileActive?: boolean;
-  // Полный дамп шага для скачивания (lib/run-dump.ts); без него кнопка читает DOM.
-  dumpText?: string;
   children: ReactNode;
 }) {
   const clickable =
@@ -62,7 +58,6 @@ export function StepBlock({
       data-step={stepId}
       data-clickable={clickable ? "true" : "false"}
     >
-      {dumpText ? <DumpPayload kind="step" text={dumpText} /> : null}
       <button
         type="button"
         onClick={clickable ? onToggle : undefined}
