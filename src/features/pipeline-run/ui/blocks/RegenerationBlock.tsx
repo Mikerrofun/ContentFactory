@@ -14,7 +14,7 @@ function ParagraphDiffRow({ item }: { item: RegenerationParagraphDiffView }) {
   if (item.status === "unchanged") {
     return (
       <div className="rounded-lg border border-line/60 bg-surface-2/30 px-3 py-2 text-xs leading-relaxed text-ink-3">
-        <span className="mr-2 font-mono text-[10px] uppercase">P{item.index} · без изменений</span>
+        <span className="mr-2 font-mono text-[10px] uppercase">#{item.index} · без изменений</span>
         <span className="whitespace-pre-wrap break-words">{item.after ?? item.before}</span>
       </div>
     );
@@ -22,7 +22,7 @@ function ParagraphDiffRow({ item }: { item: RegenerationParagraphDiffView }) {
   return (
     <div className="space-y-1.5 rounded-lg border border-line bg-surface px-3 py-2">
       <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-3">
-        <span className="font-mono">P{item.index}</span>
+        <span className="font-mono">#{item.index}</span>
         <Badge tone={item.status === "modified" ? "amber" : item.status === "added" ? "green" : "red"}>
           {item.status}
         </Badge>

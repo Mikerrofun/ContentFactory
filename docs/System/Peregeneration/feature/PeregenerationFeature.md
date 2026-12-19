@@ -212,7 +212,7 @@ export function selectRegenerationMode(
    2. **Примеры живости речи** (если загружены `BEST`-эталоны): 3 текста с пометкой, что факты и сюжет отсюда брать запрещено.
    3. **Условный блок фактуры:** либо «Полный бандл (источник истины по фактам, цифрам и условиям)», либо «Якорь поста (основа структуры; факты из других чанков бандла в посте не трогать)» с явным запретом удалять/менять факты из доноров, либо блок опускается при `contextKind === "none"`.
    4. **Исходный пост:** `numberParagraphs(oldText)` с префиксами `[P1]..[Pn]`.
-   5. **Замечания валидации (сверху вниз по абзацам):** JSON-массив объектов `{ paragraph, quote, claimId?, checkers, severity, agreedByBoth, reason }`.
+   5. **Замечания валидации (сверху вниз по абзацам):** JSON-массив объектов `{ paragraph, quote, checkers, severity, agreedByBoth, reason }` (без `claimId`, т.к. реестр `claims[]` аналитика перегенератору не передаётся; в `RegenerationRun.inputIssues` исходный снапшот сохраняется целиком).
    6. **Ошибка предыдущей попытки** (только при `attempt > 1`): точный текст отказа XML-парсера или Pre-Flight Guard.
 
 ### 4.6. Оркестратор, вызов LLM, парсинг и Pre-Flight Guards
@@ -224,12 +224,12 @@ export function selectRegenerationMode(
 - Вызов модели идёт через `chatWithFallback` с `case: "regenerator"`, **без** `responseFormat: { type: "json_object" }`, `maxTokens: 128000`, `temperature: 0.3` (`surgical`) или `0.45` (`deep`):
   - в профиле `Base`: `DEEPSEEK_1214` (`anyscale` → `modelrun/fp4`) → `DEEPSEEK` (`sail-research` → `cohere`) → `GLM` (`wafer/us` → `pareto-inference/nvfp4`);
   - в профиле `Gemini` (`GEMINI_PROFILE_CASES` включает `"regenerator"`): цепочка `gemini-helium` → `gemini-4-hydrogen` → `gemini-3.8-flash` с `reasoningEffort: "high"` (автоматически, т.к. в `llm.ts` `"medium"` только для `"drafts"`) и `GEMINI_STREAM_TTFT_MS = 120_000`.
-- **Парсинг (`steps/parse.ts`):** `parseRegeneratedPost` извлекает `/<regenerated_post>([\s\S]*?)<\/regenerated_post>/i` и делает `trim()`. Отсутствие тега или пустое содержимое уходит на retry.
+- **Парсинг (`steps/parse.ts`):** `parseRegeneratedPost` проверяет все вхождения `/<regenerated_post>([\s\S]*?)<\/regenerated_post>/gi` через `matchAll` и делает `trim()`. Отсутствие тега, наличие `> 1` тега или пустое содержимое уходят на retry.
 - **Pre-Flight Guards (`steps/guard.ts`):** `checkRegenerationGuards` последовательно проверяет 4 инварианта:
-  1. **Чистота формы:** нет префиксов `[P1]..[Pn]` в начале строк (`/^\s*\[P\d+\]/m`), нет markdown-фенсов (`` ``` ``) и чат-вводок («Вот исправленный текст:», «Конечно,» и т.п.).
+  1. **Чистота формы:** нет префиксов `[P1]..[Pn]` в начале строк (`/^\s*\[P\d+\]/m`), нет markdown-фенсов (`` ``` ``) и явных чат-вводок («Вот исправленный/обновлённый…», «Исправленный текст…», «Конечно/Хорошо/Готово, вот…» — с исключением, если исходный `oldText` сам начинался с такой фразы).
   2. **Факт правки:** если среди `issues` есть хотя бы одно замечание с `severity !== "low"` или `agreedByBoth === true`, нормализованный текст обязан отличаться от `oldText`. Если остались только одиночные `low` (`agreedByBoth === false`), неизменённый текст разрешён.
   3. **Коридор длины:** `Math.abs(regeneratedText.length - oldText.length) / oldText.length <= 0.35` (`±35%`).
-  4. **`Number-Lock` (только при `hasGroundednessIssues === false`):** собирается множество разрешённых числовых токенов `numberTokens(oldText) ∪ numberTokens(factContext)` (без URL и `[ID]`-тегов, со склейкой разрядов тысяч). Любое новое число в `regeneratedText` отклоняет попытку с перечислением выдуманных токенов. При наличии `groundedness`-замечаний гвард отключается, чтобы редактор мог исправлять неверные цифры по бандлу.
+  4. **`Number-Lock` (только при `hasGroundednessIssues === false`):** собирается множество разрешённых числовых токенов `numberTokens(oldText) ∪ numberTokens(factContext)` (без URL и `[ID]`-тегов, со склейкой разрядов тысяч и нормализацией `,` → `.`). Любое новое число в `regeneratedText` отклоняет попытку с перечислением выдуманных токенов. При наличии `groundedness`-замечаний гвард отключается, чтобы редактор мог исправлять неверные цифры по бандлу.
 
 ### 4.7. Расчёт кодового diff (`steps/diff.ts`)
 

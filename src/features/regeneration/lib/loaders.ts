@@ -47,12 +47,22 @@ export async function loadBestExamples(
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
   const result: BestExample[] = [];
+  const missing: string[] = [];
   for (const id of ids) {
     const row = byId.get(id);
-    if (!row) continue;
+    if (!row) {
+      missing.push(id);
+      continue;
+    }
     const text = stripBestHeader(row.text);
-    if (!text) continue;
+    if (!text) {
+      missing.push(id);
+      continue;
+    }
     result.push({ id: row.id, text, pillar: pickPillarLabel(row.pillar) });
+  }
+  if (missing.length > 0) {
+    console.warn(`[regeneration] не найдены или пусты BEST-эталоны: ${missing.join(", ")}`);
   }
   return result;
 }

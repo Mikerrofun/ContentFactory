@@ -283,7 +283,9 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
     }
     case "done": {
       const statuses = advance(run.stepStatus, "final");
-      if (statuses.regeneration === "active") statuses.regeneration = "done";
+      if (statuses.regeneration === "active") {
+        statuses.regeneration = run.steps.regeneration ? "done" : "pending";
+      }
       return {
         ...run,
         status: "done",

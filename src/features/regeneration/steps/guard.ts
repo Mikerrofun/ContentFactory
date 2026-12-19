@@ -10,7 +10,7 @@ export type RegenerationGuardResult =
 const PARAGRAPH_PREFIX_RE = /^\s*\[P\d+\]/m;
 const MARKDOWN_FENCE_RE = /```/;
 const CHAT_INTRO_RE =
-  /^\s*(?:вот\s+(?:исправленн|обновл[её]нн|переписанн|итогов|готов)|исправленн(?:ый|ая)\s+(?:текст|пост)|обновл[её]нн(?:ый|ая)\s+(?:текст|пост)|конечно[,!:]|хорошо[,!:]|готово[,!:])/i;
+  /^\s*(?:вот\s+(?:исправленн|обновл[её]нн|переписанн|итогов|готов)|исправленн(?:ый|ая)\s+(?:текст|пост)|обновл[её]нн(?:ый|ая)\s+(?:текст|пост)|(?:конечно|хорошо|готово)\s*[,!:]\s*вот(?![а-яёa-z0-9]))/i;
 
 function normalizeForComparison(text: string): string {
   return text.replace(/\r\n/g, "\n").replace(/[ \t]+/g, " ").trim();
@@ -38,7 +38,7 @@ export function checkRegenerationGuards(params: {
       reason: "внутри <regenerated_post> обнаружены markdown-фенсы (```) — верни чистый текст поста",
     };
   }
-  if (CHAT_INTRO_RE.test(regeneratedText)) {
+  if (CHAT_INTRO_RE.test(regeneratedText) && !CHAT_INTRO_RE.test(oldText)) {
     return {
       ok: false,
       reason: "внутри <regenerated_post> обнаружена чат-вводка («Вот исправленный текст:» и т.п.) — оставь только чистый пост",

@@ -168,7 +168,7 @@ test("selectRegenerationMode и prepareRegenerationInput: выбор surgical/de
 
 test("buildRegenerationMessages: сохранение порядка замечаний P1 -> Pn с реальными severity и agreedByBoth", () => {
   const issues: SynthesizedIssue[] = [
-    makeIssue({ paragraph: "P1", quote: "кейс участника", severity: "low", agreedByBoth: false }),
+    makeIssue({ paragraph: "P1", quote: "кейс участника", claimId: "C1", severity: "low", agreedByBoth: false }),
     makeIssue({ paragraph: "P2", quote: "масштабировании", severity: "medium", agreedByBoth: true }),
     makeIssue({ paragraph: "P3", quote: "Спокойно двигаемся", severity: "low", agreedByBoth: true }),
   ];
@@ -197,12 +197,17 @@ test("buildRegenerationMessages: сохранение порядка замеч�
   assert.ok(user.includes('"agreedByBoth": false'));
   assert.equal(user.includes("MUST"), false, "не должно быть искусственных ярлыков MUST");
   assert.equal(user.includes("OPTIONAL"), false, "не должно быть искусственных ярлыков OPTIONAL");
+  assert.equal(user.includes("claimId"), false, "claimId не должен попадать в user-сообщение перегенератора");
 });
 
 test("parseRegeneratedPost и checkRegenerationGuards: XML и Pre-Flight Guards", () => {
   // XML parser
   assert.equal(parseRegeneratedPost("без тега").ok, false);
   assert.equal(parseRegeneratedPost("<regenerated_post>   </regenerated_post>").ok, false);
+  const twoTags = parseRegeneratedPost(
+    "<regenerated_post>Первый</regenerated_post>\n<regenerated_post>Второй</regenerated_post>",
+  );
+  assert.equal(twoTags.ok, false, "два тега <regenerated_post> должны отклоняться");
   const parsed = parseRegeneratedPost("  <regenerated_post>\nГотовый текст.\n</regenerated_post>  ");
   assert.equal(parsed.ok, true);
   if (parsed.ok) assert.equal(parsed.text, "Готовый текст.");
@@ -230,7 +235,7 @@ test("parseRegeneratedPost и checkRegenerationGuards: XML и Pre-Flight Guards"
   });
   assert.equal(gFence.ok, false);
 
-  // 3. Отсев чат-вводки
+  // 3. Отсев чат-вводки (и допуск живых русских зачинов «Конечно, …» / уже присутствующей вводки)
   const gChat = checkRegenerationGuards({
     oldText: SAMPLE_POST,
     regeneratedText: `Вот исправленный текст:\n\n${SAMPLE_POST}`,
@@ -239,6 +244,33 @@ test("parseRegeneratedPost и checkRegenerationGuards: XML и Pre-Flight Guards"
     factContext: null,
   });
   assert.equal(gChat.ok, false);
+
+  const gChatCombined = checkRegenerationGuards({
+    oldText: SAMPLE_POST,
+    regeneratedText: `Конечно, вот исправленный пост:\n\n${SAMPLE_POST}`,
+    issues: mediumIssue,
+    hasGroundednessIssues: false,
+    factContext: null,
+  });
+  assert.equal(gChatCombined.ok, false);
+
+  const gLiveIntro = checkRegenerationGuards({
+    oldText: SAMPLE_POST,
+    regeneratedText: SAMPLE_POST.replace("Друзья, вчера", "Конечно, вчера"),
+    issues: mediumIssue,
+    hasGroundednessIssues: false,
+    factContext: null,
+  });
+  assert.equal(gLiveIntro.ok, true, "живой зачин на «Конечно, …» не должен отклоняться");
+
+  const gDecimalComma = checkRegenerationGuards({
+    oldText: "Доход вырос в 2.5 раза за 4 месяца работы над каналом без розовых очков.",
+    regeneratedText: "Доход вырос в 2,5 раза за 4 месяца спокойной работы над каналом.",
+    issues: mediumIssue,
+    hasGroundednessIssues: false,
+    factContext: null,
+  });
+  assert.equal(gDecimalComma.ok, true, "нормализация 2.5 -> 2,5 должна проходить Number-Lock");
 
   // 4. Неизменённый текст при серьёзных замечаниях отклоняется, при одиночном low — допустим
   const gUnchangedSerious = checkRegenerationGuards({

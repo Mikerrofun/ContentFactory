@@ -17,7 +17,7 @@ export function numberTokens(s: string): Set<string> {
   const out = new Set<string>();
   const re = /\d{1,3}(?:[ \t\u00A0]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?/g;
   for (const m of stripNoisyDigitSources(s).matchAll(re)) {
-    const tok = m[0].replace(/[ \t\u00A0]/g, "");
+    const tok = m[0].replace(/[ \t\u00A0]/g, "").replace(",", ".");
     if (tok) out.add(tok);
   }
   return out;

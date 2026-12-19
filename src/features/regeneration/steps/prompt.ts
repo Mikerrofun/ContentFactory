@@ -64,7 +64,6 @@ export function buildRegenerationMessages(
   const issuesPayload = prepared.issues.map((issue) => ({
     paragraph: issue.paragraph,
     quote: issue.quote,
-    ...(issue.claimId ? { claimId: issue.claimId } : {}),
     checkers: issue.checkers,
     severity: issue.severity,
     agreedByBoth: issue.agreedByBoth,
