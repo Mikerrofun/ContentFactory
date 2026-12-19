@@ -78,13 +78,7 @@ export interface SuspiciousRecord {
   reason: string;
 }
 
-export interface TitleBlock {
-  quote: string;
-  observations: string[];
-}
-
-// Паспорт после нормализации: все блоки присутствуют, metrics — кодовый,
-// title только когда заголовок передан на вход.
+// Паспорт после нормализации: все блоки присутствуют, metrics — кодовый.
 export interface TextPassport {
   summary: string;
   paragraphs: ParagraphPassport[];
@@ -95,14 +89,12 @@ export interface TextPassport {
   transitions: TransitionsBlock;
   voiceObservations: VoiceObservation[];
   suspicious: SuspiciousRecord[];
-  title?: TitleBlock;
   metrics: PassportMetrics;
 }
 
 // Вход шага аналитика: только текст и метаданные прогона (без бандла и системных контекстов).
 export interface AnalystInput {
   text: string;
-  title?: string | null;
   pillar: Pillar;
   topic: string | null;
   format: string | null;

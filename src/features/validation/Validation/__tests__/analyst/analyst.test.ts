@@ -24,7 +24,7 @@ function markerRules(): MarkerRule[] {
   });
 }
 
-const input = { text: golden.text, title: null, pillar: "PROOF" as const, topic: null, format: null };
+const input = { text: golden.text, pillar: "PROOF" as const, topic: null, format: null };
 
 // 1. Счастливый путь
 test("analyzeText: валидный паспорт, кодовые метрики, model/cost/promptVersion", async () => {
@@ -55,7 +55,7 @@ test("analyzeText: валидный паспорт, кодовые метрик�
 test("validate: одна битая цитата в claims -> отброс, droppedQuotes=1", () => {
   const broken = JSON.parse(JSON.stringify(golden.passport)) as { claims: Array<{ quote: string }> };
   broken.claims[0].quote = "этой фразы нет в тексте вообще";
-  const v = validateAnalystAnswer(broken, golden.text, 4, false);
+  const v = validateAnalystAnswer(broken, golden.text, 4);
   assert.equal(v.ok, true);
   if (v.ok) {
     assert.equal(v.droppedQuotes, 1);
@@ -66,7 +66,7 @@ test("validate: одна битая цитата в claims -> отброс, drop
 test("validate: все цитаты claims битые -> ошибка валидации", () => {
   const broken = JSON.parse(JSON.stringify(golden.passport)) as { claims: Array<{ quote: string }> };
   for (const c of broken.claims) c.quote = "нет такой строки в посте";
-  const v = validateAnalystAnswer(broken, golden.text, 4, false);
+  const v = validateAnalystAnswer(broken, golden.text, 4);
   assert.equal(v.ok, false);
 });
 
@@ -92,11 +92,11 @@ test("analyzeText: всегда мусор -> throw после validateAttempts,
 
 // 7. Золотой паспорт валиден; битая цитата/незнакомый enum — по правилам §3.4
 test("validate: золотой паспорт проходит; незнакомый enum -> ошибка", () => {
-  const good = validateAnalystAnswer(golden.passport, golden.text, 4, false);
+  const good = validateAnalystAnswer(golden.passport, golden.text, 4);
   assert.equal(good.ok, true);
   const bad = JSON.parse(JSON.stringify(golden.passport)) as { claims: Array<{ type: string }> };
   bad.claims[0].type = "unknown-kind";
-  const v = validateAnalystAnswer(bad, golden.text, 4, false);
+  const v = validateAnalystAnswer(bad, golden.text, 4);
   assert.equal(v.ok, false);
 });
 
@@ -104,10 +104,10 @@ test("validate: золотой паспорт проходит; незнаком
 test("validate: неполная карта paragraphs -> ошибка (retry), дубли -> ошибка", () => {
   const missing = JSON.parse(JSON.stringify(golden.passport)) as { paragraphs: unknown[] };
   missing.paragraphs = missing.paragraphs.slice(0, 3);
-  assert.equal(validateAnalystAnswer(missing, golden.text, 4, false).ok, false);
+  assert.equal(validateAnalystAnswer(missing, golden.text, 4).ok, false);
   const dup = JSON.parse(JSON.stringify(golden.passport)) as { paragraphs: Array<{ index: number }> };
   dup.paragraphs[3].index = 3;
-  assert.equal(validateAnalystAnswer(dup, golden.text, 4, false).ok, false);
+  assert.equal(validateAnalystAnswer(dup, golden.text, 4).ok, false);
 });
 
 test("analyzeText: claims перенумерованы кодом C1..Cn без дырок", async () => {
@@ -122,7 +122,7 @@ test("analyzeText: claims перенумерованы кодом C1..Cn без 
 test("validate: value вне quote -> отброс записи numbers", () => {
   const bad = JSON.parse(JSON.stringify(golden.passport)) as { numbers: Array<{ value: string }> };
   bad.numbers[0].value = "999 999";
-  const v = validateAnalystAnswer(bad, golden.text, 4, false);
+  const v = validateAnalystAnswer(bad, golden.text, 4);
   assert.equal(v.ok, true);
   if (v.ok) { assert.equal(v.droppedQuotes, 1); assert.equal(v.value.numbers.length, 3); }
 });
@@ -130,11 +130,11 @@ test("validate: value вне quote -> отброс записи numbers", () => 
 test("validate: cause без причинного оборота -> отброс, с оборотом -> принимается", () => {
   const base = JSON.parse(JSON.stringify(golden.passport)) as { timeline: unknown[] };
   const noCause = { ...base, timeline: [{ kind: "cause", quotes: ["Я откладывал это восемь месяцев", "выручка выросла до 70 000"], paragraphIndex: 2 }] };
-  const v1 = validateAnalystAnswer(noCause, golden.text, 4, false);
+  const v1 = validateAnalystAnswer(noCause, golden.text, 4);
   assert.equal(v1.ok, true);
   if (v1.ok) assert.equal(v1.value.timeline.length, 0);
   const withCause = { ...base, timeline: [{ kind: "cause", quotes: ["Он заплатил 18 000 в первый месяц — это был честный гонорар", "поэтому выручка выросла до 70 000"], paragraphIndex: 1 }] };
-  const v2 = validateAnalystAnswer(withCause, golden.text, 4, false);
+  const v2 = validateAnalystAnswer(withCause, golden.text, 4);
   // Вторая цитата с оборотом в фикстуре отсутствует дословно -> отброс по цитате, не по связке.
   assert.equal(v2.ok, true);
 });
@@ -247,7 +247,7 @@ test("analyzeText: покрытие claims >=90% абзацев принимае
   };
   const chat: ChatFn = async () => ({ text: JSON.stringify(passport90), model: "m", fallback: false, cost: 0.01 });
   const result = await analyzeText(
-    { text: text90, title: null, pillar: "PROOF" as const, topic: null, format: null },
+    { text: text90, pillar: "PROOF" as const, topic: null, format: null },
     chat,
     { loadAnalystPrompt: loadPrompt },
     [],
@@ -308,7 +308,7 @@ test("validateAnalystAnswer: ошибочный paragraphIndex корректи�
     ],
   };
 
-  const v = validateAnalystAnswer(raw, text, 3, false);
+  const v = validateAnalystAnswer(raw, text, 3);
   assert.equal(v.ok, true);
   if (v.ok) {
     assert.equal(v.droppedQuotes, 0);

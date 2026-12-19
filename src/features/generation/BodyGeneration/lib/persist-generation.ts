@@ -10,7 +10,7 @@ export interface PersistDeps {
 }
 
 // Создаёт GeneratedPost сразу с promptDraft (G1) + status=assembled.
-// title/body/model — заглушки, заполняются в G7 (saveGenerationResult).
+// body/model заполняются в G7 (saveGenerationResult); title остаётся пустым до шага title после Regeneration.
 export async function createGeneratedPost(
   meta: GeneratedPostMeta & { promptDraft?: string },
   deps: PersistDeps = {},
@@ -34,22 +34,34 @@ export async function createGeneratedPost(
   return row.id;
 }
 
-// Заполняет финальные поля GeneratedPost (G7): тело/заголовок/модель победителя + status.
+// Заполняет поля тела GeneratedPost (G7); title дописывается отдельно в savePostTitle после Regeneration.
 export async function saveGenerationResult(
   generatedPostId: string,
-  result: { title: string; body: string; model: string; fallback: boolean; status?: "done" | "failed" },
+  result: { body: string; model: string; fallback: boolean; status?: "done" | "failed" },
   deps: PersistDeps = {},
 ): Promise<void> {
   const client = deps.client ?? prisma;
   await client.generatedPost.update({
     where: { id: generatedPostId },
     data: {
-      title: result.title,
       body: result.body,
       model: result.model,
       fallback: result.fallback,
       ...(result.status ? { status: result.status } : {}),
     },
+  });
+}
+
+// Дописывает сгенерированный заголовок в GeneratedPost после финального шага title.
+export async function savePostTitle(
+  generatedPostId: string,
+  title: string,
+  deps: PersistDeps = {},
+): Promise<void> {
+  const client = deps.client ?? prisma;
+  await client.generatedPost.update({
+    where: { id: generatedPostId },
+    data: { title },
   });
 }
 

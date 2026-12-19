@@ -25,7 +25,6 @@ export async function analyzeText(
 
   const paragraphs = splitParagraphs(input.text);
   const metrics = computePassportMetrics(input.text, markerRules);
-  const hasTitle = Boolean(input.title);
   const quoteIndex = buildQuoteIndex(input.text);
 
   let lastError: string | null = null;
@@ -53,7 +52,7 @@ export async function analyzeText(
       console.warn(`[validation/analyst] попытка ${attempt}: ${lastError}`);
       continue;
     }
-    const verdict = validateAnalystAnswer(parsed, input.text, paragraphs.length, hasTitle, quoteIndex);
+    const verdict = validateAnalystAnswer(parsed, input.text, paragraphs.length, quoteIndex);
     lastDropped = verdict.droppedQuotes;
     if (verdict.ok) {
       // Тонкий паспорт (v3): утверждений меньше 90% от числа абзацев — попытка неполная.

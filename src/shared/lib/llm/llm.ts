@@ -13,7 +13,7 @@ import { ReasoningLoopError } from "./reasoning-loop";
 
 // Этапы, которые переключаются на Google AI Studio при профиле прогона "gemini".
 // Все остальные этапы (и любые запуски без фронта) всегда работают на штатном OpenRouter.
-const GEMINI_PROFILE_CASES = new Set<ModelCase>(["drafts", "analyst", "synthesizer", "regenerator"]);
+const GEMINI_PROFILE_CASES = new Set<ModelCase>(["drafts", "analyst", "synthesizer", "regenerator", "title"]);
 const GEMINI_PROFILE_MODELS = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash"] as const;
 // Для Google thinking-моделей: thinking-токены делят общий лимит max_tokens с текстом ответа
 // и не стримятся в delta.reasoning, поэтому держим минимум 64k и увеличенный TTFT (только ветка gemini).
@@ -80,7 +80,7 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
   const attempts = deps.retryAttempts ?? RETRY_DEFAULTS.attempts;
   const modelCase = deps.case ?? "generation";
 
-  // Профиль "gemini" с фронта: только drafts/analyst/synthesizer и только Google-цепочка
+  // Профиль "gemini" с фронта: drafts/analyst/synthesizer/regenerator/title идут в Google-цепочку
   // с дефолтными ретраями withRetry и без отката на OpenRouter.
   if (getModelProfile() === "gemini" && GEMINI_PROFILE_CASES.has(modelCase) && !deps.primary) {
     const geminiApiKey = process.env.GEMINI_API_KEY?.trim();

@@ -1,6 +1,6 @@
 // Контекст профиля моделей на один прогон (AsyncLocalStorage):
 // - "base" (дефолт для CLI/бэкенда без фронта): штатный MODEL_REGISTRY (OpenRouter).
-// - "gemini" (переключатель на фронте): только drafts/analyst/synthesizer идут в Google AI Studio
+// - "gemini" (переключатель на фронте): drafts/analyst/synthesizer/regenerator/title идут в Google AI Studio
 //   с fallback строго по Google-моделям (без отката на OpenRouter).
 import { AsyncLocalStorage } from "node:async_hooks";
 

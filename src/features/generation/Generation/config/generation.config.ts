@@ -79,12 +79,11 @@ export const GEN_RUN_TIMEOUT_MS = Number(process.env.GEN_RUN_TIMEOUT_MS) || 20 *
 
 // Дедлайны по шагам (мс): каждый шаг падает сам, не дожидаясь корневого, и с понятной
 // ошибкой («judge: превышен дедлайн шага»). Долгие шаги (cleaner/drafts/judge) — 10 мин
-// с запасом на ретраи; title (один короткий вызов) — 5 мин. Корневой кап — общий предохранитель.
+// с запасом на ретраи. Корневой кап — общий предохранитель.
 export const STEP_TIMEOUTS = {
   cleaner: Number(process.env.CLEANER_STEP_TIMEOUT_MS) || 10 * 60 * 1000,
   drafts: Number(process.env.DRAFTS_STEP_TIMEOUT_MS) || 10 * 60 * 1000,
   judge: Number(process.env.JUDGE_STEP_TIMEOUT_MS) || 10 * 60 * 1000,
-  title: Number(process.env.TITLE_STEP_TIMEOUT_MS) || 5 * 60 * 1000,
 } as const;
 
 // Guard cleaner (G2): допустимые потери при чистке (доли от оригинала).

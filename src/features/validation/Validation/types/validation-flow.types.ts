@@ -10,7 +10,6 @@ import type { ValidationSummary } from "../steps/synthesizer/types";
 // субагенту groundedness и уходит только ему. Без системных контекстов PILLARS/VOICE.
 export interface RunValidationInput {
   text: string;
-  title?: string | null;
   pillar: Pillar;
   topic: string | null;
   format: string | null;

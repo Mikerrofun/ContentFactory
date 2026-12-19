@@ -308,12 +308,6 @@ export function serializeRunForCompare(run: RunFromDbPayload): string {
     push("(нет данных)");
   }
 
-  push("\n--- TITLE (G6) ---");
-  push(run.post ? `Заголовок: ${run.post.title} · model=${run.post.model}${run.post.fallback ? " · FALLBACK" : ""}` : "(нет данных)");
-
-  push("\n--- FINAL (G7) ---");
-  push(run.post ? `${run.post.title}\n\n${run.post.body}` : "(нет данных)");
-
   push("\n--- VALIDATION ---");
   if (run.validation) {
     push(`Вердикт: ${run.validation.verdict ?? "—"}`);
@@ -333,6 +327,20 @@ export function serializeRunForCompare(run: RunFromDbPayload): string {
       push(`Перегенерированный текст:\n${run.regeneration.regeneratedText}`);
     }
     if (run.regeneration.diff) push(`Diff: ${jsonBlock(run.regeneration.diff)}`);
+  } else {
+    push("(нет данных)");
+  }
+
+  push("\n--- TITLE ---");
+  push(run.post?.title?.trim() ? `Заголовок: ${run.post.title}` : "(нет данных)");
+
+  push("\n--- FINAL ---");
+  if (run.post) {
+    const finalBody =
+      run.regeneration?.status === "done" && run.regeneration.regeneratedText?.trim()
+        ? run.regeneration.regeneratedText
+        : run.post.body;
+    push(run.post.title?.trim() ? `${run.post.title}\n\n${finalBody}` : finalBody);
   } else {
     push("(нет данных)");
   }

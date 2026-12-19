@@ -131,7 +131,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
         return r;
       };
       return analyzeText(
-        { text: input.text, title: input.title ?? null, pillar: input.pillar, topic: input.topic, format: input.format },
+        { text: input.text, pillar: input.pillar, topic: input.topic, format: input.format },
         tracked,
         { loadAnalystPrompt: deps.loadAnalystPrompt, loadMarkerRules: deps.loadMarkerRules, extractJsonObject: deps.extractJsonObject },
         rules,

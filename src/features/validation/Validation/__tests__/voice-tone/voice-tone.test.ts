@@ -288,7 +288,6 @@ function skillsDeps(
 
 const e2eInput = {
   text: golden.text,
-  title: null,
   pillar: "PROOF" as const,
   topic: null,
   format: null,

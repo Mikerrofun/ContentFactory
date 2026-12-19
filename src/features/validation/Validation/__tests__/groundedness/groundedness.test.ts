@@ -161,7 +161,7 @@ test("runValidation без bundleContext: throw, persist не зван, chat ч�
   let persisted = false;
   await assert.rejects(
     runValidation(
-      { text: golden.text, title: null, pillar: "PROOF", topic: null, format: null, generatedPostId: "post1", pipelineRunId: "run1" },
+      { text: golden.text, pillar: "PROOF", topic: null, format: null, generatedPostId: "post1", pipelineRunId: "run1" },
       {
         chat,
         loadMarkerRules: async () => markerRules(),

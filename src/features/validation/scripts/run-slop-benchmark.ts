@@ -254,7 +254,7 @@ async function runSinglePost(
         return r;
       };
       return analyzeText(
-        { text: input.text, title: null, pillar: input.pillar, topic: input.topic, format: null },
+        { text: input.text, pillar: input.pillar, topic: input.topic, format: null },
         chat,
         { loadAnalystPrompt: () => Promise.resolve(prompts.analyst) },
         markerRules,

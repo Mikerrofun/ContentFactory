@@ -220,19 +220,6 @@ export function PassportBody({ passport }: { passport: PassportView }) {
           </div>
         )}
       </Section>
-
-      {passport.title ? (
-        <Section title="заголовок">
-          <div className="text-xs leading-relaxed">
-            <Quote>{passport.title.quote}</Quote>
-            {passport.title.observations.map((o, i) => (
-              <div key={i} className="mt-0.5 text-ink-2">
-                {o}
-              </div>
-            ))}
-          </div>
-        </Section>
-      ) : null}
     </div>
   );
 }

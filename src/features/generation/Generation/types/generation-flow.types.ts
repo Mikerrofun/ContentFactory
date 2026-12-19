@@ -6,23 +6,20 @@ import type {
   GenerationInput,
   Pillar,
   PostType,
-  PromptFileRef,
   PromptSection,
 } from "../../BodyGeneration/types/generation.types";
-import type { GenerateTitleFn } from "../../title/types/title.types";
 import type { CleanerResult, EvalContext } from "../steps/cleaner/types";
 import type { JudgeStepRecord } from "../steps/judge/types";
 import type { ChatTempFn } from "../steps/multi/types";
 import type { CostStep, PipelineObserver } from "@/features/pipeline/events";
 
-// Совпадает с enum GeneratedPostStatus в schema.prisma.
+// Подмножество enum GeneratedPostStatus в schema.prisma (значение "titled" в БД оставлено без миграции).
 export type GeneratedPostStatus =
   | "pending"
   | "assembled"
   | "cleaned"
   | "drafted"
   | "judged"
-  | "titled"
   | "done"
   | "failed";
 
@@ -68,7 +65,6 @@ export interface RunGenerationInput {
 
 export interface RunGenerationOutput {
   generatedPostId: string;
-  title: string;
   body: string;
   model: string;
   fallback: boolean;
@@ -94,9 +90,6 @@ export interface GenerationDeps {
   ) => Promise<CleanerResult>;
   generateDrafts?: (cleanPrompt: string, chatTemp: ChatTempFn, pillar: Pillar, seed?: string) => Promise<Draft[]>;
   judge?: (drafts: Draft[], chat: ChatFn) => Promise<{ winner: Draft; steps: JudgeStepRecord[]; promptFileVersion: string; cost: number }>;
-  generateTitle?: GenerateTitleFn;
-  loadTitleFiles?: () => Promise<Map<string, string>>;
-  loadTitleRefs?: () => Promise<PromptFileRef[]>;
 
   createGeneratedPost?: (meta: {
     pipelineRunId: string | null;
@@ -114,7 +107,7 @@ export interface GenerationDeps {
 
   saveResult?: (
     generatedPostId: string,
-    result: { title: string; body: string; model: string; fallback: boolean; status?: GeneratedPostStatus },
+    result: { body: string; model: string; fallback: boolean; status?: GeneratedPostStatus },
   ) => Promise<void>;
 }
 

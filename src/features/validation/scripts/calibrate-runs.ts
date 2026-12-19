@@ -51,7 +51,6 @@ async function main() {
     try {
       const out = await runValidation({
         text: post.body,
-        title: post.title,
         pillar,
         topic: runMeta?.topic ?? null,
         format: runMeta?.format ?? null,

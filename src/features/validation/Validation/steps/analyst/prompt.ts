@@ -10,7 +10,6 @@ export function buildAnalystMessages(input: AnalystInput, systemText: string, la
   if (input.pillar) header.push(`Пиллар: ${input.pillar}`);
   if (input.topic) header.push(`Тема: ${input.topic}`);
   if (input.format) header.push(`Формат: ${input.format}`);
-  if (input.title) header.push(`Предварительный заголовок: ${input.title}`);
   const body = paragraphs.map((p, i) => `[P${i + 1}] ${p}`).join("\n\n");
   const user = [
     ...header,

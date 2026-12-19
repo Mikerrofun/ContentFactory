@@ -133,7 +133,7 @@ async function main() {
         const chat = (m: Parameters<typeof chatWithFallback>[0]) =>
           chatWithFallback(m, { case: "analyst", temperature: 0, maxTokens: ANALYST_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: ctrl.signal });
         result = await analyzeText(
-          { text: body, title: null, pillar, topic: chunk.topic ?? null, format: chunk.format ?? null },
+          { text: body, pillar, topic: chunk.topic ?? null, format: chunk.format ?? null },
           chat,
           {},
           rules,

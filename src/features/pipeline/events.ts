@@ -22,12 +22,12 @@ export type RunStep =
   | "cleaned"
   | "drafts"
   | "judge"
-  | "title"
   | "validation"
   | "regeneration"
+  | "title"
   | "final";
 
-export type CostStep = "eval" | "cleaned" | "drafts" | "judge" | "title" | "validation" | "regeneration";
+export type CostStep = "eval" | "cleaned" | "drafts" | "judge" | "validation" | "regeneration" | "title";
 
 export interface RunStartEvent {
   type: "run_start";
@@ -167,10 +167,10 @@ export type PipelineEvent =
   | CleanedEvent
   | DraftsEvent
   | JudgeEvent
-  | TitleEvent
   | ValidatedEvent
   | ValidationStepEvent
   | RegeneratedEvent
+  | TitleEvent
   | DoneEvent
   | ErrorEvent;
 

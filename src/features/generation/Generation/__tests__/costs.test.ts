@@ -28,8 +28,6 @@ function baseDeps(recorded: Array<[CostStep, number]>) {
     createGeneratedPost: async () => "post1",
     persistPrompts: async () => {},
     saveResult: async () => {},
-    loadTitleFiles: async () => new Map<string, string>(),
-    loadTitleRefs: async () => [],
     recordCost: async (step: CostStep, cost: number) => { recorded.push([step, cost]); },
   };
 }
@@ -41,7 +39,7 @@ const input = {
   topic: "тема",
   format: null,
   description: "тема",
-  bundle: {} as never,
+  bundle: { anchor: { profile: { topic: "тема", text: "текст якоря" } } } as never,
   evalContext: {
     metrics: { coherence: 2, coverage: 3, legibility: 2, noise: 1, composite: 2 },
     reasoning: { coherence: "c", coverage: "cov", legibility: "l", noise: "n" },
@@ -78,7 +76,7 @@ test("runGeneration: fail-fast без EvalKit — throw до assemble/cleaner", 
   assert.equal(assembledCalled, false);
 });
 
-test("runGeneration: цена cleaned/drafts/judge/title по шагам, события без cost", async () => {
+test("runGeneration: цена cleaned/drafts/judge по шагам, события без cost и без title", async () => {
   const recorded: Array<[CostStep, number]> = [];
   const events: Array<Record<string, unknown>> = [];
   const chat: ChatFn = async (messages) => {
@@ -107,10 +105,6 @@ test("runGeneration: цена cleaned/drafts/judge/title по шагам, соб
       return [draft("1"), draft("2"), draft("3")];
     },
     judge: judgeWithMocks,
-    generateTitle: async (_t, c) => {
-      await c([{ role: "user", content: "title" }]);
-      return { title: "Заголовок", model: "m", fallback: false, files: [], cost: 0.05 };
-    },
     onEvent: (evt) => { events.push(evt as unknown as Record<string, unknown>); },
   });
 
@@ -118,8 +112,8 @@ test("runGeneration: цена cleaned/drafts/judge/title по шагам, соб
     ["cleaned", 0.03],
     ["drafts", 0.04],
     ["judge", 0.1],
-    ["title", 0.05],
   ]);
+  assert.equal(events.some((e) => e.type === "title"), false);
   for (const e of events) {
     assert.equal("cost" in e, false, `событие ${String(e.type)} не должно нести cost`);
     assert.equal("totalCost" in e, false, `событие ${String(e.type)} не должно нести totalCost`);

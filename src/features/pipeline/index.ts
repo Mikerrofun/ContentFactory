@@ -1,9 +1,12 @@
-// Оркестратор прогона: PipelineRun → retrieve → eval → Generation.
+// Оркестратор прогона: PipelineRun → retrieve → eval → Generation → Validation → Regeneration → title.
 import "dotenv/config";
 import { prisma } from "@/features/retrieval/lib/prisma";
 import { retrieveBundle } from "@/features/retrieval";
 import { evalRetrieve } from "@/features/retrieval/eval";
 import { runGeneration } from "@/features/generation/Generation";
+import { generateTitle, loadTitleFileRefs, loadTitleFiles, TITLE_STEP_TIMEOUT_MS } from "@/features/generation/title";
+import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
+import { savePostTitle } from "@/features/generation/BodyGeneration/lib/persist-generation";
 import { runValidation } from "@/features/validation/Validation";
 import { runRegeneration } from "@/features/regeneration";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
@@ -11,8 +14,29 @@ import { createPipelineRun, recordPipelineRunCost, updatePipelineRun } from "./l
 import { saveRetrievalBundle } from "./lib/persist-bundle";
 import { toEvalContext } from "./types";
 import type { PipelineDeps, PipelineOutput, Pillar } from "./types";
+import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
 import type { GenerationResult } from "@/features/generation/BodyGeneration/types/generation.types";
+import type { TitleOutput } from "@/features/generation/title";
 import type { PipelineEvent, RunStep } from "./events";
+
+async function withStepDeadline<T>(
+  name: string,
+  ms: number,
+  fn: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fn(ctrl.signal);
+  } catch (e) {
+    if (ctrl.signal.aborted) {
+      throw new Error(`${name}: превышен дедлайн шага (${Math.round(ms / 60000)} мин)`);
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, anchorOverride?: string): Promise<PipelineOutput> {
   const pickAnchor = deps.pickAnchor ?? pickAnchorByPillar;
@@ -23,6 +47,10 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
   const saveBundle = deps.saveBundle ?? saveRetrievalBundle;
   const doValidation = deps.runValidation ?? runValidation;
   const doRegeneration = deps.runRegeneration ?? runRegeneration;
+  const makeTitle = deps.generateTitle ?? generateTitle;
+  const loadTitle = deps.loadTitleFiles ?? loadTitleFiles;
+  const loadTitleRefs = deps.loadTitleRefs ?? loadTitleFileRefs;
+  const persistTitle = deps.savePostTitle ?? ((id, title) => savePostTitle(id, title));
   const recordCost = deps.recordCost ?? recordPipelineRunCost;
   // Eval всегда пишет EvalRun (force) — trace нужен всегда.
   const runEval = deps.eval ?? ((result, trace, pipelineRunId) => evalRetrieve(result, trace, {}, { force: true, pipelineRunId }));
@@ -87,6 +115,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       throw new Error(`eval: нет EvalKit-контекста для cleaner (ok=${evaluation?.ok ?? "null"}, error=${evaluation?.error ?? "—"})`);
     }
 
+    lastStep = "assembled";
     const gen = await makeGeneration(
       {
         pipelineRunId: runId,
@@ -102,8 +131,6 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       { chat: deps.chat, onEvent: emit, recordCost: (step, cost) => recordCost(runId, step, cost) },
     );
 
-    await updateRun(runId, { status: "generated" });
-
     // Shadow-валидация после G7: аддитивно, в собственном try/catch — падение аналитика
     // (LLM/JSON/БД) никогда не теряет сгенерированный пост и не помечает прогон failed.
     let validation: import("@/features/validation/Validation/types/validation-flow.types").RunValidationOutput | undefined;
@@ -111,7 +138,6 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       validation = await doValidation(
         {
           text: gen.body,
-          title: gen.title,
           pillar,
           topic: topic ?? null,
           format: format ?? null,
@@ -205,8 +231,57 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
         ? regeneration.regeneratedText
         : gen.body;
 
+    // Заголовок генерируется один раз по итоговому тексту (после Validation и Regeneration).
+    lastStep = "title";
+    let trackedTitleCost = 0;
+    let titleOut: TitleOutput;
+    try {
+      titleOut = await withStepDeadline("title", TITLE_STEP_TIMEOUT_MS, async (sig) => {
+        const baseChat: ChatFn =
+          deps.chat ?? ((m) => chatWithFallback(m, { case: "title", temperature: 0, signal: sig }));
+        const trackedChat: ChatFn = async (m) => {
+          const r = await baseChat(m);
+          trackedTitleCost += r.cost ?? 0;
+          return r;
+        };
+        return makeTitle(
+          {
+            topic,
+            pillar,
+            format: format ?? null,
+            body: finalBody,
+            files: await loadTitle(),
+            fileRefs: await loadTitleRefs(),
+          },
+          trackedChat,
+        );
+      });
+    } catch (te) {
+      // Фиксируем накопленную цену неудачных попыток/таймаута до проброса в общий catch (run=failed).
+      if (trackedTitleCost > 0) {
+        await recordCost(runId, "title", trackedTitleCost).catch((ce) => {
+          console.error(`[pipeline] не удалось записать частичную цену шага title: ${(ce as Error).message}`);
+        });
+      }
+      throw te;
+    }
+
+    await persistTitle(gen.generatedPostId, titleOut.title);
+    await recordCost(runId, "title", Math.max(trackedTitleCost, titleOut.cost));
+    // Ставим status="generated" только после записи заголовка, чтобы в /compare незавершённый
+    // или упавший на title прогон не отображался как готовый.
+    await updateRun(runId, { status: "generated" });
+    emit({
+      type: "title",
+      runId,
+      title: titleOut.title,
+      model: titleOut.model,
+      files: titleOut.files,
+    });
+
+    lastStep = "final";
     const result: GenerationResult = {
-      title: gen.title,
+      title: titleOut.title,
       body: finalBody,
       pillar,
       format: format ?? null,
@@ -217,7 +292,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
     emit({
       type: "done",
       runId,
-      title: gen.title,
+      title: titleOut.title,
       body: finalBody,
       model: gen.model,
       fallback: gen.fallback,
