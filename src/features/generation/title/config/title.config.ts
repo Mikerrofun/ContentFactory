@@ -1,6 +1,9 @@
 // Константы title-шага.
 export const TITLE_MAX_CHARS = 60;
 
+// Дедлайн шага генерации заголовка (мс); переопределяется env.
+export const TITLE_STEP_TIMEOUT_MS = Number(process.env.TITLE_STEP_TIMEOUT_MS) || 5 * 60 * 1000;
+
 // Попытки validate-цикла — RETRY_DEFAULTS.validateAttempts (shared).
 
 export const TITLE_SECTION_ORDER = ["00", "01", "02", "03", "04", "05"] as const;

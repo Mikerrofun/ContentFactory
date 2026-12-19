@@ -1,4 +1,4 @@
-// Блок 7: Title (G6). 1 заголовок + модель + файлы (имя + версия).
+// Блок Title: 1 заголовок + модель + файлы (имя + версия).
 import type { TitleData } from "../../model/types";
 import { Badge } from "../common/Badge";
 
@@ -11,14 +11,16 @@ export function TitleBlock({ data }: { data: TitleData }) {
           {data.title}
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5 px-4">
-        <Badge tone="blue">{data.model}</Badge>
-        {data.files.map((f) => (
-          <Badge key={f.name} tone="neutral">
-            {f.name} <span className="text-ink-3">v{f.version}</span>
-          </Badge>
-        ))}
-      </div>
+      {data.model || data.files.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5 px-4">
+          {data.model ? <Badge tone="blue">{data.model}</Badge> : null}
+          {data.files.map((f) => (
+            <Badge key={f.name} tone="neutral">
+              {f.name} <span className="text-ink-3">v{f.version}</span>
+            </Badge>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

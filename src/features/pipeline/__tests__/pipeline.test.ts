@@ -34,12 +34,24 @@ function bundle(topic: string | null, format: string | null): BundleResult {
   };
 }
 
-const genOut = { generatedPostId: "post1", title: "T", body: "Тело поста", model: "m", fallback: false };
+const genOut = { generatedPostId: "post1", body: "Тело поста", model: "m", fallback: false };
+
+const titleOut = (title = "T", cost = 0) => ({
+  title,
+  model: "title-m",
+  fallback: false,
+  files: [{ name: "title-skill", version: "1" }],
+  cost,
+});
 
 const runDeps = () => ({
   createRun: async () => "run1",
   updateRun: async () => {},
   saveBundle: async () => {},
+  recordCost: async () => {},
+  loadTitleFiles: async () => new Map<string, string>(),
+  loadTitleRefs: async () => [{ name: "title-skill", version: "1" }],
+  savePostTitle: async () => {},
 });
 
 const deps = (): PipelineDeps => ({
@@ -62,11 +74,14 @@ const deps = (): PipelineDeps => ({
       verdict: null,
     };
   },
+  generateTitle: async () => titleOut("T", 0),
   ...runDeps(),
 });
 
-test("runPipeline: порядок pick → createRun → retrieve → saveBundle → eval → generation", async () => {
+test("runPipeline: порядок pick → createRun → retrieve → saveBundle → eval → generation → validation → regeneration → title → savePostTitle", async () => {
   const calls: string[] = [];
+  const events: Array<{ type: string; [key: string]: unknown }> = [];
+  let titleInputBody = "";
   const out = await runPipeline("PROOF", {
     pickAnchor: async (p) => { calls.push(`pick:${p}`); return "anc1"; },
     createRun: async (m) => { calls.push(`createRun:${m.anchorId}`); return "run1"; },
@@ -75,14 +90,91 @@ test("runPipeline: порядок pick → createRun → retrieve → saveBundle
     updateRun: async (id, patch) => { calls.push(`updateRun:${patch.status ?? "-"}:${id}`); },
     eval: async () => { calls.push("eval"); return okEval(); },
     runGeneration: async (input) => { calls.push(`generation:${input.pillar}`); return { ...genOut, generatedPostId: "post1" }; },
+    runValidation: async () => {
+      calls.push("validation");
+      return {
+        validationRunId: "vr1",
+        passport: null,
+        metrics: null,
+        model: "analyst-m",
+        cost: 0,
+        error: null,
+        checks: [],
+        verdict: "warn",
+        summary: {
+          round: 1,
+          inputCount: 1,
+          issues: [],
+          dropped: [],
+          degraded: false,
+          error: null,
+          model: "synth-m",
+          cost: 0,
+          promptVersion: "1",
+          attempts: 1,
+        },
+      };
+    },
+    runRegeneration: async () => {
+      calls.push("regeneration");
+      return {
+        regenerationRunId: "reg1",
+        status: "done",
+        mode: "surgical",
+        usedFullBundle: false,
+        oldText: "Тело поста",
+        regeneratedText: "Перегенерированное тело",
+        diff: null,
+        inputIssues: [],
+        bestExampleIds: [],
+        model: "regen-m",
+        promptVersion: "1",
+        cost: 0.02,
+        attempts: 1,
+        error: null,
+      };
+    },
+    loadTitleFiles: async () => new Map<string, string>(),
+    loadTitleRefs: async () => [{ name: "title-skill", version: "1" }],
+    generateTitle: async (input) => {
+      calls.push("title");
+      titleInputBody = input.body;
+      return titleOut("Итоговый заголовок", 0.01);
+    },
+    savePostTitle: async (id, title) => { calls.push(`savePostTitle:${id}:${title}`); },
+    recordCost: async () => {},
+    onEvent: (evt) => { events.push(evt as unknown as { type: string; [key: string]: unknown }); },
   });
   assert.deepEqual(
     calls.filter((c) => !c.startsWith("updateRun")),
-    ["pick:PROOF", "createRun:anc1", "retrieve:anc1", "saveBundle:run1", "eval", "generation:PROOF"],
+    [
+      "pick:PROOF",
+      "createRun:anc1",
+      "retrieve:anc1",
+      "saveBundle:run1",
+      "eval",
+      "generation:PROOF",
+      "validation",
+      "regeneration",
+      "title",
+      "savePostTitle:post1:Итоговый заголовок",
+    ],
   );
+  assert.ok(
+    calls.indexOf("savePostTitle:post1:Итоговый заголовок") < calls.indexOf("updateRun:generated:run1"),
+    "PipelineRun.status=generated должен ставиться только после savePostTitle",
+  );
+  assert.equal(titleInputBody, "Перегенерированное тело");
   assert.equal(out.id, "post1");
-  assert.equal(out.result.title, "T");
-  assert.equal(out.result.body, "Тело поста");
+  assert.equal(out.result.title, "Итоговый заголовок");
+  assert.equal(out.result.body, "Перегенерированное тело");
+
+  const types = events.map((e) => e.type);
+  assert.ok(types.indexOf("regenerated") < types.indexOf("title"));
+  assert.ok(types.indexOf("title") < types.indexOf("done"));
+  const doneEvt = events.find((e) => e.type === "done");
+  assert.equal(doneEvt?.title, "Итоговый заголовок");
+  assert.equal(doneEvt?.body, "Перегенерированное тело");
 });
 
 test("runPipeline: topic/format берутся из якоря, type = pillar lowercase", async () => {
@@ -135,8 +227,8 @@ test("runPipeline: цена eval пишется в систему (recordCost), 
     recordCost: async (runId, step, cost) => { recorded.push([runId, step, cost]); },
     onEvent: (evt) => { events.push(evt as unknown as Record<string, unknown>); },
   });
-  // validation-мок из фабрики deps пишет свою цену (0) — она тоже в recorded.
-  assert.deepEqual(recorded, [["run1", "eval", 0.42], ["run1", "validation", 0]]);
+  // validation-мок из фабрики deps пишет свою цену (0), title — в конце пайплайна.
+  assert.deepEqual(recorded, [["run1", "eval", 0.42], ["run1", "validation", 0], ["run1", "title", 0]]);
   // В cleaner уходит только смысловая часть: metrics + reasoning, без judgeModel/cost/reportPath.
   assert.deepEqual(seenEvalContext, {
     metrics: { coherence: 2, coverage: 3, legibility: 2, noise: 1, composite: 2 },
@@ -162,8 +254,8 @@ test("runPipeline: recordCost пробрасывается в Generation (шаг
     },
   });
   assert.equal(seenRecordCost, "function");
-  // Eval пишется до генерации, validation (мок из фабрики deps) — после; порядок не гарантирован.
-  assert.deepEqual([...recorded].sort(), [["drafts", 0.07], ["eval", 0], ["validation", 0]].sort());
+  // Eval пишется до генерации, validation и title — после; порядок не гарантирован.
+  assert.deepEqual([...recorded].sort(), [["drafts", 0.07], ["eval", 0], ["title", 0], ["validation", 0]].sort());
 });
 
 test("runPipeline: сбой eval → цена пишется, generation не вызвана, run=failed", async () => {
@@ -198,14 +290,120 @@ test("normalizeStepCosts: null/мусор → {}, невалидные знач�
   assert.deepEqual(normalizeStepCosts({ bundle: 5, eval: 1 }), { eval: 1 });
 });
 
-test("runPipeline: результат содержит тело и заголовок из generation", async () => {
+test("runPipeline: результат содержит тело из generation и заголовок из шага title", async () => {
   const out = await runPipeline("PROOF", {
     ...deps(),
-    runGeneration: async () => ({ generatedPostId: "p", title: "Заголовок", body: "тело", model: "bm", fallback: true }),
+    runGeneration: async () => ({ generatedPostId: "p", body: "тело", model: "bm", fallback: true }),
+    generateTitle: async () => titleOut("Заголовок", 0.01),
+    recordCost: async () => {},
   });
   const r: GenerationResult = out.result;
   assert.equal(r.title, "Заголовок");
   assert.equal(r.body, "тело");
   assert.equal(r.model, "bm");
   assert.equal(r.fallback, true);
+});
+
+test("runPipeline: при skipped/failed перегенерации и падении валидации title получает gen.body", async () => {
+  // 1. Валидация упала (Shadow) → regeneration не запускается, title получает gen.body.
+  let bodyOnValidationErr = "";
+  const outShadow = await runPipeline("PROOF", {
+    ...deps(),
+    runValidation: async () => { throw new Error("validation boom"); },
+    generateTitle: async (input) => {
+      bodyOnValidationErr = input.body;
+      return titleOut("Заголовок после Shadow", 0.01);
+    },
+    recordCost: async () => {},
+  });
+  assert.equal(bodyOnValidationErr, "Тело поста");
+  assert.equal(outShadow.result.title, "Заголовок после Shadow");
+  assert.equal(outShadow.result.body, "Тело поста");
+
+  // 2. Перегенерация skipped → title получает gen.body.
+  let bodyOnSkipped = "";
+  const outSkipped = await runPipeline("PROOF", {
+    ...deps(),
+    runValidation: async () => ({
+      validationRunId: "vr-skip",
+      passport: null,
+      metrics: null,
+      model: "m",
+      cost: 0,
+      error: null,
+      checks: [],
+      verdict: "pass",
+      summary: {
+        round: 1,
+        inputCount: 0,
+        issues: [],
+        dropped: [],
+        degraded: false,
+        error: null,
+        model: "synth",
+        cost: 0,
+        promptVersion: "1",
+        attempts: 1,
+      },
+    }),
+    runRegeneration: async () => ({
+      regenerationRunId: "reg-skip",
+      status: "skipped",
+      mode: null,
+      usedFullBundle: false,
+      oldText: "Тело поста",
+      regeneratedText: null,
+      diff: null,
+      inputIssues: [],
+      bestExampleIds: [],
+      model: null,
+      promptVersion: null,
+      cost: 0,
+      attempts: 0,
+      error: null,
+    }),
+    generateTitle: async (input) => {
+      bodyOnSkipped = input.body;
+      return titleOut("Заголовок после skipped", 0.01);
+    },
+    recordCost: async () => {},
+  });
+  assert.equal(bodyOnSkipped, "Тело поста");
+  assert.equal(outSkipped.result.title, "Заголовок после skipped");
+});
+
+test("runPipeline: сбой generateTitle → частичная цена title пишется, run=failed, error.step=title", async () => {
+  const recorded: Array<[string, number]> = [];
+  const events: Array<{ type: string; step?: string; message?: string }> = [];
+  const statuses: string[] = [];
+  let savedTitleCalled = false;
+
+  await assert.rejects(
+    runPipeline("PROOF", {
+      ...deps(),
+      chat: async () => ({ text: "", model: "m", fallback: false, cost: 0.015 }),
+      generateTitle: async (_input, chat) => {
+        await chat([{ role: "user", content: "attempt 1" }]);
+        await chat([{ role: "user", content: "attempt 2" }]);
+        throw new Error("title: не удалось получить валидный заголовок за 3 попыток");
+      },
+      savePostTitle: async () => { savedTitleCalled = true; },
+      recordCost: async (_id, step, cost) => { recorded.push([step, cost]); },
+      updateRun: async (_id, patch) => {
+        if (patch.status) statuses.push(patch.status);
+      },
+      onEvent: (evt) => { events.push(evt as unknown as { type: string; step?: string; message?: string }); },
+    }),
+    /не удалось получить валидный заголовок/,
+  );
+
+  assert.equal(savedTitleCalled, false);
+  const titleCost = recorded.find(([step]) => step === "title");
+  assert.ok(titleCost, "частичная цена шага title должна быть записана");
+  assert.ok(Math.abs(titleCost[1] - 0.03) < 1e-9, `ожидали 0.03, получили ${titleCost[1]}`);
+  assert.equal(statuses.includes("generated"), false, "упавший на title прогон не должен получать status=generated");
+  assert.equal(statuses[statuses.length - 1], "failed");
+  const errEvt = events.find((e) => e.type === "error");
+  assert.ok(errEvt);
+  assert.equal(errEvt.step, "title");
 });

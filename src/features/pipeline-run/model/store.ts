@@ -29,9 +29,9 @@ const emptyStatuses = (): Record<StepId, StepStatus> => ({
   cleaned: "pending",
   drafts: "pending",
   judge: "pending",
-  title: "pending",
   validation: "pending",
   regeneration: "pending",
+  title: "pending",
   final: "pending",
 });
 
@@ -209,8 +209,6 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
       return { ...run, steps: { ...run.steps, drafts: evt }, stepStatus: advance(run.stepStatus, "drafts") };
     case "judge":
       return { ...run, steps: { ...run.steps, judge: evt }, stepStatus: advance(run.stepStatus, "judge") };
-    case "title":
-      return { ...run, steps: { ...run.steps, title: evt }, stepStatus: advance(run.stepStatus, "title") };
     case "validation_step": {
       // Сигнал «подэтап изменился»: статус ставим сразу, а данные (модель/цена/паспорт/чек)
       // приходят из ValidationRun (analysis/checks) — SSE-клиент перечитывает их GET'ом.
@@ -250,8 +248,9 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
         fetchError: null,
         subSteps,
       };
+      // При ошибке валидации regeneration пропускается на бэкенде и сразу стартует title.
       const nextStatuses = evt.error
-        ? { ...run.stepStatus, validation: "done" as StepStatus }
+        ? { ...run.stepStatus, validation: "done" as StepStatus, title: "active" as StepStatus }
         : advance(run.stepStatus, "validation");
       return { ...run, steps: { ...run.steps, validation: data }, stepStatus: nextStatuses };
     }
@@ -281,6 +280,14 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
         stepStatus: nextStatuses,
       };
     }
+    case "title": {
+      const base = { ...run.stepStatus };
+      // Редкий случай: валидация без error, но без summary → regeneration не стартовала.
+      if (base.regeneration === "active") {
+        base.regeneration = run.steps.regeneration ? "done" : "pending";
+      }
+      return { ...run, steps: { ...run.steps, title: evt }, stepStatus: advance(base, "title") };
+    }
     case "done": {
       const statuses = advance(run.stepStatus, "final");
       if (statuses.regeneration === "active") {
@@ -295,8 +302,19 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
     }
     case "error": {
       const statuses = { ...run.stepStatus };
-      const active = STEP_ORDER.find((s) => statuses[s] === "active");
-      if (active) statuses[active] = "error";
+      const errStep = STEP_ORDER.find((s) => s === evt.step);
+      if (errStep) {
+        // Сбрасываем зависшие active-шаги (напр. regeneration при валидации без summary),
+        // чтобы красным загорелся именно упавший шаг из evt.step.
+        for (const s of STEP_ORDER) {
+          if (statuses[s] !== "active" || s === errStep) continue;
+          statuses[s] = run.steps[s] ? "done" : "pending";
+        }
+        statuses[errStep] = "error";
+      } else {
+        const active = STEP_ORDER.find((s) => statuses[s] === "active");
+        if (active) statuses[active] = "error";
+      }
       return { ...run, status: "error", error: evt.message, stepStatus: statuses };
     }
     default:

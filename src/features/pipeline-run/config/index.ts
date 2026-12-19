@@ -16,9 +16,9 @@ export const STEP_ORDER: StepId[] = [
   "cleaned",
   "drafts",
   "judge",
-  "title",
   "validation",
   "regeneration",
+  "title",
   "final",
 ];
 
@@ -29,10 +29,10 @@ export const STEP_LABELS: Record<StepId, string> = {
   cleaned: "Cleaned · G2",
   drafts: "Drafts · G3 ×3",
   judge: "Judge · G4/G5",
-  title: "Title · G6",
   validation: "Validation",
   regeneration: "Regeneration",
-  final: "Final · G7",
+  title: "Title",
+  final: "Final",
 };
 
 // Порядок подэтапов Validation: аналитик, чекеры в порядке запуска, затем синтезатор.

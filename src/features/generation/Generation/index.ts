@@ -1,7 +1,6 @@
 // Оркестратор Generation (G1..G7): статусы по шагам, события SSE, цена — в PipelineRun.costs.
 import { chatWithFallback } from "../BodyGeneration/lib/llm";
 import { createGeneratedPost, pillarToPostType, saveGenerationResult } from "../BodyGeneration/lib/persist-generation";
-import { generateTitle, loadTitleFiles, loadTitleFileRefs } from "../title";
 import { collectUsedPromptFiles } from "../lib/prompt-file-usage";
 import { persistPrompts } from "../lib/persist-prompts";
 import { assembleStep } from "./steps/assemble";
@@ -60,8 +59,6 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
   const timer = setTimeout(() => runAbort.abort(), GEN_RUN_TIMEOUT_MS);
   const signal = runAbort.signal;
 
-  const makeChat = (sig: AbortSignal): ChatFn =>
-    deps.chat ?? ((m) => chatWithFallback(m, { case: "title", temperature: 0, signal: sig }));
   const makeChatTemp = (sig: AbortSignal): NonNullable<GenerationDeps["chatTemp"]> =>
     deps.chatTemp ??
     ((m, t) => chatWithFallback(m, { case: "drafts", temperature: t, maxTokens: DRAFTS_MAX_TOKENS, signal: sig }));
@@ -121,9 +118,6 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
   const doClean = deps.cleanPrompt ?? ((id, c, ctx, anchor) => cleanPrompt(id, c, ctx, {}, anchor));
   const doDrafts = deps.generateDrafts ?? generateDrafts;
   const doJudge = deps.judge ?? ((drafts, c) => judgeDrafts(flow.generatedPostId!, drafts, c));
-  const makeTitle = deps.generateTitle ?? generateTitle;
-  const loadTitle = deps.loadTitleFiles ?? loadTitleFiles;
-  const loadTitleRefs = deps.loadTitleRefs ?? loadTitleFileRefs;
   const saveResult = deps.saveResult ?? saveGenerationResult;
 
   flow.assembledPrompt = await doAssemble(genInput);
@@ -212,39 +206,8 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
       steps: judged.steps,
     });
 
-    const titleOut = await withStepDeadline("title", STEP_TIMEOUTS.title, signal, async (sig) => {
-      const chatTitle = makeChat(sig);
-      const trackedTitle: ChatFn = async (m) => {
-        const r = await chatTitle(m);
-        trackCost("title")(r.cost ?? 0);
-        return r;
-      };
-      return makeTitle(
-        {
-          topic: input.topic,
-          pillar: input.pillar,
-          format: input.format,
-          body: flow.winner!.text,
-          files: await loadTitle(),
-          fileRefs: await loadTitleRefs(),
-        },
-        trackedTitle,
-      );
-    });
-    await writePrompts(flow.generatedPostId!, { status: "titled" });
-
-    await recordCostOnce("title", Math.max(partialCosts.title ?? 0, titleOut.cost));
-    emit?.({
-      type: "title",
-      runId: flow.pipelineRunId!,
-      title: titleOut.title,
-      model: titleOut.model,
-      files: titleOut.files,
-    });
-
-    // G7: persist результата победителя.
+    // G7: persist тела победителя (title дописывается позже, после Regeneration).
     await saveResult(flow.generatedPostId!, {
-      title: titleOut.title,
       body: flow.winner!.text,
       model: flow.winner!.model,
       fallback: flow.winner!.fallback,
@@ -253,7 +216,6 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
 
     return {
       generatedPostId: flow.generatedPostId!,
-      title: titleOut.title,
       body: flow.winner!.text,
       model: flow.winner!.model,
       fallback: flow.winner!.fallback,

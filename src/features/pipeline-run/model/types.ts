@@ -8,9 +8,9 @@ export type StepId =
   | "cleaned"
   | "drafts"
   | "judge"
-  | "title"
   | "validation"
   | "regeneration"
+  | "title"
   | "final";
 
 export type StepStatus = "pending" | "active" | "done" | "error";
@@ -194,11 +194,6 @@ export interface SuspiciousView {
   reason: string;
 }
 
-export interface TitlePassportView {
-  quote: string;
-  observations: string[];
-}
-
 export interface PassportView {
   summary: string;
   paragraphs: ParagraphPassportView[];
@@ -209,7 +204,6 @@ export interface PassportView {
   transitions: { openings: string[]; finale: string[] };
   voiceObservations: VoiceObservationView[];
   suspicious: SuspiciousView[];
-  title?: TitlePassportView;
   metrics: PassportMetricsView;
 }
 
@@ -368,7 +362,7 @@ export interface RegenerationData {
   fetchError: string | null;
 }
 
-export type StepCosts = Partial<Record<"eval" | "cleaned" | "drafts" | "judge" | "title" | "validation" | "regeneration", number>>;
+export type StepCosts = Partial<Record<"eval" | "cleaned" | "drafts" | "judge" | "validation" | "regeneration" | "title", number>>;
 
 export type StepDataMap = {
   bundle: BundleData;
@@ -377,9 +371,9 @@ export type StepDataMap = {
   cleaned: CleanedData;
   drafts: DraftsData;
   judge: JudgeData;
-  title: TitleData;
   validation: ValidationData;
   regeneration: RegenerationData;
+  title: TitleData;
   final: FinalData;
 };
 
@@ -412,7 +406,6 @@ export type SSEEvent =
   | ({ type: "cleaned"; runId: string } & CleanedData)
   | ({ type: "drafts"; runId: string } & DraftsData)
   | ({ type: "judge"; runId: string } & JudgeData)
-  | ({ type: "title"; runId: string } & TitleData)
   | {
       type: "validated";
       runId: string;
@@ -436,6 +429,7 @@ export type SSEEvent =
       hasText: boolean;
       error: string | null;
     }
+  | ({ type: "title"; runId: string } & TitleData)
   | ({ type: "done"; runId: string } & FinalData)
   | { type: "error"; runId: string; step: string; message: string };
 

@@ -12,7 +12,6 @@ import type {
   SuspiciousRecord,
   TextPassport,
   TimelineRecord,
-  TitleBlock,
   TransitionsBlock,
   VoiceObservation,
 } from "./types";
@@ -221,7 +220,6 @@ export function validateAnalystAnswer(
   raw: unknown,
   sourceText: string,
   paragraphCount: number,
-  hasTitle: boolean,
   quoteIndex?: QuoteIndex,
 ): AnalystValidation {
   const qIndex = quoteIndex ?? buildQuoteIndex(sourceText);
@@ -399,14 +397,6 @@ export function validateAnalystAnswer(
     suspicious.push({ quote: resolved.quote, paragraphIndex: resolved.paragraphIndex, reason });
   }
 
-  // --- title: только когда заголовок передан на вход ---
-  let title: TitleBlock | undefined;
-  if (hasTitle && isRecord(raw.title)) {
-    const quote = asString(raw.title.quote);
-    const observations = (asArray(raw.title.observations) ?? []).filter((o): o is string => typeof o === "string");
-    if (quote) title = { quote: resolveQ(quote) ?? quote, observations };
-  }
-
   return {
     ok: true,
     droppedQuotes,
@@ -420,7 +410,6 @@ export function validateAnalystAnswer(
       transitions,
       voiceObservations,
       suspicious,
-      ...(title ? { title } : {}),
     },
   };
 }

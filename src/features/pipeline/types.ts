@@ -1,7 +1,8 @@
 
 import type { BundleResult, Trace } from "@/features/retrieval";
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
-import type { GeneratedPostMeta, GenerationResult, Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
+import type { GeneratedPostMeta, GenerationResult, Pillar, PromptFileRef } from "@/features/generation/BodyGeneration/types/generation.types";
+import type { GenerateTitleFn } from "@/features/generation/title/types/title.types";
 import type { RunGenerationInput, RunGenerationOutput } from "@/features/generation/Generation";
 import type { EvalContext } from "@/features/generation/Generation/steps/cleaner/types";
 import type { RunValidationInput, RunValidationOutput, ValidationDeps } from "@/features/validation/Validation/types/validation-flow.types";
@@ -41,6 +42,11 @@ export interface PipelineDeps {
   runValidation?: (input: RunValidationInput, deps?: ValidationDeps) => Promise<RunValidationOutput>;
   // Этап перегенерации после валидации (1 проход): необязательный DI-слот.
   runRegeneration?: (input: RunRegenerationInput, deps?: RegenerationDeps) => Promise<RunRegenerationOutput>;
+  // Финальный шаг генерации заголовка по итоговому тексту (после Regeneration).
+  generateTitle?: GenerateTitleFn;
+  loadTitleFiles?: () => Promise<Map<string, string>>;
+  loadTitleRefs?: () => Promise<PromptFileRef[]>;
+  savePostTitle?: (generatedPostId: string, title: string) => Promise<void>;
 }
 
 export interface PipelineOutput {

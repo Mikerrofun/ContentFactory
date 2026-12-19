@@ -262,14 +262,10 @@ test("computeVerdict(structure): medium -> warn (не fail), score 0.5 -> warn, 
   );
 });
 
-test("checkStructure: без заголовка даже при title в паспорте, без бандла", async () => {
-  const p: TextPassport = {
-    ...passport(),
-    title: { quote: "Стыдно было вешать рекламу", observations: ["судя по посту"] },
-  };
+test("checkStructure: работает без бандла", async () => {
+  const p: TextPassport = passport();
   const chat: ChatFn = async (messages) => {
     const user = messages[1].content;
-    assert.doesNotMatch(user, /Стыдно было вешать рекламу/, "заголовок в проверку не входит");
     assert.doesNotMatch(user, /БАНДЛ/);
     return { text: JSON.stringify(cleanConclusion), model: "struct-x", fallback: false, cost: 0.01 };
   };
@@ -343,7 +339,6 @@ function skillsDeps(
 
 const e2eInput = {
   text: golden.text,
-  title: null,
   pillar: "PROOF" as const,
   topic: null,
   format: null,

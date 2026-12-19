@@ -243,7 +243,6 @@ test("runValidation: groundedness + compliance + voice_tone + ai_tells + structu
   const out = await runValidation(
     {
       text: golden.text,
-      title: null,
       pillar: "PROOF",
       topic: null,
       format: null,

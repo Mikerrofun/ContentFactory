@@ -39,7 +39,11 @@ function baseDeps(): PipelineDeps {
     saveBundle: async () => {},
     retrieve: async () => bundle(),
     eval: async () => okEval(),
-    runGeneration: async () => ({ generatedPostId: "post1", title: "T", body: "Тело поста", model: "m", fallback: false }),
+    runGeneration: async () => ({ generatedPostId: "post1", body: "Тело поста", model: "m", fallback: false }),
+    loadTitleFiles: async () => new Map<string, string>(),
+    loadTitleRefs: async () => [],
+    generateTitle: async () => ({ title: "T", model: "title-m", fallback: false, files: [], cost: 0 }),
+    savePostTitle: async () => {},
   };
 }
 

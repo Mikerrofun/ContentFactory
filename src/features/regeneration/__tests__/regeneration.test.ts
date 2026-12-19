@@ -539,7 +539,6 @@ test("runPipeline: интеграция regeneration — финал получа
     eval: async () => okEval,
     runGeneration: async () => ({
       generatedPostId: "post-1",
-      title: "Заголовок",
       body: SAMPLE_POST,
       model: "gen-m",
       fallback: false,
@@ -571,6 +570,10 @@ test("runPipeline: интеграция regeneration — финал получа
       attempts: 1,
       error: null,
     }),
+    loadTitleFiles: async () => new Map<string, string>(),
+    loadTitleRefs: async () => [],
+    generateTitle: async () => ({ title: "Заголовок", model: "title-m", fallback: false, files: [], cost: 0 }),
+    savePostTitle: async () => {},
     recordCost: async (_id, step, cost) => {
       costs.push([step, cost]);
     },
@@ -599,7 +602,6 @@ test("runPipeline: интеграция regeneration — финал получа
     eval: async () => okEval,
     runGeneration: async () => ({
       generatedPostId: "post-2",
-      title: "Заголовок",
       body: SAMPLE_POST,
       model: "gen-m",
       fallback: false,
@@ -618,6 +620,10 @@ test("runPipeline: интеграция regeneration — финал получа
     runRegeneration: async () => {
       throw new Error("Regeneration_Prompt не засижен");
     },
+    loadTitleFiles: async () => new Map<string, string>(),
+    loadTitleRefs: async () => [],
+    generateTitle: async () => ({ title: "Заголовок", model: "title-m", fallback: false, files: [], cost: 0 }),
+    savePostTitle: async () => {},
     recordCost: async () => {},
     onEvent: (evt) => eventsFail.push(evt),
   });

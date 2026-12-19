@@ -207,7 +207,7 @@ function deriveLegend(drafts: DraftView[]): Record<string, string[]> {
 function normalizeCosts(v: unknown): StepCosts {
   const rec = isRecord(v) ? v : {};
   const out: StepCosts = {};
-  for (const key of ["eval", "cleaned", "drafts", "judge", "title", "validation", "regeneration"] as const) {
+  for (const key of ["eval", "cleaned", "drafts", "judge", "validation", "regeneration", "title"] as const) {
     const n = asNumber(rec[key]);
     if (n !== null) out[key] = n;
   }
@@ -303,15 +303,32 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
   mark("drafts", !!steps.drafts);
   mark("judge", !!steps.judge);
 
+  const validation = normalizeValidation(raw.validation);
+  if (validation) steps.validation = validation;
+  mark("validation", !!steps.validation);
+
   const regeneration = raw.regeneration ? normalizeRegeneration(raw.regeneration) : null;
   if (regeneration) steps.regeneration = regeneration;
+  stepStatus.regeneration = regeneration
+    ? regeneration.status === "failed"
+      ? "error"
+      : "done"
+    : "pending";
 
-  if (raw.post) {
+  // Заголовок пишется в GeneratedPost.title после Regeneration; пустой title означает, что шаг не завершён.
+  // Модель и файлы шага title отдельно в БД не хранятся — не подмешиваем сюда модель/файлы тела.
+  const hasTitle = Boolean(raw.post?.title?.trim());
+  if (raw.post && hasTitle) {
+    steps.title = { title: raw.post.title, model: "", files: [] } satisfies TitleData;
+  }
+  mark("title", !!steps.title);
+
+  // Final считаем завершённым только при наличии заголовка и без падения прогона.
+  if (raw.post && hasTitle && !failed) {
     const finalBody =
       regeneration?.status === "done" && regeneration.regeneratedText?.trim()
         ? regeneration.regeneratedText
         : raw.post.body;
-    steps.title = { title: raw.post.title, model: raw.post.model, files: raw.post.promptFiles } satisfies TitleData;
     steps.final = {
       title: raw.post.title,
       body: finalBody,
@@ -320,18 +337,7 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
       status: "done",
     } satisfies FinalData;
   }
-  mark("title", !!steps.title);
   mark("final", !!steps.final);
-
-  const validation = normalizeValidation(raw.validation);
-  if (validation) steps.validation = validation;
-  mark("validation", !!steps.validation);
-
-  stepStatus.regeneration = regeneration
-    ? regeneration.status === "failed"
-      ? "error"
-      : "done"
-    : "pending";
 
   // На случай рассинхрона STEP_ORDER и mark(): все шаги должны иметь статус.
   for (const stepId of STEP_ORDER) {

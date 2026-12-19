@@ -258,15 +258,10 @@ test("computeVerdict(ai_tells): medium -> warn (не fail), score 0.5 -> warn, �
   );
 });
 
-// Работает без заголовка даже при title в паспорте и без бандла (вход чекера их не принимает).
-test("checkAiTells: без заголовка даже при title в паспорте, без бандла", async () => {
-  const p: TextPassport = {
-    ...passport(),
-    title: { quote: "Стыдно было вешать рекламу", observations: ["судя по посту"] },
-  };
+test("checkAiTells: работает без бандла", async () => {
+  const p: TextPassport = passport();
   const chat: ChatFn = async (messages) => {
     const user = messages[1].content;
-    assert.doesNotMatch(user, /Стыдно было вешать рекламу/, "заголовок в проверку не входит");
     assert.doesNotMatch(user, /БАНДЛ/);
     return { text: JSON.stringify(cleanConclusion), model: "tells-x", fallback: false, cost: 0.01 };
   };
@@ -342,7 +337,6 @@ function skillsDeps(
 
 const e2eInput = {
   text: golden.text,
-  title: null,
   pillar: "PROOF" as const,
   topic: null,
   format: null,

@@ -29,7 +29,7 @@ const MODES: Array<{ id: RunMode; label: string; hint: string; icon: typeof Cros
 
 const MODEL_PROFILES: Array<{ id: ModelProfile; label: string; hint: string; icon: typeof Cpu }> = [
   { id: "base", label: "Base", hint: "штатный OpenRouter (MODEL_REGISTRY)", icon: Cpu },
-  { id: "gemini", label: "Gemini", hint: "drafts · analyst · synthesizer → Google AI Studio", icon: Sparkles },
+  { id: "gemini", label: "Gemini", hint: "drafts · analyst · synthesizer · regenerator · title → Google AI Studio", icon: Sparkles },
 ];
 
 export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void }) {
@@ -194,7 +194,7 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
           />
           {modelProfile === "gemini" ? (
             <span className="text-[11px] text-ink-3">
-              drafts · analyst · synthesizer → gemini-helium → gemini-4-hydrogen → gemini-3.8-flash (без OpenRouter)
+              drafts · analyst · synthesizer · regenerator · title → gemini-helium → gemini-4-hydrogen → gemini-3.8-flash (без OpenRouter)
             </span>
           ) : null}
         </div>

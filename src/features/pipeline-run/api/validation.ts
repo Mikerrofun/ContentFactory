@@ -89,9 +89,6 @@ export function normalizePassport(raw: unknown): PassportView | null {
   if (!isRecord(raw)) return null;
   const transitions = isRecord(raw.transitions) ? raw.transitions : {};
   const metrics = isRecord(raw.metrics) ? raw.metrics : {};
-  const title = isRecord(raw.title)
-    ? { quote: asString(raw.title.quote), observations: asStringArray(raw.title.observations) }
-    : undefined;
   return {
     summary: asString(raw.summary),
     paragraphs: asRecordArray(raw.paragraphs).map((p) => ({
@@ -139,7 +136,6 @@ export function normalizePassport(raw: unknown): PassportView | null {
       paragraphIndex: asNumber(s.paragraphIndex),
       reason: asString(s.reason),
     })),
-    ...(title ? { title } : {}),
     metrics: {
       textLen: asNumber(metrics.textLen),
       paragraphCount: asNumber(metrics.paragraphCount),
