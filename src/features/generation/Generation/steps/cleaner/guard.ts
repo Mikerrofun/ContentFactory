@@ -1,8 +1,5 @@
-// Guard cleaner (G2): проверка потерь длины/цифр.
-// v2: помимо долей длины/цифр-символов — ИНВАРИАНТ уникальных фактов.
-// Проверка по символам-цифрам пропускала вырезание целых блоков: «100 000» — всего
-// 6 цифр-символов из сотен в бандле (2–3%), а факт потерян полностью. Поэтому считаем
-// УНИКАЛЬНЫЕ числовые токены исходника (нормализуя пробелы-разделители тысяч):
+// Guard cleaner (G2): проверка потерь длины и уникальных числовых токенов.
+// Считаем УНИКАЛЬНЫЕ числовые токены исходника (нормализуя горизонтальные пробелы-разделители тысяч):
 // потеряно > 12% различных чисел → fail. Повтор одного и того же числа в нескольких
 // блоках разрешён (дубли одной цифры срезаются свободно — токен остаётся в тексте).
 // Дополнительно: заголовок блока роли (## …[ID]) не должен остаться без тела —
@@ -29,15 +26,17 @@ function stripNoisyDigitSources(s: string): string {
     .replace(/\[[A-Z]+[-_]\d+\]/g, " ");
 }
 
-const digits = (s: string): number => (stripNoisyDigitSources(s).match(/\d/g) ?? []).length;
 const pct = (x: number): string => `${Math.round(x * 100)}%`;
 
-// Числовые токены: «200 000», «1 640 453», «5-7», «2,5» — нормализуем разделители.
+// Числовые токены: «200 000», «1 640 453», «5-7», «2,5» — склеиваем только разряды тысяч
+// через горизонтальные пробелы ([ \t\u00A0]), чтобы независимые числа («2020\n2021», «в 2020 300»)
+// не сливались в один токен.
 function numberTokens(s: string): Set<string> {
   const out = new Set<string>();
-  for (const m of stripNoisyDigitSources(s).matchAll(/\d[\d\s.,]*\d|\d/g)) {
-    const tok = m[0].replace(/[\s\u00A0]/g, "").replace(/,$/, "").replace(/^\./, "");
-    if (/^\d{1,3}([.,]\d+)*$/.test(tok) || /^\d+$/.test(tok)) out.add(tok);
+  const re = /\d{1,3}(?:[ \t\u00A0]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?/g;
+  for (const m of stripNoisyDigitSources(s).matchAll(re)) {
+    const tok = m[0].replace(/[ \t\u00A0]/g, "");
+    if (tok) out.add(tok);
   }
   return out;
 }
@@ -65,9 +64,9 @@ export function checkGuard(original: string, cleaned: string, rejected: number, 
     return { ok: false, reason: "якорь изменён или повреждён — редактировать якорь запрещено" };
   }
 
-  // Нет применённых правок (все блоки отклонены) и длина не изменилась → это «нет правок».
-  if (total > 0 && rejected === total && cleaned.length === original.length) {
-    return { ok: true };
+  // Если модель вернула непустые блоки, но НИ ОДИН не совпал с текстом бандла — попытка провалена.
+  if (total > 0 && rejected === total) {
+    return { ok: false, reason: "ни один SEARCH-блок не совпал с текстом бандла" };
   }
 
   const origLen = original.length;
@@ -78,15 +77,8 @@ export function checkGuard(original: string, cleaned: string, rejected: number, 
     }
   }
 
-  const origDigits = digits(original);
-  if (origDigits > 0) {
-    const digDrop = (origDigits - digits(cleaned)) / origDigits;
-    if (digDrop > CLEANER_MAX_DIGIT_DROP) {
-      return { ok: false, reason: `потеряно ${pct(digDrop)} цифр/фактов` };
-    }
-  }
-
-  // Инвариант уникальных чисел: различные числовые токены не должны исчезать пачкой.
+  // Инвариант уникальных чисел: различные числовые токены не должны исчезать пачкой
+  // (дубли одного и того же числа в разных блоках можно срезать свободно).
   const origNums = numberTokens(original);
   if (origNums.size > 0) {
     const cleanedNums = numberTokens(cleaned);

@@ -11,6 +11,7 @@ import { buildDraftLegend, generateDrafts } from "./steps/multi";
 import { judgeDrafts } from "./steps/judge";
 import {
   CLEANER_MAX_TOKENS,
+  DRAFTS_MAX_TOKENS,
   GEN_RUN_TIMEOUT_MS,
   JUDGE_MAX_TOKENS,
   STEP_TIMEOUTS,
@@ -59,17 +60,21 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
   const timer = setTimeout(() => runAbort.abort(), GEN_RUN_TIMEOUT_MS);
   const signal = runAbort.signal;
 
-  const makeChat = (sig: AbortSignal): ChatFn => deps.chat ?? ((m) => chatWithFallback(m, { signal: sig }));
+  const makeChat = (sig: AbortSignal): ChatFn =>
+    deps.chat ?? ((m) => chatWithFallback(m, { case: "title", temperature: 0, signal: sig }));
   const makeChatTemp = (sig: AbortSignal): NonNullable<GenerationDeps["chatTemp"]> =>
-    deps.chatTemp ?? ((m, t) => chatWithFallback(m, { case: "drafts", temperature: t, signal: sig }));
-  // Cleaner: свой кейс и увеличенный вывод под большие диффы.
+    deps.chatTemp ??
+    ((m, t) => chatWithFallback(m, { case: "drafts", temperature: t, maxTokens: DRAFTS_MAX_TOKENS, signal: sig }));
+  // Cleaner: свой кейс, детерминированный temperature: 0 и увеличенный вывод под большие диффы.
   const makeChatCleaner = (sig: AbortSignal): ChatFn =>
-    deps.chatCleaner ?? ((m) => chatWithFallback(m, { case: "cleaner", maxTokens: CLEANER_MAX_TOKENS, signal: sig }));
-  // Judge: ретраи — дефолт shared.
+    deps.chatCleaner ??
+    ((m) => chatWithFallback(m, { case: "cleaner", temperature: 0, maxTokens: CLEANER_MAX_TOKENS, signal: sig }));
+  // Judge: детерминированный temperature: 0, ретраи — дефолт shared.
   const makeChatJudge = (sig: AbortSignal): ChatFn =>
     deps.chat ??
     ((m) =>
       chatWithFallback(m, {
+        temperature: 0,
         signal: sig,
         maxTokens: JUDGE_MAX_TOKENS,
         responseFormat: { type: "json_object" },

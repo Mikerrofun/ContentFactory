@@ -6,9 +6,9 @@ import { getRunFromDb, serializeRunForCompare } from "@/features/pipeline-run/se
 import { chatText } from "@/shared/lib/llm";
 
 const MODEL = "z-ai/glm-5.3-flash";
-// allow_fallbacks: true — вызов тяжёлый, при недоступности wafer/us и relace/fp4
+// allow_fallbacks: true — вызов тяжёлый, при недоступности wafer/us и pareto-inference/nvfp4
 // OpenRouter переключается на другие провайдеры той же модели, а не падает.
-const PROVIDER = { order: ["wafer/us", "relace/fp4"], allow_fallbacks: true };
+const PROVIDER = { order: ["wafer/us", "pareto-inference/nvfp4"], allow_fallbacks: true };
 const MAX_TOKENS = 2500;
 const TIMEOUT_MS = 120_000;
 

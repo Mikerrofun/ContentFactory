@@ -1,4 +1,4 @@
-// Код-генерируемые секции промпта: 00 ROLE, 01 BUNDLE, 08 FEW-SHOT, 09 OUTPUT.
+// Код-генерируемые секции промпта: 00 ROLE, 01 BUNDLE, 09 OUTPUT.
 // Статические секции (02–07) грузятся из БД и объединяются в assemble.
 import type { GenerationInput, PromptSection } from "../../types/generation.types";
 import { SECTION_HEADERS, SECTION_JOIN } from "../../config/generation.config";
@@ -16,6 +16,7 @@ export function roleSection(input: GenerationInput): PromptSection {
     `Описание/тема: ${input.description}`,
     "",
     "Правила: одна главная мысль; подача и финал — по выбранному стилю и якорю, без навязанного урока. Без выдуманных фактов/цифр. Без гарантий.",
+    "Приоритет правил: красные линии и запреты из секции 02 (GUARDRAILS) имеют высший приоритет над любыми стилистическими рекомендациями и примерами; при этом сильная живая подача, эмоция и уверенность в конкретных шагах разрешены, пока не обещают результат и не додумывают факты.",
   ].join("\n");
   return { id: "00", header: SECTION_HEADERS["00"], source: "role", body };
 }
@@ -36,11 +37,6 @@ export function bundleSection(input: GenerationInput): PromptSection {
     .filter(Boolean)
     .join("\n");
   return { id: "01", header: SECTION_HEADERS["01"], source: "bundle", body };
-}
-
-export function fewShotSection(): PromptSection {
-  // Пустая заглушка: примеры из best рендерятся в секции 01, отдельная секция 08 не наполняется.
-  return { id: "08", header: SECTION_HEADERS["08"], source: "few_shot", body: "" };
 }
 
 export function outputSection(): PromptSection {

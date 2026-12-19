@@ -92,13 +92,58 @@ test("checkGuard: подмена цифры 42→99 → fail (инвариант
   assert.match(g.reason ?? "", /уникальных чисел/);
 });
 
-test("checkGuard: потеря цифр > 12% → fail", () => {
+test("checkGuard: потеря уникальных чисел > 12% → fail", () => {
   const orig = "Факт 100, 200, 300, 400, 500 и ещё 42 клиента.";
-  // Убираем "100, 200," (6 цифр из 17 ≈ 35%).
+  // Убираем "100, 200," (2 из 6 уникальных чисел = 33% > 12%).
   const cleaned = orig.replace("100, 200, ", "");
   const g = checkGuard(orig, cleaned, 0, 1);
   assert.equal(g.ok, false);
-  assert.match(g.reason ?? "", /цифр/);
+  assert.match(g.reason ?? "", /уникальных чисел/);
+});
+
+test("checkGuard: 100% отклонённых непустых блоков → fail", () => {
+  const body = extractBundleSectionBody(assembled);
+  const g = checkGuard(body, body, 2, 2);
+  assert.equal(g.ok, false);
+  assert.match(g.reason ?? "", /ни один SEARCH-блок не совпал/);
+});
+
+test("checkGuard: numberTokens не склеивает числа через перенос строки и пробел (2020\\n2021, в 2020 300)", () => {
+  const orig = [
+    "Годы работы: 2020",
+    "2021 и в 2022 300 проектов, 400 статей, 500 клиентов, 600 отзывов, 700 заявок, 800 часов, 900 дней.",
+  ].join("\n");
+  // Удаляем одно независимое число «2020» из 10 уникальных (10% <= 12%) — должно пройти.
+  // Если бы «2020\n2021» склеилось в один токен «20202021», потерялись бы и 2020, и 2021.
+  const cleanedOne = orig.replace("2020\n", "");
+  assert.equal(checkGuard(orig, cleanedOne, 0, 1).ok, true);
+
+  // Удаляем два независимых числа (2020 и 300 → 2 из 10 = 20% > 12%) → fail.
+  const cleanedTwo = orig.replace("2020\n", "").replace("300 ", "");
+  const gFail = checkGuard(orig, cleanedTwo, 0, 1);
+  assert.equal(gFail.ok, false);
+  assert.match(gFail.reason ?? "", /уникальных чисел/);
+});
+
+test("checkGuard: удаление дословного дубля блока с цифрами (сырая потеря цифр > 12%, уникальных 0%) → ok", () => {
+  const block = "## Фактура-донор [CASE_0001]\nДоход 150 000 руб/мес за 9 месяцев, команда 4 человека, 12 сайтов.";
+  const dup = "\n\nДубликат: Доход 150 000 руб/мес за 9 месяцев, команда 4 человека, 12 сайтов.";
+  const filler = "\n\n" + "Обычный текст без цифр для удержания лимита длины. ".repeat(15);
+  const orig = block + dup + filler;
+  const cleaned = block + filler;
+  const g = checkGuard(orig, cleaned, 0, 1);
+  assert.equal(g.ok, true);
+});
+
+test("applyDiffBlocks: при частичном применении возвращает только реально применённые блоки", () => {
+  const blocks = [
+    { search: "Факт: 42 клиента", replace: "Факт: 42 клиента (подтверждено)" },
+    { search: "несуществующий фрагмент", replace: "x" },
+  ];
+  const res = applyDiffBlocks("Факт: 42 клиента, 7 страхов.", blocks);
+  assert.equal(res.rejected, 1);
+  assert.equal(res.applied.length, 1);
+  assert.equal(res.applied[0].search, "Факт: 42 клиента");
 });
 
 // Фон с цифрами: слова без чисел, разделитель — скобки (не [\d\s.,], regex числа не склеивает).
@@ -204,7 +249,7 @@ test("cleanPrompt: ретрай с ошибкой guard, затем успех; 
   assert.equal(res.percent, 0);
 });
 
-test("cleanPrompt: блок по статике не применяется (rejected), тело без изменений → ok", async () => {
+test("cleanPrompt: блок по статике не применяется (100% rejected) → откат (ok=false), тело без изменений", async () => {
   const chat: ChatFn = async () => ({
     text: ["<<<<<<< SEARCH", "Дубль правила. Дубль правила.", "=======", "Одно правило.", ">>>>>>> REPLACE"].join("\n"),
     model: "m",
@@ -214,8 +259,9 @@ test("cleanPrompt: блок по статике не применяется (rej
     loadPromptDraft: async () => assembled,
     loadCleanerPrompt: async () => ({ text: "micro", version: "v4" }),
   });
-  assert.equal(res.ok, true);
+  assert.equal(res.ok, false);
   assert.equal(res.text, assembled);
+  assert.deepEqual(res.blocks, []);
 });
 
 test("cleanPrompt: NO_CHANGES → ok без правок только при чистом eval", async () => {
@@ -325,8 +371,9 @@ test("cleanPrompt: попытка изменить якорь отклоняет
     "Тема: Финучёт\nУникальный текст якоря: 150 000 руб и 3 шага.",
   );
   assert.equal(sawSeparateAnchor, true);
-  assert.equal(res.ok, true);
+  assert.equal(res.ok, false);
   assert.equal(res.text, bundleWithAnchor);
+  assert.deepEqual(res.blocks, []);
 });
 
 test("checkGuard: изменение текста внутри маркеров якоря → fail", () => {

@@ -27,6 +27,7 @@ export interface DiffBlock {
 export interface ApplyResult {
   text: string; // промпт после применения блоков
   rejected: number; // сколько блоков не найдено/отклонено
+  applied: DiffBlock[]; // реально применённые блоки
 }
 
 // Результат проверки guard.

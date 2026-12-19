@@ -26,21 +26,21 @@
 
 | Кейс | Где | Primary | Fallback | Fallback 2 |
 |---|---|---|---|---|
-| `chunking` | LLM-заполнение полей чанков | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
-| `retrieve` | Retrieval-eval judge (EVALKIT) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
-| `generation` | Генерация тела (судья G4, прочие вызовы) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
-| `drafts` | Мультигенерация тела поста (G3, 3 драфта) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
-| `cleaner` | Cleaner (diff-агент промпта) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
-| `title` | Генерация заголовков | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
+| `chunking` | LLM-заполнение полей чанков | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `pareto-inference/nvfp4`) | — |
+| `retrieve` | Retrieval-eval judge (EVALKIT) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `z-ai/glm-5.3-flash` (`wafer/us`, `pareto-inference/nvfp4`) | — |
+| `generation` | Генерация тела (судья G4, прочие вызовы) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `pareto-inference/nvfp4`) |
+| `drafts` | Мультигенерация тела поста (G3, 3 драфта) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `pareto-inference/nvfp4`) |
+| `cleaner` | Cleaner (diff-агент промпта) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `z-ai/glm-5.3-flash` (`wafer/us`, `pareto-inference/nvfp4`) | — |
+| `title` | Генерация заголовков | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `pareto-inference/nvfp4`) |
 | `analyst` | Главный аналитик валидации (паспорт текста) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
-| `groundedness` | Чекер groundedness валидации (сверка текста с бандлом) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | — |
-| `groundedness_ensemble_b` | Слот B (Прогон 2) только для `groundedness` (с бандлом) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
+| `groundedness` | Чекер groundedness валидации (сверка текста с бандлом) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `z-ai/glm-5.3-flash` (`wafer/us`, `pareto-inference/nvfp4`) | — |
+| `groundedness_ensemble_b` | Слот B (Прогон 2) только для `groundedness` (с бандлом) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `z-ai/glm-5.3-flash` (`wafer/us`, `pareto-inference/nvfp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
 | `compliance` | Чекер compliance валидации (красные линии формулировок, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
 | `voice_tone` | Чекер voice_tone валидации (тон и разговорность, warn-only, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
 | `ai_tells` | Чекер ai_tells валидации (признаки машинного письма, warn-only, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
 | `structure` | Чекер structure валидации (структурная целостность хода мысли, warn-only, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
-| `validation_ensemble_b` | Слот B (Прогон 2) x2-ансамбля всех 5 чекеров валидации | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
-| `synthesizer` | Агент-синтезатор валидации (сводка всех 5 чекеров в `ValidationRun.summary`) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `relace/fp4`) |
+| `validation_ensemble_b` | Слот B (Прогон 2) x2-ансамбля всех 5 чекеров валидации | `z-ai/glm-5.3-flash` (`wafer/us`, `pareto-inference/nvfp4`) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
+| `synthesizer` | Агент-синтезатор валидации (сводка всех 5 чекеров в `ValidationRun.summary`) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `pareto-inference/nvfp4`) |
 
 > Кейс `compliance` заведён 14.12.2026 при реализации чекера (отдельный кейс по решению владельца: primary — новый DeepSeek 1214, fallback — прежний DeepSeek 1017; смена модели независимо от groundedness; см. `System/Validation/SubAgents/ComplianceAgent/ComplianceFeature.md`). Живых прогонов compliance пока не было; живые прогоны 14.12.2026 аналитик/groundedness фиксировали историчные модели (`thinkingmachines/inkling-2-small`, `deepseek/deepseek-v4.1-flash-1017`) — сверять по `ValidationRun.analysis[].model` / `checks[].model`.
 
@@ -60,11 +60,11 @@
 фронте) **намеренно отвязан** от реестра моделей и генерации: модель и провайдер прибиты
 хардкодом прямо в роуте, чтобы правки `MODEL_REGISTRY` не влияли на фронт-фичу.
 
-- Модель: `z-ai/glm-5.3-flash`, провайдер `wafer/us` → `relace/fp4` (`allow_fallbacks:false`).
+- Модель: `z-ai/glm-5.3-flash`, провайдер `wafer/us` → `pareto-inference/nvfp4` (`allow_fallbacks:false`; в `/api/compare` те же провайдеры с `allow_fallbacks:true`).
 - `temperature 0`, `max_tokens 200`, вход обрезается до 6000 символов, `AbortSignal.timeout(30s)`.
 - Stateless: в БД ничего не пишет, ключ `OPENROUTER_API_KEY` только на сервере.
 
-## Модели и цены (OpenRouter, на 15.12.2026)
+## Модели и цены (OpenRouter, обновлено 19.12.2026)
 
 Цены за 1M токенов (вход / выход). Провайдеры — точные слаги для `provider.order`.
 
@@ -83,11 +83,12 @@
 | Prime Intellect (`primeintellect/fp4`) | $0.15 | $0.50 | 1M |
 
 ### `z-ai/glm-5.3-flash` — GLM 5.3 Flash
-| Провайдер (слаг) | Вход | Выход | Cache read | Скорость | Uptime |
+| Провайдер (слаг) | Вход | Выход | Cache read | Max out | Uptime |
 |---|---|---|---|---|---|
-| Wafer (`wafer/us`) | $0.042 | $0.184 | $0.041 | ~157 tok/s | 99.7% |
-| Relace (`relace/fp4`) | $0.0356 | $0.0815 | $0.03 | ниже | ~96% |
-| Pareto (`pareto-inference/nvfp4`) | $0.0375 | $0.125 | $0.0075 | средняя | 100% |
+| Wafer (`wafer/us`) — **прибитый маршрут №1** | $0.042 | $0.184 | $0.041 | 943k | 97.3% (1д) / 100% (30м) |
+| Pareto (`pareto-inference/nvfp4`) — **прибитый маршрут №2, фолбэк** (обновлено 19.12.2026) | $0.0585 | $0.235 | $0.0156 | 131k | 100% |
+
+Контекст 1M, оба поддерживают `response_format: true`. Прежний `relace/fp4` отсутствует у OpenRouter (404) и заменён на `pareto-inference/nvfp4` 19.12.2026.
 
 ### `deepseek/deepseek-v4.1-flash-1017` — DeepSeek V4.1 Flash 1017 (primary: chunking; fallback у generation/title/analyst/compliance/voice_tone/ai_tells/structure)
 | Провайдер (слаг) | Вход | Выход | Cache read | Скорость | Uptime |
@@ -110,21 +111,21 @@
   1214 (агентность/параллельные тулзы) задаче не нужен, а цена входа при единственном
   маршруте Relace делает её неоправданно дорогой.
 - **retrieve / groundedness** — вход доминирует (бандл до ~50k токенов, выход крошечный) →
-  DeepSeek 1214 на маршрутах `relace/fp4` + `deepinfra/fp8` (решение владельца 15.12.2026), GLM как запас.
-- **generation / title** — баланс цены, скорости и качества русского текста →
-  DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary, далее DeepSeek 1017 и GLM 5.3 Flash как запасные уровни.
+  DeepSeek 1214 на маршрутах `anyscale` + `modelrun/fp4`, GLM как запас.
+- **generation / drafts / title** — баланс цены, скорости и качества русского текста →
+  DeepSeek 1214 (`anyscale`, `modelrun/fp4`) primary, далее DeepSeek 1017 и GLM 5.3 Flash как запасные уровни.
 - **cleaner** — diff-агент, важен точный формат SEARCH/REPLACE →
-  DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary, GLM как запас.
+  DeepSeek 1214 (`anyscale`, `modelrun/fp4`) primary, GLM как запас.
 - **analyst** — самая смысловая задача (паспорт текста, claims, числа, строгий JSON) →
-  DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary; Inkling 2 Small опущен в fallback, второй запасной — DeepSeek 1017.
+  DeepSeek 1214 (`anyscale`, `modelrun/fp4`) primary; Inkling 2 Small опущен в fallback, второй запасной — DeepSeek 1017.
 - **compliance** — чекер красных линий формулировок (вход легче groundedness: без бандла) →
-  DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary, прежний DeepSeek 1017 запасной (решение владельца 14.12.2026).
+  DeepSeek 1214 (`anyscale`, `modelrun/fp4`) primary, прежний DeepSeek 1017 запасной.
 - **voice_tone** — чекер тона и разговорности (warn-only) →
-  DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary, прежний DeepSeek 1017 запасной (решение владельца при реализации; провайдеры те же, что у compliance).
+  DeepSeek 1214 (`anyscale`, `modelrun/fp4`) primary, прежний DeepSeek 1017 запасной.
 - **ai_tells** — чекер признаков машинного письма (warn-only) →
-  DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary, прежний DeepSeek 1017 запасной (решение владельца при реализации; провайдеры те же, что у compliance/voice_tone).
+  DeepSeek 1214 (`anyscale`, `modelrun/fp4`) primary, прежний DeepSeek 1017 запасной.
 - **structure** — чекер структурной целостности хода мысли (warn-only) →
-  DeepSeek 1214 (`relace/fp4`, `deepinfra/fp8`) primary, прежний DeepSeek 1017 запасной (решение владельца при реализации; провайдеры те же, что у compliance/voice_tone/ai_tells). Лимит вывода — 64000 токенов (указание владельца 16.12.2026), у остальных чекеров — 32000.
+  DeepSeek 1214 (`anyscale`, `modelrun/fp4`) primary, прежний DeepSeek 1017 запасной. Лимит вывода — 64000 токенов (указание владельца 16.12.2026), у остальных чекеров — 32000.
 
 ## Как добавить/поменять кейс
 

@@ -68,10 +68,10 @@ export async function cleanPrompt(
     }
 
     const blocks = parseDiffBlocks(raw);
-    const { text: cleanedBundle, rejected } = applyDiffBlocks(editableBundle, blocks);
+    const { text: cleanedBundle, rejected, applied } = applyDiffBlocks(editableBundle, blocks);
     const guard = checkGuard(editableBundle, cleanedBundle, rejected, blocks.length);
     console.log(
-      `[cleaner] попытка ${attempt}: rawLen=${raw.length} blocks=${blocks.length} rejected=${rejected} guardOk=${guard.ok}${guard.reason ? ` reason=${guard.reason}` : ""}`,
+      `[cleaner] попытка ${attempt}: rawLen=${raw.length} blocks=${blocks.length} applied=${applied.length} rejected=${rejected} guardOk=${guard.ok}${guard.reason ? ` reason=${guard.reason}` : ""}`,
     );
 
     // Ослабление: NO_CHANGES/пустой diff при шуме в EvalKit — не успех, а проваленная
@@ -91,7 +91,7 @@ export async function cleanPrompt(
       return {
         text: spliceBundleSectionBody(assembled, fullCleanedBody),
         ok: true,
-        blocks,
+        blocks: applied,
         percent: cleanerLossRatio(bundleBody, fullCleanedBody),
         version,
         maxTokens: CLEANER_MAX_TOKENS,

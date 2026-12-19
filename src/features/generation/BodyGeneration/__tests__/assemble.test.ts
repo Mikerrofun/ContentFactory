@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assemblePrompt, buildSections } from "../prompt/assemble";
 import { SECTION_ORDER } from "../config/generation.config";
+import { extractBundleSectionBody, spliceBundleSectionBody } from "../../Generation/steps/cleaner/input";
 import type { BundleResult } from "@/features/retrieval";
 import type { GenerationInput } from "../types/generation.types";
 
@@ -46,24 +47,39 @@ function fullFiles(): Map<string, string> {
   return new Map(names.map((n) => [n, `${n} body`]));
 }
 
-test("buildSections: порядок 00..09, бандл в начале (01)", () => {
+test("buildSections: порядок статика 02–07 до динамики 00/01/09 (KV-кэш), секции 08 нет", () => {
   const sections = buildSections(fullFiles(), input());
   assert.deepEqual(sections.map((s) => s.id), SECTION_ORDER as unknown as string[]);
-  assert.equal(sections[0].id, "00"); // ROLE
-  assert.equal(sections[1].id, "01"); // BUNDLE
+  assert.deepEqual(sections.map((s) => s.id), ["02", "03", "04", "05", "06", "07", "00", "01", "09"]);
+  assert.equal(sections.some((s) => s.id === "08"), false);
 });
 
-test("buildSections: все 16 статических файлов попали в секции 02–07", () => {
+test("buildSections: в секции 02–07 попадают только 12 активных файлов (4 служебных отцеплены)", () => {
   const sections = buildSections(fullFiles(), input());
   const body = sections.map((s) => s.body).join("\n");
   for (const name of [
-    "GUARDRAILS", "PRODUCT_FACTS", "LESSONS", "humanizer", "anti_markers",
+    "GUARDRAILS", "LESSONS", "humanizer", "anti_markers",
     "VOICE", "VOICE_FINGERPRINT", "PILLARS", "STYLE_TRANSLATION",
-    "STANDARD", "CONTENT_LEVELS", "TOPICS", "copy-writing",
-    "biomarkers", "emotional_markers", "fear_markers",
+    "STANDARD", "copy-writing",
+    "biomarkers", "emotional_markers",
   ]) {
     assert.ok(body.includes(`${name} body`), `секция ${name} должна присутствовать`);
   }
+  for (const detached of ["PRODUCT_FACTS", "CONTENT_LEVELS", "TOPICS", "fear_markers"]) {
+    assert.equal(body.includes(`${detached} body`), false, `отцепленный файл ${detached} не должен попадать в промпт`);
+  }
+});
+
+test("assemblePrompt: совместимость extractBundleSectionBody/spliceBundleSectionBody с новым порядком секций", () => {
+  const prompt = assemblePrompt(buildSections(fullFiles(), input()));
+  assert.equal(prompt.text.includes('id="08"'), false);
+  const body = extractBundleSectionBody(prompt.text);
+  assert.ok(body.includes("anchor text"));
+  const updated = spliceBundleSectionBody(prompt.text, body.replace("anchor text", "anchor text v2"));
+  assert.ok(updated.includes("anchor text v2"));
+  // Статика до секции 00 остаётся байт-в-байт.
+  const idx01 = prompt.text.indexOf('<section id="01"');
+  assert.equal(updated.slice(0, idx01), prompt.text.slice(0, idx01));
 });
 
 test("buildSections: бандл (01) содержит контекст и якорь", () => {
@@ -100,9 +116,10 @@ test("assemblePrompt: пустые файлы не ломают сборку", (
   assert.ok(prompt.sections.some((s) => s.id === "01"));
 });
 
-test("roleSection (00): примеры стиля без буквенных форматов", () => {
+test("roleSection (00): примеры стиля без буквенных форматов и приоритет GUARDRAILS в базовом промпте", () => {
   const withFormat = buildSections(fullFiles(), input({ format: "A" })).find((s) => s.id === "00")!;
   assert.ok(withFormat.body.includes("примеры стиля"));
+  assert.ok(withFormat.body.includes("Приоритет правил:"));
   assert.ok(!withFormat.body.includes("Формат-подсказка:"));
   assert.ok(!withFormat.body.includes("выбери сам из A–M"));
   const noFormat = buildSections(fullFiles(), input({ format: null })).find((s) => s.id === "00")!;

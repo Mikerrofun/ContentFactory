@@ -297,6 +297,14 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
     throw new Error(`OpenRouter: пустой ответ модели (${details})`);
   }
 
+  // Обрезка по лимиту токенов даже при непустом content — невалидный/оборванный ответ:
+  // бросаем обычную ошибку, чтобы chatWithFallback сменил провайдера/модель, а не пропустил обрывок.
+  if (lastFinishReason === "length") {
+    const details = `chars=${content.length} reasoningChunks=${reasoningChunks} completionTok=${completionTokens} reasoningTok=${reasoningTokens} maxTokens=${maxTokens}`;
+    console.log(`${tag} ← обрезан по max_tokens ${secs()} (${details})`);
+    throw new Error(`OpenRouter: ответ обрезан по лимиту токенов (finish_reason=length; ${details})`);
+  }
+
   console.log(`${tag} ← 200 ${secs()} out=${content.length} chars reasoning=${reasoningChunks} cost=${cost}`);
 
   return { text: content, model, fallback: false, cost };

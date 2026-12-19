@@ -85,7 +85,8 @@ test("runGeneration: цена cleaned/drafts/judge/title по шагам, соб
     const all = messages.map((m) => m.content).join("\n");
     if (all.includes("<draft")) {
       if (all.includes("Прошлая попытка невалидна")) {
-        return { text: '{"winner":"left","justification":"ок"}', model: "m", fallback: false, cost: 0.04 };
+        const firstLabel = all.match(/<draft label="(\d)">/)?.[1] ?? "1";
+        return { text: JSON.stringify({ winner: firstLabel, justification: "ок" }), model: "m", fallback: false, cost: 0.04 };
       }
       return { text: "мусор без json", model: "m", fallback: false, cost: 0.01 };
     }

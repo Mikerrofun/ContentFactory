@@ -263,3 +263,101 @@ test("chatWithFallback: round-robin при 2 провайдерах (A -> B, м�
   );
   assert.equal(calls.length, 3, "2 попытки на primary + 1 успешная на fallback");
 });
+
+test("chatText (SSE): finish_reason === 'length' даже при непустом content → throw не-retryable ошибки", async (t) => {
+  const prevKey = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = "test-key";
+  t.after(() => {
+    process.env.OPENROUTER_API_KEY = prevKey;
+  });
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    makeSseResponse(
+      sseStream([
+        { chunk: `data: ${JSON.stringify({ choices: [{ delta: { content: "Обрезанный на полусло" }, finish_reason: "length" }] })}\n\n` },
+        { chunk: "data: [DONE]\n\n" },
+      ]),
+    )) as typeof fetch;
+  t.after(() => {
+    globalThis.fetch = origFetch;
+  });
+
+  let caught: unknown = null;
+  try {
+    await chatText([{ role: "user", content: "пиши пост" }], {
+      model: "test/truncated",
+      maxTokens: 100,
+    });
+  } catch (e) {
+    caught = e;
+  }
+
+  assert.ok(caught instanceof Error, "должна быть выброшена ошибка при finish_reason=length");
+  assert.match(caught.message, /finish_reason=length/);
+  assert.equal(isRetryableError(caught), false, "обрезка по лимиту не должна ретраиться на том же провайдере");
+});
+
+test("chatWithFallback: fallback получает исходные messages без второго user-сообщения и клампит maxTokens по потолку провайдера", async (t) => {
+  const prevKey = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = "test-key";
+  t.after(() => {
+    process.env.OPENROUTER_API_KEY = prevKey;
+  });
+
+  const seen: Array<{ model: string; provider: string; maxTokens?: number; messages: Array<{ role: string; content: string }> }> = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}")) as {
+      model: string;
+      max_tokens?: number;
+      provider?: { order?: string[] };
+      messages: Array<{ role: string; content: string }>;
+    };
+    const prov = body.provider?.order?.[0] ?? "—";
+    seen.push({ model: body.model, provider: prov, maxTokens: body.max_tokens, messages: body.messages });
+
+    if (body.model === "deepseek/deepseek-v4.1-flash-1214") {
+      return makeSseResponse(
+        sseStream([
+          { chunk: `data: ${JSON.stringify({ choices: [{ delta: { content: "обрыв" }, finish_reason: "length" }] })}\n\n` },
+          { chunk: "data: [DONE]\n\n" },
+        ]),
+      );
+    }
+
+    return makeSseResponse(
+      sseStream([
+        { chunk: `data: ${JSON.stringify({ choices: [{ delta: { content: "готовый пост" }, finish_reason: "stop" }] })}\n\n` },
+        { chunk: "data: [DONE]\n\n" },
+      ]),
+    );
+  }) as typeof fetch;
+  t.after(() => {
+    globalThis.fetch = origFetch;
+  });
+
+  const inputMessages = [
+    { role: "system" as const, content: "sys" },
+    { role: "user" as const, content: "task" },
+  ];
+
+  const res = await chatWithFallback(inputMessages, {
+    case: "drafts",
+    maxTokens: 164_000,
+    retryAttempts: 1,
+  });
+
+  assert.equal(res.fallback, true);
+  assert.equal(res.text, "готовый пост");
+  assert.equal(seen.length, 3, "anyscale + modelrun/fp4 (оба обрезаны) → fallback deepseek-1017");
+  assert.equal(seen[0].provider, "anyscale");
+  assert.equal(seen[0].maxTokens, 164_000, "anyscale получает полные 164_000");
+  assert.equal(seen[1].provider, "modelrun/fp4");
+  assert.equal(seen[1].maxTokens, 131_072, "modelrun/fp4 клампится до своего потолка 131_072");
+  assert.deepEqual(
+    seen[2].messages,
+    inputMessages,
+    "fallback должен получать исходные messages без дописки второго user-сообщения",
+  );
+});

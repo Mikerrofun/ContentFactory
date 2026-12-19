@@ -13,6 +13,7 @@ function flexibleFind(text: string, search: string): { idx: number; length: numb
 export function applyDiffBlocks(original: string, blocks: DiffBlock[]): ApplyResult {
   let text = original;
   let rejected = 0;
+  const applied: DiffBlock[] = [];
 
   for (const block of blocks) {
     const exact = text.indexOf(block.search);
@@ -24,7 +25,8 @@ export function applyDiffBlocks(original: string, blocks: DiffBlock[]): ApplyRes
     }
 
     text = text.slice(0, hit.idx) + block.replace + text.slice(hit.idx + hit.length);
+    applied.push(block);
   }
 
-  return { text, rejected };
+  return { text, rejected, applied };
 }
