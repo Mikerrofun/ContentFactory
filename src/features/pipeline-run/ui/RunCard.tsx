@@ -6,9 +6,9 @@ import type { ExpandedState, RunState, StepId } from "../model/types";
 import { formatCost, MODE_LABELS, STEP_ORDER, sumStepCosts } from "../config";
 import { expandRun } from "../model/store";
 import { emptyValidationData } from "../model/validation-steps";
-import { nextPaint } from "../lib/copy";
+import { nextPaint } from "../lib/download";
 import { Badge } from "./common/Badge";
-import { CopyButton } from "./common/CopyButton";
+import { DownloadButton } from "./common/DownloadButton";
 import { StepBlock } from "./StepBlock";
 import { BundleBlock } from "./blocks/BundleBlock";
 import { EvalBlock } from "./blocks/EvalBlock";
@@ -103,7 +103,7 @@ export function RunCard({
   const runExp = expanded[run.runId] ?? {};
   const st = RUN_STATUS[run.status];
 
-  // Копирование карточки: раскрыть всё → перерисовка → restore.
+  // Скачивание карточки: раскрыть всё → перерисовка → restore.
   const prepareCardCopy = async () => {
     const restore = expandRun(run.runId);
     await nextPaint();
@@ -138,10 +138,10 @@ export function RunCard({
             </div>
             <div className="flex items-center gap-1.5">
               <span data-copy-skip>
-                <CopyButton
+                <DownloadButton
                   target="[data-run]"
-                  label="копировать карточку"
-                  ariaLabel="Скопировать весь текст карточки"
+                  label="скачать карточку"
+                  ariaLabel="Скачать данные карточки файлом"
                   prepare={prepareCardCopy}
                 />
               </span>

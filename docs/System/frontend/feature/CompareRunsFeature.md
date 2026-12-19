@@ -18,7 +18,7 @@
 - `PipelineRun` + `RetrievalBundle` + `EvalRun` + `GeneratedPost` + `DraftJudge`/`DraftJudgeStep` + `PromptFileUsage` + `ValidationRun` — всё уже пишется пайплайном; каскад `onDelete: Cascade`. `prisma/schema.prisma`.
 - Блоки шагов (`BundleBlock`, `EvalBlock`, `AssembledBlock`, `DraftsBlock`, `JudgeBlock`, `TitleBlock`, `ValidationBlock`, `FinalBlock`) и `StepBlock` — переиспользуются как есть; состояние раскрытия локальное (стор/localStorage не трогаем).
 - `normalizeEntry`/`normalizePassport` (`api/validation.ts`) — чистые функции, переиспользуются для шага validation из БД.
-- `CopyButton` + `nextPaint` — копирование карточки из DOM (раскрыть всё → прочитать → restore).
+- `DownloadButton` + `nextPaint` — скачивание карточки файлом из DOM (раскрыть всё → прочитать → restore).
 - `POST /api/summarize` — образец stateless-вызова GLM 5.3 Flash через OpenRouter (модель/провайдер прибиты, в БД ничего не пишет).
 - Визуальная система «Editorial Studio» — токены в `globals.css`, см. `refactoring/FrontendRedesignRefactoring.md`.
 
@@ -38,7 +38,7 @@
                                (кэш в localStorage cf.compare.v1 — открывается в любой момент)
 
 POST /api/compare (route.ts)
-└── getRunFromDb ×2 → serializeRunForCompare ×2 (полный дамп, как «копировать карточку», cap 80k симв. на прогон)
+└── getRunFromDb ×2 → serializeRunForCompare ×2 (полный дамп, как «скачать карточку», cap 80k симв. на прогон)
     → OpenRouter z-ai/glm-5.3-flash (wafer/us → relace/fp4, allow_fallbacks: true) → { comparison }
 
 Снапшот (lib/snapshot.ts → lib/snapshot-compares.tsx)
@@ -56,7 +56,7 @@ POST /api/compare (route.ts)
 | `POST /api/compare` (`route.ts`) | AI-разбор двух прогонов | `{ aId, bId }` → `{ comparison }` | `getRunFromDb`, OpenRouter |
 | `runFromDbToCompare` (`model/from-db.ts`) | Маппинг сырого JSON в view-модель (`RunState` + `CompareRun`); легенда драфтов восстанавливается из драфтов (в БД не хранится) | `RunFromDb` → `CompareRun` | `normalizeEntry` |
 | `ComparePicker` (`ui/compare/`) | Список прогонов, выбор ровно двух, переход на /compare | — | `fetchRunsList`, `useRouter` |
-| `CompareRunCard` (`ui/compare/`) | Карточка прогона из БД: локальное раскрытие шагов, копирование карточки | `CompareRun`, `label: "A" \| "B"` | `StepBlock`, `blocks/*`, `CopyButton` |
+| `CompareRunCard` (`ui/compare/`) | Карточка прогона из БД: локальное раскрытие шагов, скачивание карточки файлом | `CompareRun`, `label: "A" \| "B"` | `StepBlock`, `blocks/*`, `DownloadButton` |
 | `AiCompareBlock` (`ui/compare/`) | Кнопка «Сравнить с GLM 5.3» + состояния checking/idle/loading/error/done; авто-показ сохранённого разбора | `aId`, `bId` | `requestCompare`, `compare-store` |
 | `compare-store` (`model/compare-store.ts`) | localStorage-кэш разборов (`cf.compare.v1`): load/list/save/remove по паре `aId::bId` | — | `window.localStorage` |
 | `renderComparesForSnapshot` (`lib/snapshot-compares.tsx`) | Рендер сохранённых сравнений в статику: разбор + side-by-side карточки из БД в скрытый контейнер (createRoot + flushSync), radio-инпуты и таббар — сырым HTML | — → `{ html, count, css }` | `fetchRunFromDb`, `CompareRunCard`, `compare-store` |
@@ -98,12 +98,12 @@ POST /api/compare (route.ts)
 - AI-разбор встраивается целиком: текст + дата + модель + дисклеймер; переключение между сравнениями — вложенные radio + CSS (`#snap-compare-N`).
 - Деградация по сторонам: один битый прогон/сравнение не роняет снапшот (`runFromDbToCompare` в try/catch, `renderComparesForSnapshot` обёрнут в try/catch — при полном сбое снапшот скачивается только с прогонами).
 - Кнопка «Скачать снапшот» активна, если есть прогоны ИЛИ сохранённые сравнения (раньше — только прогоны).
-- Копирование в снапшоте работает как раньше: `COPY_SCRIPT` открывает все `<details>` перед чтением `innerText`, поэтому «копировать карточку» отдаёт полный текст даже со свёрнутыми шагами.
+- Скачивание в снапшоте работает как раньше: `DOWNLOAD_SCRIPT` открывает все `<details>` перед чтением `innerText`, поэтому «скачать карточку» отдаёт полный текст даже со свёрнутыми шагами (файл `.txt.gz`).
 
 ## 5. Проверка
 
 - `pnpm typecheck`, `pnpm lint` — чисто (2 pre-existing warning в `validation/.../validate.ts`).
 - Маппер и сериализатор прогнаны на синтетическом прогоне (tsx): статусы шагов, costs, легенда, вердикт — корректны.
 - Визуально: вкладка «Сравнение», состояния пикера (loading/error/retry), `/compare` (error без параметров, error при недоступной БД, ready-state на фикстуре — карточки, блоки, AI-блок).
-- Снапшот со сравнениями: на фикстуре (mock `window.fetch` для `/api/runs/*` + сохранённый разбор в `cf.compare.v1`) — вкладка «Сравнения», переключение radio + CSS, AI-разбор целиком, side-by-side карточки со всеми шагами в `<details>` (раскрываются нативно), копирование карточки. При недоступной БД — разбор + заглушки вместо карточек, снапшот скачивается.
+- Снапшот со сравнениями: на фикстуре (mock `window.fetch` для `/api/runs/*` + сохранённый разбор в `cf.compare.v1`) — вкладка «Сравнения», переключение radio + CSS, AI-разбор целиком, side-by-side карточки со всеми шагами в `<details>` (раскрываются нативно), скачивание карточки файлом. При недоступной БД — разбор + заглушки вместо карточек, снапшот скачивается.
 - **Не проверено в этом окружении:** happy-path с реальной БД — `DATABASE_URL` в sandbox не задан (локальный Postgres пользователя на 127.0.0.1:5432 недоступен); `/api/runs` отвечает 500 «БД недоступна», UI показывает ошибку с «Повторить». Проверить на машине с БД: вкладка «Сравнение» → выбрать два прогона → /compare → «Сравнить с GLM 5.3» → «Скачать снапшот» → вкладка «Сравнения» в скачанном файле.
