@@ -173,6 +173,7 @@ export function normalizeSummary(raw: unknown): ValidationSummaryView | null {
       ...(typeof issue.claimId === "string" ? { claimId: issue.claimId } : {}),
       checkers: asStringArray(issue.checkers),
       severity: severity as CheckerIssueSeverity,
+      ...(typeof issue.agreedByBoth === "boolean" ? { agreedByBoth: issue.agreedByBoth } : {}),
       sourceIds: asStringArray(issue.sourceIds),
       reason: issue.reason,
     }];

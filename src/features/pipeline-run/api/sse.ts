@@ -4,6 +4,7 @@
 import type { SSEEvent, StartRunsInput } from "../model/types";
 import { fetchRunCosts } from "./costs";
 import { fetchValidationPassport, fetchValidationSnapshot } from "./validation";
+import { fetchRegeneration } from "./regeneration";
 
 export interface RunHandle {
   abort: () => void;
@@ -73,6 +74,9 @@ export function startRuns(input: StartRunsInput, handlers: StartRunsHandlers): R
     }
     if (evt.type === "validated" && evt.hasPassport && evt.runId && evt.runId !== "run") {
       void fetchValidationPassport(evt.runId);
+    }
+    if (evt.type === "regenerated" && evt.runId && evt.runId !== "run") {
+      void fetchRegeneration(evt.runId);
     }
   };
 

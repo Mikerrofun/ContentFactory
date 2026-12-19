@@ -18,6 +18,7 @@ import { DraftsBlock } from "./blocks/DraftsBlock";
 import { JudgeBlock } from "./blocks/JudgeBlock";
 import { TitleBlock } from "./blocks/TitleBlock";
 import { ValidationBlock } from "./blocks/ValidationBlock";
+import { RegenerationBlock } from "./blocks/RegenerationBlock";
 import { FinalBlock } from "./blocks/FinalBlock";
 
 function renderBody(run: RunState, stepId: StepId) {
@@ -43,6 +44,10 @@ function renderBody(run: RunState, stepId: StepId) {
           totalCost={run.costs?.validation}
           active={run.stepStatus.validation === "active"}
         />
+      ) : null;
+    case "regeneration":
+      return run.steps.regeneration ? (
+        <RegenerationBlock data={run.steps.regeneration} totalCost={run.costs?.regeneration} />
       ) : null;
     case "final":
       return run.steps.final ? <FinalBlock data={run.steps.final} /> : null;

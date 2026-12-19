@@ -53,6 +53,7 @@ export async function synthesizeValidation(
           ...(only.claimId ? { claimId: only.claimId } : {}),
           checkers: [only.checkerId],
           severity: only.severity,
+          agreedByBoth: Boolean(only.agreedByBoth),
           sourceIds: [only.id],
           reason: only.reason,
         },

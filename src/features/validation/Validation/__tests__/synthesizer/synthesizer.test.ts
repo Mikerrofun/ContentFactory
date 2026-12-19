@@ -624,3 +624,105 @@ test("prepareSynthesizerInput: при промахе поиска цитаты �
   assert.equal(badHintItem?.paragraph, "P1", "при невалидном hint остаётся фолбэк на P1");
   assert.equal(badHintItem?.paragraphIndex, 1);
 });
+
+test("synthesizer: проброс agreedByBoth (validate, fallback, fast-path N === 1)", async () => {
+  // 1. Fast-path N === 1: agreedByBoth=true и agreedByBoth=false
+  const fastTrue = await synthesizeValidation(
+    {
+      text: SAMPLE_TEXT,
+      checks: [
+        makeCheck("voice_tone", [
+          { quote: "шаблонная фраза", severity: "low", agreedByBoth: true, reason: "Обе модели" },
+        ]),
+      ],
+    },
+    { loadSynthesizerPrompt: loadPrompt },
+  );
+  assert.equal(fastTrue.issues[0].agreedByBoth, true);
+
+  const fastFalse = await synthesizeValidation(
+    {
+      text: SAMPLE_TEXT,
+      checks: [
+        makeCheck("voice_tone", [
+          { quote: "шаблонная фраза", severity: "low", agreedByBoth: false, reason: "Одна модель" },
+        ]),
+      ],
+    },
+    { loadSynthesizerPrompt: loadPrompt },
+  );
+  assert.equal(fastFalse.issues[0].agreedByBoth, false);
+
+  // 2. validateSynthesizerAnswer:
+  //    - один источник с agreedByBoth=true -> true
+  //    - слияние >= 2 чекеров даже при agreedByBoth=false -> true
+  //    - одиночный источник с agreedByBoth=false -> false
+  const checks: CheckerEntry[] = [
+    makeCheck("groundedness", [
+      { quote: "доход 500 000 рублей", severity: "high", claimId: "C1", agreedByBoth: true, reason: "Нет в бандле" },
+    ]),
+    makeCheck("ai_tells", [
+      { quote: "шаблонная фраза", severity: "medium", agreedByBoth: false, reason: "ИИ-штамп" },
+    ]),
+    makeCheck("voice_tone", [
+      { quote: "шаблонная фраза", severity: "low", agreedByBoth: false, reason: "Сухой тон" },
+      { quote: "без лишней воды", severity: "low", agreedByBoth: false, reason: "Резковато" },
+    ]),
+  ];
+  const items = prepareSynthesizerInput(SAMPLE_TEXT, checks);
+  const res = validateSynthesizerAnswer(
+    {
+      issues: [
+        {
+          paragraph: "P1",
+          quote: "доход 500 000 рублей",
+          claimId: "C1",
+          checkers: ["groundedness"],
+          severity: "high",
+          sourceIds: ["I1"],
+          reason: "Факт не подтверждён источником.",
+        },
+        {
+          paragraph: "P2",
+          quote: "шаблонная фраза",
+          checkers: ["ai_tells", "voice_tone"],
+          severity: "medium",
+          sourceIds: ["I2", "I3"],
+          reason: "Штампованная сухая формулировка.",
+        },
+        {
+          paragraph: "P3",
+          quote: "без лишней воды",
+          checkers: ["voice_tone"],
+          severity: "low",
+          sourceIds: ["I4"],
+          reason: "Резкий тон в финале.",
+        },
+      ],
+      dropped: [],
+    },
+    SAMPLE_TEXT,
+    3,
+    items,
+  );
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.value.issues[0].agreedByBoth, true, "agreedByBoth=true от источника");
+    assert.equal(res.value.issues[1].agreedByBoth, true, ">= 2 чекеров -> agreedByBoth=true");
+    assert.equal(res.value.issues[2].agreedByBoth, false, "одиночная находка -> agreedByBoth=false");
+  }
+
+  // 3. Fallback: те же правила для buildFallbackSummary
+  const fallback = await synthesizeValidation(
+    { text: SAMPLE_TEXT, checks },
+    {
+      chat: async () => ({ text: "not-json", model: "m", fallback: false, cost: 0 }),
+      loadSynthesizerPrompt: loadPrompt,
+    },
+  );
+  assert.equal(fallback.degraded, true);
+  assert.equal(fallback.issues.length, 3);
+  assert.equal(fallback.issues[0].agreedByBoth, true, "fallback: источник agreedByBoth=true");
+  assert.equal(fallback.issues[1].agreedByBoth, true, "fallback: >= 2 чекеров");
+  assert.equal(fallback.issues[2].agreedByBoth, false, "fallback: одиночный несогласованный");
+});

@@ -9,6 +9,7 @@ import {
 } from "./validation-steps";
 import type {
   ExpandedState,
+  RegenerationData,
   RunState,
   SSEEvent,
   StepCosts,
@@ -30,6 +31,7 @@ const emptyStatuses = (): Record<StepId, StepStatus> => ({
   judge: "pending",
   title: "pending",
   validation: "pending",
+  regeneration: "pending",
   final: "pending",
 });
 
@@ -248,10 +250,40 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
         fetchError: null,
         subSteps,
       };
-      return { ...run, steps: { ...run.steps, validation: data }, stepStatus: advance(run.stepStatus, "validation") };
+      const nextStatuses = evt.error
+        ? { ...run.stepStatus, validation: "done" as StepStatus }
+        : advance(run.stepStatus, "validation");
+      return { ...run, steps: { ...run.steps, validation: data }, stepStatus: nextStatuses };
+    }
+    case "regenerated": {
+      const prev = run.steps.regeneration;
+      const data: RegenerationData = {
+        status: evt.status,
+        mode: evt.mode ?? prev?.mode ?? null,
+        usedFullBundle: prev?.usedFullBundle ?? false,
+        oldText: prev?.oldText ?? null,
+        regeneratedText: prev?.regeneratedText ?? null,
+        diff: prev?.diff ?? null,
+        bestExampleIds: prev?.bestExampleIds ?? [],
+        model: evt.model ?? prev?.model ?? null,
+        promptVersion: prev?.promptVersion ?? null,
+        cost: prev?.cost ?? null,
+        hasText: evt.hasText,
+        error: evt.error,
+        fetchState: "loading",
+        fetchError: null,
+      };
+      const nextStatuses = advance(run.stepStatus, "regeneration");
+      if (evt.status === "failed") nextStatuses.regeneration = "error";
+      return {
+        ...run,
+        steps: { ...run.steps, regeneration: data },
+        stepStatus: nextStatuses,
+      };
     }
     case "done": {
       const statuses = advance(run.stepStatus, "final");
+      if (statuses.regeneration === "active") statuses.regeneration = "done";
       return {
         ...run,
         status: "done",
@@ -326,6 +358,32 @@ export function setValidationPassport(
     subSteps: entry ? mergeEntryIntoSubSteps(baseSubSteps, entry) : baseSubSteps,
   };
   commit({ ...state, runs: { ...state.runs, [runId]: { ...run, steps: { ...run.steps, validation: next } } } });
+}
+
+export function setRegenerationData(
+  runId: string,
+  data: RegenerationData | null,
+  fetchState: "loaded" | "error",
+  fetchError: string | null = null,
+): void {
+  const run = state.runs[runId];
+  if (!run) return;
+  const prev = run.steps.regeneration;
+  if (!data && !prev) return;
+  const next: RegenerationData = data
+    ? {
+        ...data,
+        // Ошибка шага не хранится в таблице RegenerationRun — сохраняем текст из SSE-события.
+        error: prev?.error ?? data.error,
+        fetchState,
+        fetchError,
+      }
+    : {
+        ...prev!,
+        fetchState,
+        fetchError,
+      };
+  commit({ ...state, runs: { ...state.runs, [runId]: { ...run, steps: { ...run.steps, regeneration: next } } } });
 }
 
 export function setRunCosts(runId: string, costs: StepCosts): void {

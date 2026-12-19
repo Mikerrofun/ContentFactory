@@ -152,12 +152,16 @@ export function validateSynthesizerAnswer(
     const reason = asNonEmptyString(item.reason);
     if (!reason) return fail(`${prefix}: отсутствует содержательный reason`);
 
+    const agreedByBoth =
+      sourceEntries.some((e) => e.agreedByBoth === true) || checkers.length >= 2;
+
     issues.push({
       paragraph: resolved.paragraph,
       quote: resolved.quote,
       ...(claimId ? { claimId } : {}),
       checkers,
       severity,
+      agreedByBoth,
       sourceIds,
       reason,
     });

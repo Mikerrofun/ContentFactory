@@ -5,6 +5,7 @@ import { retrieveBundle } from "@/features/retrieval";
 import { evalRetrieve } from "@/features/retrieval/eval";
 import { runGeneration } from "@/features/generation/Generation";
 import { runValidation } from "@/features/validation/Validation";
+import { runRegeneration } from "@/features/regeneration";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
 import { createPipelineRun, recordPipelineRunCost, updatePipelineRun } from "./lib/pipeline-run";
 import { saveRetrievalBundle } from "./lib/persist-bundle";
@@ -21,6 +22,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
   const updateRun = deps.updateRun ?? updatePipelineRun;
   const saveBundle = deps.saveBundle ?? saveRetrievalBundle;
   const doValidation = deps.runValidation ?? runValidation;
+  const doRegeneration = deps.runRegeneration ?? runRegeneration;
   const recordCost = deps.recordCost ?? recordPipelineRunCost;
   // Eval всегда пишет EvalRun (force) — trace нужен всегда.
   const runEval = deps.eval ?? ((result, trace, pipelineRunId) => evalRetrieve(result, trace, {}, { force: true, pipelineRunId }));
@@ -134,9 +136,78 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       validation = { validationRunId: null, passport: null, metrics: null, model: null, cost: 0, error: message, checks: [], verdict: null };
     }
 
+    // Перегенерация после валидации (1 проход): в отдельном try/catch — сбой не теряет
+    // сгенерированный пост G7 и результаты валидации.
+    let regeneration: import("@/features/regeneration/types/regeneration.types").RunRegenerationOutput | undefined;
+    if (validation && !validation.error && validation.summary) {
+      try {
+        regeneration = await doRegeneration(
+          {
+            pipelineRunId: runId,
+            pillar,
+            topic: topic ?? null,
+            format: format ?? null,
+            oldText: gen.body,
+            verdict: validation.verdict,
+            summary: validation.summary,
+            bundleContext: bundle.context,
+          },
+          { chat: deps.chat },
+        );
+        await recordCost(runId, "regeneration", regeneration.cost);
+        emit({
+          type: "regenerated",
+          runId,
+          status: regeneration.status,
+          mode: regeneration.mode,
+          model: regeneration.model,
+          hasText: Boolean(regeneration.regeneratedText?.trim()),
+          error: regeneration.error,
+        });
+        if (regeneration.error) {
+          console.warn(`[pipeline] перегенерация завершилась с ошибкой: ${regeneration.error}`);
+        }
+      } catch (re) {
+        const message = (re as Error).message;
+        console.error(`[pipeline] перегенерация упала (пост и валидация сохранены): ${message}`);
+        emit({
+          type: "regenerated",
+          runId,
+          status: "failed",
+          mode: null,
+          model: null,
+          hasText: false,
+          error: message,
+        });
+        regeneration = {
+          regenerationRunId: null,
+          status: "failed",
+          mode: null,
+          usedFullBundle: false,
+          oldText: gen.body,
+          regeneratedText: null,
+          diff: null,
+          inputIssues: validation.summary.issues,
+          bestExampleIds: [],
+          model: null,
+          promptVersion: null,
+          cost: 0,
+          attempts: 0,
+          error: message,
+        };
+      }
+    }
+
+    // GeneratedPost.body в БД остаётся неизменным артефактом G7; в финальный блок и выход
+    // пайплайна отдаём перегенерированный текст, если шаг завершился успешно.
+    const finalBody =
+      regeneration?.status === "done" && regeneration.regeneratedText?.trim()
+        ? regeneration.regeneratedText
+        : gen.body;
+
     const result: GenerationResult = {
       title: gen.title,
-      body: gen.body,
+      body: finalBody,
       pillar,
       format: format ?? null,
       model: gen.model,
@@ -147,13 +218,13 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       type: "done",
       runId,
       title: gen.title,
-      body: gen.body,
+      body: finalBody,
       model: gen.model,
       fallback: gen.fallback,
       status: "done",
     });
 
-    return { id: gen.generatedPostId, anchorId, pillar, topic, format, result, validation };
+    return { id: gen.generatedPostId, anchorId, pillar, topic, format, result, validation, regeneration };
   } catch (e) {
     const message = (e as Error).message;
     emit({ type: "error", runId, step: lastStep, message });

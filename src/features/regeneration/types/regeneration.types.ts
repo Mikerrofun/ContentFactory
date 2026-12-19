@@ -1,0 +1,108 @@
+// Контракты этапа перегенерации (Regeneration). Чистые структуры — без БД/сети.
+import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
+import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
+import type { ValidationVerdict } from "@/features/validation/Validation/steps/checkers/verdict";
+import type { SynthesizedIssue, ValidationSummary } from "@/features/validation/Validation/steps/synthesizer/types";
+import type { MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
+
+export type RegenerationStatus = "done" | "skipped" | "failed";
+export type RegenerationMode = "surgical" | "deep";
+export type RegenerationContextKind = "full" | "anchor" | "none";
+
+export interface BestExample {
+  id: string;
+  text: string;
+  pillar: string | null;
+}
+
+export interface UsedPromptFile {
+  name: string;
+  version: string;
+}
+
+export interface ParagraphDiffItem {
+  index: number; // 1-based порядковый номер блока в diff
+  status: "unchanged" | "modified" | "added" | "removed";
+  before: string | null;
+  after: string | null;
+}
+
+export interface RegenerationDiff {
+  paragraphs: ParagraphDiffItem[];
+  changedParagraphs: number;
+  totalParagraphs: number;
+  editRatio: number;
+  lenBefore: number;
+  lenAfter: number;
+  antiCountBefore: number;
+  antiCountAfter: number;
+  usedFiles: UsedPromptFile[];
+}
+
+export interface PreparedRegenerationInput {
+  pillar: Pillar;
+  topic: string | null;
+  format: string | null;
+  oldText: string;
+  mode: RegenerationMode;
+  hasGroundednessIssues: boolean;
+  usedFullBundle: boolean;
+  contextKind: RegenerationContextKind;
+  contextText: string | null;
+  issues: SynthesizedIssue[];
+  bestExamples: BestExample[];
+}
+
+export interface RunRegenerationInput {
+  pipelineRunId: string | null;
+  pillar: Pillar;
+  topic: string | null;
+  format: string | null;
+  oldText: string;
+  verdict: ValidationVerdict | null;
+  summary: ValidationSummary | null;
+  bundleContext?: string | null;
+  markerRules?: MarkerRule[];
+}
+
+export interface RunRegenerationOutput {
+  regenerationRunId: string | null;
+  status: RegenerationStatus;
+  mode: RegenerationMode | null;
+  usedFullBundle: boolean;
+  oldText: string;
+  regeneratedText: string | null;
+  diff: RegenerationDiff | null;
+  inputIssues: SynthesizedIssue[];
+  bestExampleIds: string[];
+  model: string | null;
+  promptVersion: string | null;
+  cost: number;
+  attempts: number;
+  error: string | null;
+}
+
+export interface PersistRegenerationInput {
+  pipelineRunId: string | null;
+  pillar: Pillar;
+  status: RegenerationStatus;
+  mode: RegenerationMode | null;
+  usedFullBundle: boolean;
+  oldText: string;
+  regeneratedText: string | null;
+  diff: RegenerationDiff | null;
+  inputIssues: SynthesizedIssue[];
+  bestExampleIds: string[];
+  model: string | null;
+  promptVersion: string | null;
+  cost: number;
+}
+
+export interface RegenerationDeps {
+  chat?: ChatFn;
+  loadRegenerationPrompt?: () => Promise<{ text: string; version: string }>;
+  loadGuardrails?: () => Promise<{ text: string; version: string }>;
+  loadBestExamples?: (ids: readonly string[]) => Promise<BestExample[]>;
+  loadMarkerRules?: () => Promise<MarkerRule[]>;
+  persistRegenerationRun?: (record: PersistRegenerationInput) => Promise<string | null>;
+}

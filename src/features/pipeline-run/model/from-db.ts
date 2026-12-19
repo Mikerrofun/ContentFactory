@@ -18,6 +18,7 @@ import type {
 } from "./types";
 import { STEP_ORDER } from "../config";
 import { normalizeEntry } from "../api/validation";
+import { normalizeRegeneration } from "../api/regeneration";
 import { emptySubSteps, mergeEntryIntoSubSteps } from "./validation-steps";
 
 // Зеркало RunFromDbPayload из server/run-from-db.ts (фронт бэкенд не импортирует).
@@ -79,6 +80,20 @@ export interface RunFromDb {
     checks: unknown;
     verdict: string | null;
     summary: unknown;
+  } | null;
+  regeneration?: {
+    id: string;
+    status: string;
+    mode: string | null;
+    usedFullBundle: boolean;
+    oldText: string;
+    regeneratedText: string | null;
+    diff: unknown;
+    inputIssues: unknown;
+    bestExampleIds: unknown;
+    model: string | null;
+    promptVersion: string | null;
+    cost: number | null;
   } | null;
 }
 
@@ -192,7 +207,7 @@ function deriveLegend(drafts: DraftView[]): Record<string, string[]> {
 function normalizeCosts(v: unknown): StepCosts {
   const rec = isRecord(v) ? v : {};
   const out: StepCosts = {};
-  for (const key of ["eval", "cleaned", "drafts", "judge", "title", "validation"] as const) {
+  for (const key of ["eval", "cleaned", "drafts", "judge", "title", "validation", "regeneration"] as const) {
     const n = asNumber(rec[key]);
     if (n !== null) out[key] = n;
   }
@@ -288,11 +303,18 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
   mark("drafts", !!steps.drafts);
   mark("judge", !!steps.judge);
 
+  const regeneration = raw.regeneration ? normalizeRegeneration(raw.regeneration) : null;
+  if (regeneration) steps.regeneration = regeneration;
+
   if (raw.post) {
+    const finalBody =
+      regeneration?.status === "done" && regeneration.regeneratedText?.trim()
+        ? regeneration.regeneratedText
+        : raw.post.body;
     steps.title = { title: raw.post.title, model: raw.post.model, files: raw.post.promptFiles } satisfies TitleData;
     steps.final = {
       title: raw.post.title,
-      body: raw.post.body,
+      body: finalBody,
       model: raw.post.model,
       fallback: raw.post.fallback,
       status: "done",
@@ -304,6 +326,12 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
   const validation = normalizeValidation(raw.validation);
   if (validation) steps.validation = validation;
   mark("validation", !!steps.validation);
+
+  stepStatus.regeneration = regeneration
+    ? regeneration.status === "failed"
+      ? "error"
+      : "done"
+    : "pending";
 
   // На случай рассинхрона STEP_ORDER и mark(): все шаги должны иметь статус.
   for (const stepId of STEP_ORDER) {

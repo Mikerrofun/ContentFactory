@@ -62,6 +62,20 @@ export interface RunFromDbPayload {
     verdict: string | null;
     summary: unknown;
   } | null;
+  regeneration: {
+    id: string;
+    status: string;
+    mode: string | null;
+    usedFullBundle: boolean;
+    oldText: string;
+    regeneratedText: string | null;
+    diff: unknown;
+    inputIssues: unknown;
+    bestExampleIds: unknown;
+    model: string | null;
+    promptVersion: string | null;
+    cost: number | null;
+  } | null;
 }
 
 export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null> {
@@ -77,6 +91,7 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
         },
       },
       validations: { orderBy: { createdAt: "desc" }, take: 1 },
+      regenerations: { orderBy: { createdAt: "desc" }, take: 1 },
     },
   });
   if (!run) return null;
@@ -89,6 +104,7 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
     : null;
 
   const validation = run.validations[0] ?? null;
+  const regeneration = run.regenerations[0] ?? null;
 
   return {
     id: run.id,
@@ -157,6 +173,22 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
           checks: validation.checks,
           verdict: validation.verdict ?? null,
           summary: validation.summary ?? null,
+        }
+      : null,
+    regeneration: regeneration
+      ? {
+          id: regeneration.id,
+          status: regeneration.status,
+          mode: regeneration.mode,
+          usedFullBundle: regeneration.usedFullBundle,
+          oldText: regeneration.oldText,
+          regeneratedText: regeneration.regeneratedText,
+          diff: regeneration.diff ?? null,
+          inputIssues: regeneration.inputIssues,
+          bestExampleIds: regeneration.bestExampleIds ?? null,
+          model: regeneration.model,
+          promptVersion: regeneration.promptVersion,
+          cost: regeneration.cost,
         }
       : null,
   };
@@ -288,6 +320,19 @@ export function serializeRunForCompare(run: RunFromDbPayload): string {
     push(`Checks: ${jsonBlock(run.validation.checks)}`);
     push(`Analysis (паспорт): ${jsonBlock(run.validation.analysis)}`);
     if (run.validation.summary) push(`Summary: ${jsonBlock(run.validation.summary)}`);
+  } else {
+    push("(нет данных)");
+  }
+
+  push("\n--- REGENERATION ---");
+  if (run.regeneration) {
+    push(
+      `Статус: ${run.regeneration.status} · Режим: ${run.regeneration.mode ?? "—"} · Модель: ${run.regeneration.model ?? "—"} · Полный бандл: ${run.regeneration.usedFullBundle}`,
+    );
+    if (run.regeneration.regeneratedText) {
+      push(`Перегенерированный текст:\n${run.regeneration.regeneratedText}`);
+    }
+    if (run.regeneration.diff) push(`Diff: ${jsonBlock(run.regeneration.diff)}`);
   } else {
     push("(нет данных)");
   }

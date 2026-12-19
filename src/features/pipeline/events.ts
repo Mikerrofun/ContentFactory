@@ -24,9 +24,10 @@ export type RunStep =
   | "judge"
   | "title"
   | "validation"
+  | "regeneration"
   | "final";
 
-export type CostStep = "eval" | "cleaned" | "drafts" | "judge" | "title" | "validation";
+export type CostStep = "eval" | "cleaned" | "drafts" | "judge" | "title" | "validation" | "regeneration";
 
 export interface RunStartEvent {
   type: "run_start";
@@ -130,6 +131,17 @@ export interface ValidationStepEvent {
   error?: string | null;
 }
 
+// Этап перегенерации после валидации (без цены, по контракту SSE: costs читаются GET'ом).
+export interface RegeneratedEvent {
+  type: "regenerated";
+  runId: string;
+  status: "done" | "skipped" | "failed";
+  mode: "surgical" | "deep" | null;
+  model: string | null;
+  hasText: boolean;
+  error: string | null;
+}
+
 export interface DoneEvent {
   type: "done";
   runId: string;
@@ -158,6 +170,7 @@ export type PipelineEvent =
   | TitleEvent
   | ValidatedEvent
   | ValidationStepEvent
+  | RegeneratedEvent
   | DoneEvent
   | ErrorEvent;
 

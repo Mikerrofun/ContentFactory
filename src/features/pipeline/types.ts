@@ -5,6 +5,7 @@ import type { GeneratedPostMeta, GenerationResult, Pillar } from "@/features/gen
 import type { RunGenerationInput, RunGenerationOutput } from "@/features/generation/Generation";
 import type { EvalContext } from "@/features/generation/Generation/steps/cleaner/types";
 import type { RunValidationInput, RunValidationOutput, ValidationDeps } from "@/features/validation/Validation/types/validation-flow.types";
+import type { RegenerationDeps, RunRegenerationInput, RunRegenerationOutput } from "@/features/regeneration/types/regeneration.types";
 import type { EvalResult } from "@/features/retrieval/eval/types";
 import type { CostStep, PipelineObserver, RunMode } from "./events";
 
@@ -38,6 +39,8 @@ export interface PipelineDeps {
   save?: (meta: GeneratedPostMeta, result: GenerationResult) => Promise<string>;
   // Shadow-валидация после G7 (аналитик): необязательный DI-слот в стиле cache/retrieve.
   runValidation?: (input: RunValidationInput, deps?: ValidationDeps) => Promise<RunValidationOutput>;
+  // Этап перегенерации после валидации (1 проход): необязательный DI-слот.
+  runRegeneration?: (input: RunRegenerationInput, deps?: RegenerationDeps) => Promise<RunRegenerationOutput>;
 }
 
 export interface PipelineOutput {
@@ -49,4 +52,6 @@ export interface PipelineOutput {
   result: GenerationResult;
   // Результат Shadow-валидации (аддитивно, обратно совместимо — потребители игнорируют).
   validation?: RunValidationOutput;
+  // Результат этапа перегенерации после валидации.
+  regeneration?: RunRegenerationOutput;
 }
