@@ -32,9 +32,11 @@ test("buildTitleSections: порядок 00..05, тело в 01, статика/
   assert.equal(byId["01"], "Тело поста.\n\nВторой абзац.");
   assert.ok(byId["02"].includes("skill body"));
   assert.ok(byId["03"].includes("examples body"));
-  for (const name of ["voice", "guardrails", "standard", "fingerprint", "anti", "bio"]) {
+  for (const name of ["voice", "guardrails", "standard", "fingerprint", "anti"]) {
     assert.ok(byId["04"].includes(`${name} body`));
   }
+  assert.equal(byId["04"].includes("bio body"), false, "biomarkers отцеплен от title");
+  assert.ok(byId["00"].includes("Приоритет правил:"), "приоритет ограничений задан в базовом промпте (00)");
   assert.ok(!JSON.stringify(sections).includes("PILLARS"));
 });
 

@@ -7,7 +7,9 @@ export {
 } from "@/shared/lib/llm/config";
 
 // Порядок секций. id = source-id.
-export const SECTION_ORDER = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09"] as const;
+// Сначала 100% статические секции (02–07) ради межпрогонного и внутрипрогонного KV-кэша,
+// затем динамика прогона (00 роль/задача, 01 бандл) и финал (09 output). Пустая секция 08 удалена.
+export const SECTION_ORDER = ["02", "03", "04", "05", "06", "07", "00", "01", "09"] as const;
 
 // Единый source-id → XML-тег (используется и в sections, и в assemble).
 export const SECTION_HEADERS: Record<string, string> = {
@@ -19,7 +21,6 @@ export const SECTION_HEADERS: Record<string, string> = {
   "05": "formatting",
   "06": "copywriting",
   "07": "dictionaries",
-  "08": "few_shot",
   "09": "output",
 };
 
@@ -27,13 +28,12 @@ export const SECTION_HEADERS: Record<string, string> = {
 export const SECTION_SOURCES: Record<string, string[]> = {
   "00": [],
   "01": [],
-  "02": ["GUARDRAILS", "PRODUCT_FACTS", "LESSONS", "humanizer", "anti_markers"],
+  "02": ["GUARDRAILS", "LESSONS", "humanizer", "anti_markers"],
   "03": ["VOICE", "VOICE_FINGERPRINT"],
   "04": ["PILLARS", "STYLE_TRANSLATION"],
-  "05": ["STANDARD", "CONTENT_LEVELS", "TOPICS"],
+  "05": ["STANDARD"],
   "06": ["copy-writing"],
-  "07": ["biomarkers", "emotional_markers", "fear_markers"],
-  "08": [],
+  "07": ["biomarkers", "emotional_markers"],
   "09": [],
 };
 

@@ -5,7 +5,7 @@
 import { RETRY_DEFAULTS, withRetry } from "@/shared/lib/net/with-retry";
 import { extractJsonObject } from "@/shared/lib/extract-json";
 import { getCase, type ModelCase, type ProviderRoute } from "@/config/model-registry";
-import { MODEL_PROVIDER_MAX_ATTEMPTS } from "./config";
+import { MODEL_PROVIDER_MAX_ATTEMPTS, PROVIDER_MAX_TOKENS_CAP } from "./config";
 import { getModelProfile } from "./model-profile-context";
 import type { ChatDeps, ChatFn, ChatMessage, ChatResult } from "./types";
 import { chatText } from "./openrouter";
@@ -163,13 +163,18 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
       const singleRoute: ProviderRoute | undefined = provider && route
         ? { order: [provider], allow_fallbacks: route.allow_fallbacks }
         : route;
+      const providerCap = provider ? PROVIDER_MAX_TOKENS_CAP[provider] : undefined;
+      const effectiveMaxTokens =
+        maxTokens !== undefined && providerCap !== undefined
+          ? Math.min(maxTokens, providerCap)
+          : maxTokens;
       try {
         const r = await withRetry(
           () =>
             buildChat(
               specModel,
               temperature,
-              maxTokens,
+              effectiveMaxTokens,
               singleRoute,
               signal,
               responseFormat,
@@ -206,13 +211,9 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const reason = (err as Error).message.slice(0, 300);
     console.error(`[llm] основная модель ${model} недоступна: ${reason}`);
-    const fallbackMessages: ChatMessage[] = [
-      ...messages,
-      { role: "user", content: `Основная модель ${model} не ответила на всех провайдерах: ${reason}. Выполни задачу.` },
-    ];
     console.warn(`[llm] пробуем fallback ${fallbackModel} (кейс ${modelCase})`);
     try {
-      const r = await runModel(fallbackModel, spec.fallback.provider, deps.fallback, fallbackMessages);
+      const r = await runModel(fallbackModel, spec.fallback.provider, deps.fallback, messages);
       console.warn(`[llm] fallback ${fallbackModel} ответил (cost=${r.cost ?? 0})`);
       return { text: r.text, model: fallbackModel, fallback: true, cost: r.cost };
     } catch (fbErr) {
@@ -224,7 +225,7 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
       const secondModel = second.model;
       console.warn(`[llm] пробуем второй fallback ${secondModel} (кейс ${modelCase})`);
       try {
-        const r = await runModel(secondModel, second.provider, undefined, fallbackMessages);
+        const r = await runModel(secondModel, second.provider, undefined, messages);
         console.warn(`[llm] второй fallback ${secondModel} ответил (cost=${r.cost ?? 0})`);
         return { text: r.text, model: secondModel, fallback: true, cost: r.cost };
       } catch (secondErr) {

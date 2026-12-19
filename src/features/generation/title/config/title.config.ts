@@ -20,7 +20,6 @@ export const TITLE_STATIC_SOURCES = [
   "STANDARD",
   "VOICE_FINGERPRINT",
   "anti_markers",
-  "biomarkers",
 ];
 
 export const TITLE_SECTION_SOURCES: Record<string, string[]> = {

@@ -24,18 +24,12 @@ function parseVerdict(raw: string): { winner: string; justification: string } | 
   }
 }
 
-// Приводит winner к метке одного из двух драфтов: точное совпадение, «left»/«right»,
-// либо цифра внутри строки («Драфт 1», «draft 2», «вариант 3»).
-function resolveWinner(value: string, left: { label: string }, right: { label: string }): string | null {
-  const v = value.trim().toLowerCase();
-  if (v === left.label.toLowerCase()) return left.label;
-  if (v === right.label.toLowerCase()) return right.label;
-  if (v === "left") return left.label;
-  if (v === "right") return right.label;
-  for (const d of v.match(/\d+/g) ?? []) {
-    if (d === left.label) return left.label;
-    if (d === right.label) return right.label;
-  }
+// Строгая сверка winner с меткой одного из двух драфтов (ровно одна цифра: left.label или right.label).
+// Любые лишние слова/сравнения (напр. «Драфт 1», «1 хуже 2», «left») отклоняются → retry.
+export function resolveWinner(value: string, left: { label: string }, right: { label: string }): string | null {
+  const v = value.trim();
+  if (v === left.label) return left.label;
+  if (v === right.label) return right.label;
   return null;
 }
 
@@ -50,8 +44,8 @@ function buildMessages(input: JudgeStepInput, error: string | null): ChatMessage
     draftBlock(input.right.label, input.right.text),
     input.preferences ? `Предпочтения (самообучение):\n${input.preferences}` : "",
     error
-      ? `Прошлая попытка невалидна: ${error}\nВерни строго JSON {"winner":"<label>","justification":"..."}.`
-      : 'Верни строго JSON {"winner":"<label победителя>","justification":"обоснование"}.',
+      ? `Прошлая попытка невалидна: ${error}\nВерни строго JSON {"winner":"${input.left.label}" или "${input.right.label}","justification":"..."} — в winner укажи ровно одну цифру без слов и пояснений.`
+      : `Верни строго JSON {"winner":"${input.left.label}" или "${input.right.label}","justification":"обоснование"} — в winner укажи ровно одну цифру (label победителя), без слова «Драфт» и пояснений.`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -85,7 +79,7 @@ export async function runJudgeStep(
         cost: llm.cost ?? 0,
       };
     }
-    lastError = "Ответ не содержит корректный JSON с winner (label одного из драфтов) и justification.";
+    lastError = `Ответ не содержит корректный JSON с winner (строго одна цифра: "${left.label}" или "${right.label}") и justification.`;
     console.warn(
       `[judge] шаг ${stepNumber}, попытка ${attempt}: невалидный вердикт — ${llm.text.slice(0, 500)}`,
     );

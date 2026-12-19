@@ -7,7 +7,6 @@ import {
 import type { AssembledPrompt, GenerationInput, PromptSection } from "../types/generation.types";
 import {
   bundleSection,
-  fewShotSection,
   outputSection,
   roleSection,
   staticSection,
@@ -17,7 +16,6 @@ export function buildSections(files: Map<string, string>, input: GenerationInput
   const byId: Record<string, PromptSection> = {
     "00": roleSection(input),
     "01": bundleSection(input),
-    "08": fewShotSection(),
     "09": outputSection(),
   };
 

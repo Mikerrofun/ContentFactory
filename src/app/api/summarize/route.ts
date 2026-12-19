@@ -1,11 +1,11 @@
 // POST /api/summarize — микро-summary текста для фронта (блок Judge).
 // Фича фронта: самодостаточна, НЕ входит в основную систему (реестр моделей/генерацию).
-// Модель и провайдер прибиты здесь (хардкод): GLM-5.3-flash на wafer/us → relace/fp4.
+// Модель и провайдер прибиты здесь (хардкод): GLM-5.3-flash на wafer/us → pareto-inference/nvfp4.
 // В БД ничего не пишет — чистый stateless-вызов LLM через общий SSE-транспорт.
 import { chatText } from "@/shared/lib/llm";
 
 const MODEL = "z-ai/glm-5.3-flash";
-const PROVIDER = { order: ["wafer/us", "relace/fp4"], allow_fallbacks: false };
+const PROVIDER = { order: ["wafer/us", "pareto-inference/nvfp4"], allow_fallbacks: false };
 const MAX_INPUT_CHARS = 6000;
 const MAX_TOKENS = 200;
 const TIMEOUT_MS = 30000;

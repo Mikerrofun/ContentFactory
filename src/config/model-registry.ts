@@ -8,7 +8,7 @@
 
 // Маршрут к провайдеру OpenRouter (provider-объект запроса).
 export interface ProviderRoute {
-  // Список слагов провайдеров в порядке попытки (напр. ["wafer/us", "relace/fp4"]).
+  // Список слагов провайдеров в порядке попытки (напр. ["wafer/us", "pareto-inference/nvfp4"]).
   order: string[];
   // false → только из order, без ухода на других (дорогих) провайдеров.
   allow_fallbacks: boolean;
@@ -50,7 +50,7 @@ const DEEPSEEK: ModelSpec = {
 };
 const GLM: ModelSpec = {
   model: "z-ai/glm-5.3-flash",
-  provider: { order: ["wafer/us", "relace/fp4"], allow_fallbacks: false },
+  provider: { order: ["wafer/us", "pareto-inference/nvfp4"], allow_fallbacks: false },
 };
 // Inkling 2 Small: fallback аналитика (primary там DeepSeek 1214). Дешёвый маршрут primeintellect/flex
 // ($0.075/$0.25 за 1M; контекст 1M, response_format поддержан у flex/fp4/cloudflare).
