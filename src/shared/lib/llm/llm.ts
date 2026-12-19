@@ -13,7 +13,7 @@ import { ReasoningLoopError } from "./reasoning-loop";
 
 // Этапы, которые переключаются на Google AI Studio при профиле прогона "gemini".
 // Все остальные этапы (и любые запуски без фронта) всегда работают на штатном OpenRouter.
-const GEMINI_PROFILE_CASES = new Set<ModelCase>(["drafts", "analyst", "synthesizer"]);
+const GEMINI_PROFILE_CASES = new Set<ModelCase>(["drafts", "analyst", "synthesizer", "regenerator"]);
 const GEMINI_PROFILE_MODELS = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash"] as const;
 // Для Google thinking-моделей: thinking-токены делят общий лимит max_tokens с текстом ответа
 // и не стримятся в delta.reasoning, поэтому держим минимум 64k и увеличенный TTFT (только ветка gemini).

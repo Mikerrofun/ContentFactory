@@ -10,6 +10,7 @@ export type StepId =
   | "judge"
   | "title"
   | "validation"
+  | "regeneration"
   | "final";
 
 export type StepStatus = "pending" | "active" | "done" | "error";
@@ -242,6 +243,7 @@ export interface SynthesizedIssueView {
   claimId?: string;
   checkers: string[];
   severity: CheckerIssueSeverity;
+  agreedByBoth?: boolean;
   sourceIds: string[];
   reason: string;
 }
@@ -326,7 +328,47 @@ export interface ValidationData {
   subSteps: Record<ValidationStepId, ValidationSubStepView>;
 }
 
-export type StepCosts = Partial<Record<"eval" | "cleaned" | "drafts" | "judge" | "title" | "validation", number>>;
+export type RegenerationStatus = "done" | "skipped" | "failed";
+export type RegenerationMode = "surgical" | "deep";
+export type RegenerationFetchState = "idle" | "loading" | "loaded" | "error";
+
+export interface RegenerationParagraphDiffView {
+  index: number;
+  status: "unchanged" | "modified" | "added" | "removed";
+  before: string | null;
+  after: string | null;
+}
+
+export interface RegenerationDiffView {
+  paragraphs: RegenerationParagraphDiffView[];
+  changedParagraphs: number;
+  totalParagraphs: number;
+  editRatio: number;
+  lenBefore: number;
+  lenAfter: number;
+  antiCountBefore: number;
+  antiCountAfter: number;
+  usedFiles: PromptFileRef[];
+}
+
+export interface RegenerationData {
+  status: RegenerationStatus;
+  mode: RegenerationMode | null;
+  usedFullBundle: boolean;
+  oldText: string | null;
+  regeneratedText: string | null;
+  diff: RegenerationDiffView | null;
+  bestExampleIds: string[];
+  model: string | null;
+  promptVersion: string | null;
+  cost: number | null;
+  hasText: boolean;
+  error: string | null;
+  fetchState: RegenerationFetchState;
+  fetchError: string | null;
+}
+
+export type StepCosts = Partial<Record<"eval" | "cleaned" | "drafts" | "judge" | "title" | "validation" | "regeneration", number>>;
 
 export type StepDataMap = {
   bundle: BundleData;
@@ -337,6 +379,7 @@ export type StepDataMap = {
   judge: JudgeData;
   title: TitleData;
   validation: ValidationData;
+  regeneration: RegenerationData;
   final: FinalData;
 };
 
@@ -383,6 +426,15 @@ export type SSEEvent =
       step: ValidationStepId;
       status: "started" | "done" | "error";
       error?: string | null;
+    }
+  | {
+      type: "regenerated";
+      runId: string;
+      status: RegenerationStatus;
+      mode: RegenerationMode | null;
+      model: string | null;
+      hasText: boolean;
+      error: string | null;
     }
   | ({ type: "done"; runId: string } & FinalData)
   | { type: "error"; runId: string; step: string; message: string };

@@ -1,0 +1,97 @@
+// Подготовка входа перегенерации: выбор режима (surgical/deep) и условная подача бандла/якоря.
+import { splitAnchorFromBundle } from "@/shared/lib/prompt-sections";
+import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
+import type { ValidationVerdict } from "@/features/validation/Validation/steps/checkers/verdict";
+import type { SynthesizedIssue } from "@/features/validation/Validation/steps/synthesizer/types";
+import { REGENERATOR_DEEP_ISSUES_THRESHOLD } from "../config/regeneration.config";
+import type {
+  BestExample,
+  PreparedRegenerationInput,
+  RegenerationContextKind,
+  RegenerationMode,
+} from "../types/regeneration.types";
+
+export function hasGroundednessIssues(issues: readonly SynthesizedIssue[]): boolean {
+  return issues.some((issue) => issue.checkers.includes("groundedness"));
+}
+
+export function selectRegenerationMode(
+  verdict: ValidationVerdict | null,
+  issues: readonly SynthesizedIssue[],
+): RegenerationMode {
+  if (verdict === "fail") return "deep";
+
+  const seriousCount = issues.filter(
+    (i) => i.severity === "high" || i.severity === "medium" || i.agreedByBoth,
+  ).length;
+  if (seriousCount >= REGENERATOR_DEEP_ISSUES_THRESHOLD) return "deep";
+
+  const hasMediumStructure = issues.some(
+    (i) => i.checkers.includes("structure") && i.severity === "medium",
+  );
+  if (hasMediumStructure) return "deep";
+
+  const hasHighAiTells = issues.some(
+    (i) => i.checkers.includes("ai_tells") && i.severity === "high",
+  );
+  if (hasHighAiTells) return "deep";
+
+  return "surgical";
+}
+
+export function prepareRegenerationInput(params: {
+  pillar: Pillar;
+  topic: string | null;
+  format: string | null;
+  oldText: string;
+  verdict: ValidationVerdict | null;
+  issues: SynthesizedIssue[];
+  bundleContext?: string | null;
+  bestExamples: BestExample[];
+}): PreparedRegenerationInput {
+  // Сохраняем исходный список замечаний синтезатора как есть (сверху вниз P1 -> Pn),
+  // без искусственной переклассификации.
+  const issues = [...params.issues];
+  const groundedness = hasGroundednessIssues(issues);
+  const mode = selectRegenerationMode(params.verdict, issues);
+  const needsFullBundle = groundedness || mode === "deep";
+
+  const trimmedBundle = params.bundleContext?.trim() ?? "";
+  let contextKind: RegenerationContextKind = "none";
+  let contextText: string | null = null;
+  let usedFullBundle = false;
+
+  if (trimmedBundle) {
+    if (needsFullBundle) {
+      contextKind = "full";
+      contextText = trimmedBundle;
+      usedFullBundle = true;
+    } else {
+      const { anchorPrefix } = splitAnchorFromBundle(trimmedBundle);
+      if (anchorPrefix.trim()) {
+        contextKind = "anchor";
+        contextText = anchorPrefix.trim();
+        usedFullBundle = false;
+      } else {
+        // Если маркеры якоря в бандле отсутствуют, безопаснее отдать бандл целиком, чем потерять фактуру.
+        contextKind = "full";
+        contextText = trimmedBundle;
+        usedFullBundle = true;
+      }
+    }
+  }
+
+  return {
+    pillar: params.pillar,
+    topic: params.topic,
+    format: params.format,
+    oldText: params.oldText,
+    mode,
+    hasGroundednessIssues: groundedness,
+    usedFullBundle,
+    contextKind,
+    contextText,
+    issues,
+    bestExamples: params.bestExamples,
+  };
+}

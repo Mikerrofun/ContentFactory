@@ -30,24 +30,24 @@ enum CanPublish {
 }
 
 model Chunk {
-  id            String        @id @default(cuid())
-  type          ChunkType
-  text          String
-  sourcePath    String?
-  sourceUrl     String?
-  createdAt     DateTime      @default(now())
+  id         String    @id @default(cuid())
+  type       ChunkType
+  text       String
+  sourcePath String?
+  sourceUrl  String?
+  createdAt  DateTime  @default(now())
 
   // общие поля износа/использования
-  depletion     Float         @default(0)
-  bundleHits    Int           @default(0)
-  useCount      Int           @default(0)
-  lastUsedAt    DateTime?
+  depletion  Float     @default(0)
+  bundleHits Int       @default(0)
+  useCount   Int       @default(0)
+  lastUsedAt DateTime?
 
   // type-specific (единая схема + JSONB под тип)
-  topic         String?
-  facts         Json?
+  topic          String?
+  facts          Json?
   factEmbeddings Json?
-  factsUsed     Json?
+  factsUsed      Json?
 
   fearClosed    Json?
   cooldownUntil DateTime?
@@ -55,28 +55,28 @@ model Chunk {
   pillar        Json?
   markers       Json?
   closingType   String?
-  isHumanFinal  Boolean       @default(false)
+  isHumanFinal  Boolean   @default(false)
 
-  format        String?
-  whyItWorks    Json?
-  structure     Json?
+  format           String?
+  whyItWorks       Json?
+  structure        Json?
   patternsToBorrow Json?
-  doNotCopy     Json?
+  doNotCopy        Json?
 
-  chunkEmbedding  Unsupported("vector(4096)")?
-  embeddingHash   String?
-  embeddingModel  String?
-  embeddingDims   Int?
+  chunkEmbedding Unsupported("vector(4096)")?
+  embeddingHash  String?
+  embeddingModel String?
+  embeddingDims  Int?
 
   allowedContext String?
-  forbidden     Json?
-  numberValue   String?
-  period        String?
-  canPublish    CanPublish?
+  forbidden      Json?
+  numberValue    String?
+  period         String?
+  canPublish     CanPublish?
 
-  fearType      Int?
-  phrase        String?
-  emotion       String?
+  fearType Int?
+  phrase   String?
+  emotion  String?
 
   // LLM-заполнение (кто/когда/чем заполнял поля) — для воспроизводимости эпизодов.
   llmProcessedAt   DateTime?
@@ -117,7 +117,7 @@ enum GeneratedPostStatus {
 }
 
 model Post {
-  id            String        @id @default(cuid())
+  id            String   @id @default(cuid())
   type          PostType
   topic         String?
   draft         String
@@ -129,10 +129,10 @@ model Post {
   promptVersion String?
   styleVersion  String?
   model         String?
-  chosen        Boolean       @default(false)
-  createdAt     DateTime      @default(now())
+  chosen        Boolean  @default(false)
+  createdAt     DateTime @default(now())
 
-  episodes      Episode[]
+  episodes Episode[]
 
   @@index([type, createdAt])
 }
@@ -152,42 +152,42 @@ enum RuleStatus {
 }
 
 model Rule {
-  id            String        @id @default(cuid())
-  text          String
-  scope         RuleScope
-  type          PostType?
-  support       Int           @default(0)
-  conflict      Int           @default(0)
-  weightDelta   Json?
-  version       Int           @default(1)
-  status        RuleStatus    @default(candidate)
+  id             String     @id @default(cuid())
+  text           String
+  scope          RuleScope
+  type           PostType?
+  support        Int        @default(0)
+  conflict       Int        @default(0)
+  weightDelta    Json?
+  version        Int        @default(1)
+  status         RuleStatus @default(candidate)
   sourceEpisodes Json?
-  createdAt     DateTime      @default(now())
+  createdAt      DateTime   @default(now())
 
   @@index([scope, status])
 }
 
 model Weight {
-  id            String        @id @default(cuid())
-  metric        String        @unique
-  value         Float
-  history       Json?
+  id      String @id @default(cuid())
+  metric  String @unique
+  value   Float
+  history Json?
 }
 
 model Episode {
-  id            String        @id @default(cuid())
-  postId        String
-  post          Post          @relation(fields: [postId], references: [id])
-  type          PostType
-  tactFlags     Json?
-  draft         String
-  final         String?
-  diff          Json?
-  choiceRank    Int?
+  id              String   @id @default(cuid())
+  postId          String
+  post            Post     @relation(fields: [postId], references: [id])
+  type            PostType
+  tactFlags       Json?
+  draft           String
+  final           String?
+  diff            Json?
+  choiceRank      Int?
   metricsSnapshot Json?
-  ruleVersions  Json?
-  weightVersions Json?
-  createdAt     DateTime      @default(now())
+  ruleVersions    Json?
+  weightVersions  Json?
+  createdAt       DateTime @default(now())
 
   @@index([postId])
 }
@@ -195,13 +195,13 @@ model Episode {
 // ─────────────────────────── БОТ / ИСТОЧНИКИ ───────────────────────────
 
 model Source {
-  id            String        @id @default(cuid())
-  telegramId    String?       @unique
-  rawText       String?
-  mediaFileId   String?
-  detectedType  ChunkType?
-  status        String        @default("received")
-  createdAt     DateTime      @default(now())
+  id           String     @id @default(cuid())
+  telegramId   String?    @unique
+  rawText      String?
+  mediaFileId  String?
+  detectedType ChunkType?
+  status       String     @default("received")
+  createdAt    DateTime   @default(now())
 
   @@index([status])
 }
@@ -234,10 +234,11 @@ model PipelineRun {
   updatedAt DateTime  @updatedAt
 
   // Дочерние артефакты (FK на детях: pipelineRunId → PipelineRun, ON DELETE CASCADE).
-  bundle     RetrievalBundle?
-  eval       EvalRun?
-  post       GeneratedPost?
-  validations ValidationRun[]
+  bundle        RetrievalBundle?
+  eval          EvalRun?
+  post          GeneratedPost?
+  validations   ValidationRun[]
+  regenerations RegenerationRun[]
 
   @@index([type, createdAt])
   @@index([anchorId])
@@ -333,21 +334,21 @@ model ValidationFiles {
 // Без promptVersion (промпт динамический) и без снимка бандла. Связь с Post не делаем.
 // Отходит от PipelineRun (FK); какие промпт-файлы использовались — в PromptFileUsage.
 model GeneratedPost {
-  id            String   @id @default(cuid())
-  pipelineRunId String?  @unique
-  type      PostType
-  anchorId  String?
-  topic     String?
-  format    String?
-  title     String
-  body      String
-  model     String
-  fallback  Boolean  @default(false)
+  id            String              @id @default(cuid())
+  pipelineRunId String?             @unique
+  type          PostType
+  anchorId      String?
+  topic         String?
+  format        String?
+  title         String
+  body          String
+  model         String
+  fallback      Boolean             @default(false)
   // Собранный промпт (G1, до чистки) и очищенный (G2, после чистильщика).
-  promptDraft String?
-  prompt      String?
-  status    GeneratedPostStatus @default(pending)
-  createdAt DateTime @default(now())
+  promptDraft   String?
+  prompt        String?
+  status        GeneratedPostStatus @default(pending)
+  createdAt     DateTime            @default(now())
 
   promptFiles PromptFileUsage[]
   draftJudge  DraftJudge?
@@ -362,12 +363,12 @@ model GeneratedPost {
 // Сравнение трёх черновиков тела: 3 драфта (JSON) + победитель + шаги сравнения.
 // Отходит от GeneratedPost (FK); версия правил судьи — из PromptGenerationsFiles.fileVersion.
 model DraftJudge {
-  id              String   @id @default(cuid())
-  generatedPostId String   @unique
+  id                String   @id @default(cuid())
+  generatedPostId   String   @unique
   promptFileVersion String
-  drafts          Json
-  winnerLabel     String
-  createdAt       DateTime @default(now())
+  drafts            Json
+  winnerLabel       String
+  createdAt         DateTime @default(now())
 
   generatedPost GeneratedPost    @relation(fields: [generatedPostId], references: [id], onDelete: Cascade)
   steps         DraftJudgeStep[]
@@ -375,12 +376,12 @@ model DraftJudge {
 
 // Один шаг сравнения двух драфтов (label left/right) → победитель + обоснование.
 model DraftJudgeStep {
-  id           String @id @default(cuid())
-  draftJudgeId String
-  step         Int
-  leftLabel    String
-  rightLabel   String
-  winnerLabel  String
+  id            String @id @default(cuid())
+  draftJudgeId  String
+  step          Int
+  leftLabel     String
+  rightLabel    String
+  winnerLabel   String
   justification String
 
   draftJudge DraftJudge @relation(fields: [draftJudgeId], references: [id], onDelete: Cascade)
@@ -426,10 +427,6 @@ model ValidationRun {
   checks          Json
   // Сборка всех заключений последним агентом (синтезатором).
   summary         Json?
-  editorText      String?
-  editorDiff      Json?
-  // Что сделали с правкой редактора: accepted | rolled_back | not_needed.
-  decision        String?
   // Итоговый вердикт считает код (не среднее): fail < 0.3 ≤ warn < 0.7 ≤ pass.
   verdict         Verdict?
   createdAt       DateTime @default(now())
@@ -443,19 +440,50 @@ model ValidationRun {
   @@index([createdAt])
 }
 
+// ─────────────────────── ПЕРЕГЕНЕРАЦИЯ (Этап 2.5) ───────────────────────
+
+// Один прогон перегенерации текста после валидации (1 проход).
+// Отдельная таблица этапа: хранит исходник G7, итоговый текст, кодовый diff и снапшот замечаний.
+model RegenerationRun {
+  id              String   @id @default(cuid())
+  pipelineRunId   String?
+  type            PostType
+  // Исход прогона: done | skipped | failed.
+  status          String
+  // Режим редактуры: surgical | deep (null при skipped/failed до выбора).
+  mode            String?
+  usedFullBundle  Boolean  @default(false)
+  oldText         String
+  regeneratedText String?
+  diff            Json?
+  inputIssues     Json
+  bestExampleIds  Json?
+  model           String?
+  promptVersion   String?
+  cost            Float?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  run PipelineRun? @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
+
+  @@index([type, createdAt])
+  @@index([pipelineRunId])
+  @@index([createdAt])
+}
+
 // Паспорт главного аналитика от эталонного чанка BEST (1:1, пишется батч-прогоном
 // до калибровки — ValidationPlan §2.1). inputHash: изменился текст чанка — паспорт
 // протух, пересчитываем. Профили по пилларам — производные из passports, не таблица.
 model BestPassport {
-  chunkId          String   @id
+  chunkId          String    @id
   text             String?
   inputHash        String
   passports        Json
   llmModel         String?
   llmPromptVersion String?
   llmProcessedAt   DateTime?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   chunk Chunk @relation(fields: [chunkId], references: [id], onDelete: Cascade)
 }

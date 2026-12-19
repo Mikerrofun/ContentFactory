@@ -79,6 +79,7 @@ export function prepareSynthesizerInput(text: string, checks: CheckerEntry[]): P
         charStart: loc.charStart,
         checkerId: entry.checkerId,
         severity: issue.severity,
+        agreedByBoth: Boolean(issue.agreedByBoth),
         ...(issue.claimId ? { claimId: issue.claimId } : {}),
         quote: issue.quote,
         reason: issue.reason,

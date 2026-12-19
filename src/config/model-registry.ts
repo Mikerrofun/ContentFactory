@@ -31,7 +31,7 @@ export interface CaseSpec {
 }
 
 // «Случаи» использования моделей в проекте.
-export type ModelCase = "chunking" | "retrieve" | "generation" | "drafts" | "cleaner" | "title" | "analyst" | "groundedness" | "groundedness_ensemble_b" | "compliance" | "voice_tone" | "ai_tells" | "structure" | "validation_ensemble_b" | "synthesizer";
+export type ModelCase = "chunking" | "retrieve" | "generation" | "drafts" | "cleaner" | "title" | "analyst" | "groundedness" | "groundedness_ensemble_b" | "compliance" | "voice_tone" | "ai_tells" | "structure" | "validation_ensemble_b" | "synthesizer" | "regenerator";
 
 // Рабочие модели (только прибитые провайдеры, allow_fallbacks:false).
 // DeepSeek V4.1 Flash 1214 — основная модель кейсов generation/drafts/title/cleaner/analyst/
@@ -104,6 +104,8 @@ export const MODEL_REGISTRY: Record<ModelCase, CaseSpec> = {
   validation_ensemble_b: { primary: GLM, fallback: INKLING, fallback2: DEEPSEEK },
   // Агент-синтезатор валидации: сводит замечания всех 5 чекеров без потерь в ValidationRun.summary.
   synthesizer: { primary: DEEPSEEK_1214, fallback: DEEPSEEK, fallback2: GLM },
+  // Перегенератор поста после валидации (1 проход редактуры).
+  regenerator: { primary: DEEPSEEK_1214, fallback: DEEPSEEK, fallback2: GLM },
 };
 
 // Спека кейса (primary + fallback).

@@ -5,6 +5,9 @@ export const STORAGE_KEY = "cf.pipeline-run.v1";
 
 export const MAX_RUNS = 3;
 
+export const REGEN_FETCH_ATTEMPTS = 3;
+export const REGEN_FETCH_RETRY_MS = 600;
+
 
 export const STEP_ORDER: StepId[] = [
   "bundle",
@@ -15,6 +18,7 @@ export const STEP_ORDER: StepId[] = [
   "judge",
   "title",
   "validation",
+  "regeneration",
   "final",
 ];
 
@@ -27,6 +31,7 @@ export const STEP_LABELS: Record<StepId, string> = {
   judge: "Judge · G4/G5",
   title: "Title · G6",
   validation: "Validation",
+  regeneration: "Regeneration",
   final: "Final · G7",
 };
 

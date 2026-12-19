@@ -41,6 +41,7 @@
 | `structure` | Чекер structure валидации (структурная целостность хода мысли, warn-only, без бандла) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | — |
 | `validation_ensemble_b` | Слот B (Прогон 2) x2-ансамбля всех 5 чекеров валидации | `z-ai/glm-5.3-flash` (`wafer/us`, `pareto-inference/nvfp4`) | `thinkingmachines/inkling-2-small` (`primeintellect/flex`, `primeintellect/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) |
 | `synthesizer` | Агент-синтезатор валидации (сводка всех 5 чекеров в `ValidationRun.summary`) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `pareto-inference/nvfp4`) |
+| `regenerator` | Перегенерация поста после валидации (1 проход редактуры) | `deepseek/deepseek-v4.1-flash-1214` (`anyscale`, `modelrun/fp4`) | `deepseek/deepseek-v4.1-flash-1017` (`sail-research`, `cohere`) | `z-ai/glm-5.3-flash` (`wafer/us`, `pareto-inference/nvfp4`) |
 
 > Кейс `compliance` заведён 14.12.2026 при реализации чекера (отдельный кейс по решению владельца: primary — новый DeepSeek 1214, fallback — прежний DeepSeek 1017; смена модели независимо от groundedness; см. `System/Validation/SubAgents/ComplianceAgent/ComplianceFeature.md`). Живых прогонов compliance пока не было; живые прогоны 14.12.2026 аналитик/groundedness фиксировали историчные модели (`thinkingmachines/inkling-2-small`, `deepseek/deepseek-v4.1-flash-1017`) — сверять по `ValidationRun.analysis[].model` / `checks[].model`.
 
@@ -52,7 +53,7 @@
 
 > Кейс `synthesizer` заведён при реализации агента-синтезатора (16.12.2026): primary — DeepSeek 1214, fallback — DeepSeek 1017, fallback2 — GLM 5.3 Flash (`temperature: 0`, `response_format: { type: "json_object" }`, `SYNTHESIZER_MAX_TOKENS = 128000`). Промпт `Validation_Synthesizer_Prompt` сидится в `ValidationFiles` без `Validation_SubAgents_Base_Prompt`.
 
-> **Профиль прогона `Base | Gemini` (18.12.2026):** на фронте (`RunLauncher`) перед запуском можно выбрать профиль `Gemini`. Через `AsyncLocalStorage` (`src/shared/lib/llm/model-profile-context.ts`) только 3 кейса — `drafts`, `analyst`, `synthesizer` — идут в Google AI Studio (`GEMINI_API_KEY`, `GEMINI_BASE_URL`) по цепочке `gemini-helium` → `gemini-4-hydrogen` → `gemini-3.8-flash` с обычными ретраями `withRetry`, системными `maxTokens`/`TTFT` и **без отката на OpenRouter** (если все недоступны — честная ошибка). Все остальные этапы и запуски бэкенда/CLI без фронта всегда идут на `Base` (`MODEL_REGISTRY`).
+> **Профиль прогона `Base | Gemini` (18.12.2026, обновлён 19.12.2026):** на фронте (`RunLauncher`) перед запуском можно выбрать профиль `Gemini`. Через `AsyncLocalStorage` (`src/shared/lib/llm/model-profile-context.ts`) 4 кейса — `drafts`, `analyst`, `synthesizer`, `regenerator` — идут в Google AI Studio (`GEMINI_API_KEY`, `GEMINI_BASE_URL`) по цепочке `gemini-helium` → `gemini-4-hydrogen` → `gemini-3.8-flash` с обычными ретраями `withRetry`, системными `maxTokens`/`TTFT` и **без отката на OpenRouter** (если все недоступны — честная ошибка). Все остальные этапы и запуски бэкенда/CLI без фронта всегда идут на `Base` (`MODEL_REGISTRY`).
 
 ## Вне реестра: `/api/summarize` (микро-summary для фронта)
 

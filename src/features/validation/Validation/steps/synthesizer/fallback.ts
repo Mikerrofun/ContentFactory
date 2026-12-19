@@ -63,12 +63,16 @@ export function buildFallbackSummary(
       }
     }
 
+    const agreedByBoth =
+      bucket.some((x) => x.agreedByBoth === true) || checkers.length >= 2;
+
     issues.push({
       paragraph: first.paragraph,
       quote: first.quote,
       ...(claimId ? { claimId } : {}),
       checkers,
       severity: maxSeverity,
+      agreedByBoth,
       sourceIds,
       reason: uniqueReasons.join("\n"),
     });

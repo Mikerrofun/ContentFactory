@@ -9,6 +9,7 @@ export interface SynthesizedIssue {
   claimId?: string;
   checkers: string[]; // уникальные чекеры-источники
   severity: Severity; // max severity из слитых замечаний
+  agreedByBoth: boolean; // подтверждено x2-ансамблем или >= 2 чекерами
   sourceIds: string[]; // ["I1", "I3"]
   reason: string; // самодостаточное объединённое описание без ссылок на номера правил
 }
@@ -41,6 +42,7 @@ export interface PreparedSynthesizerIssue {
   charStart: number; // позиция начала цитаты в исходном тексте
   checkerId: string;
   severity: Severity;
+  agreedByBoth?: boolean;
   claimId?: string;
   quote: string;
   reason: string;

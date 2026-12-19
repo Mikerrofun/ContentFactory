@@ -2,7 +2,7 @@
 import { setRunCosts } from "../model/store";
 import type { StepCosts } from "../model/types";
 
-const COST_KEYS = ["eval", "cleaned", "drafts", "judge", "title", "validation"] as const;
+const COST_KEYS = ["eval", "cleaned", "drafts", "judge", "title", "validation", "regeneration"] as const;
 
 function normalizeCosts(raw: unknown): StepCosts {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
