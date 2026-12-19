@@ -1,13 +1,14 @@
 "use client";
 // Карточка прогона из БД для /compare: те же блоки шагов, что и в живом дашборде,
 // но с локальным состоянием раскрытия (стор/localStorage не трогаем).
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { StepId } from "../../model/types";
 import type { CompareRun } from "../../model/from-db";
 import { formatCost, STEP_ORDER, sumStepCosts } from "../../config";
-import { nextPaint } from "../../lib/download";
+import { formatRunDump, formatStepDump, type RunDumpExtras } from "../../lib/run-dump";
 import { Badge } from "../common/Badge";
 import { DownloadButton } from "../common/DownloadButton";
+import { DumpPayload } from "../common/DumpPayload";
 import { StepBlock } from "../StepBlock";
 import { BundleBlock } from "../blocks/BundleBlock";
 import { EvalBlock } from "../blocks/EvalBlock";
@@ -68,21 +69,34 @@ export function CompareRunCard({
   const st = dbStatusMeta(run.dbStatus);
   const anchorLabel = run.anchor?.topic?.trim() ? run.anchor.topic : null;
 
-  // Скачивание карточки: раскрыть всё → перерисовка → restore.
-  const prepareCardCopy = async () => {
-    const prev = expanded;
-    const all = {} as Record<StepId, boolean>;
-    for (const stepId of STEP_ORDER) all[stepId] = true;
-    setExpanded(all);
-    await nextPaint();
-    return () => setExpanded(prev);
-  };
+  // Полные дампы для скачивания: к RunState добавляем то, что есть только в
+  // compare-модели (дата, статус БД, якорь, промпты G1/G2 из БД).
+  const extras = useMemo<RunDumpExtras>(
+    () => ({
+      createdAt: run.createdAt,
+      dbStatus: run.dbStatus,
+      topic: run.topic,
+      format: run.format,
+      postStatus: run.postStatus,
+      anchor: run.anchor,
+      promptDraft: run.promptDraft,
+      prompt: run.prompt,
+    }),
+    [run],
+  );
+  const runDump = useMemo(() => formatRunDump(state, extras), [state, extras]);
+  const stepDumps = useMemo(() => {
+    const out = {} as Record<StepId, string>;
+    for (const stepId of STEP_ORDER) out[stepId] = formatStepDump(state, stepId, extras);
+    return out;
+  }, [state, extras]);
 
   return (
     <div
       data-run={state.runId}
       className="flex h-full flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-[var(--shadow-card)]"
     >
+      <DumpPayload kind="run" text={runDump} />
       <div className="border-b border-line bg-gradient-to-b from-primary-softer/80 to-transparent px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -118,9 +132,9 @@ export function CompareRunCard({
             <span data-copy-skip>
               <DownloadButton
                 target={`[data-run="${state.runId}"]`}
+                dumpKind="run"
                 label="скачать карточку"
                 ariaLabel="Скачать данные карточки файлом"
-                prepare={prepareCardCopy}
               />
             </span>
           </div>
@@ -145,6 +159,7 @@ export function CompareRunCard({
             cost={state.costs?.[stepId as keyof typeof state.costs]}
             expanded={!!expanded[stepId]}
             onToggle={() => setExpanded((prev) => ({ ...prev, [stepId]: !prev[stepId] }))}
+            dumpText={stepDumps[stepId]}
           >
             {renderBody(run, stepId)}
           </StepBlock>

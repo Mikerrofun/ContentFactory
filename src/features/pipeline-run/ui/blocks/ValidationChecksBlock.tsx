@@ -49,6 +49,7 @@ export function CheckerDetails({
           `отброшено цитат: ${check.droppedQuotes ?? "—"}`,
           `round ${check.round}`,
           ...(check.promptVersion ? [`промпт v${check.promptVersion}`] : []),
+          ...(check.basePromptVersion ? [`base-промпт v${check.basePromptVersion}`] : []),
           `найдено замечаний: ${issues.length}`,
         ].map((item) => (
           <span
@@ -59,6 +60,21 @@ export function CheckerDetails({
           </span>
         ))}
       </div>
+
+      {check.error ? <Badge tone="red">ошибка чекера: {check.error}</Badge> : null}
+
+      {check.metrics && Object.keys(check.metrics).length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {Object.entries(check.metrics).map(([key, value]) => (
+            <span
+              key={key}
+              className="rounded-md bg-surface-2 px-2 py-1 text-[11px] tabular-nums text-ink-2"
+            >
+              {key}: {value}
+            </span>
+          ))}
+        </div>
+      ) : null}
 
       {issues.length === 0 ? (
         <div className="px-1 text-xs text-ink-3">находок нет</div>

@@ -87,6 +87,9 @@ export interface CompareRun {
   anchor: RunFromDb["anchor"];
   createdAt: string;
   dbStatus: string;
+  topic: string | null;
+  format: string | null;
+  postStatus: string | null;
   promptDraft: string | null;
   prompt: string | null;
 }
@@ -325,6 +328,9 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
     anchor: raw.anchor,
     createdAt: raw.createdAt,
     dbStatus: raw.status,
+    topic: raw.topic,
+    format: raw.format,
+    postStatus: raw.post?.status ?? null,
     promptDraft: raw.post?.promptDraft ?? null,
     prompt: raw.post?.prompt ?? null,
   };

@@ -95,15 +95,14 @@ export function hasLiveSubSteps(data: ValidationData): boolean {
 
 // Справочное среднее арифметическое score по чекерам (строго для UI-витрины,
 // на серверный вердикт ValidationRun.verdict не влияет).
-// У CheckerConclusionView нет поля error (невалидные/упавшие чеки отсекаются в normalizeChecks),
-// а для живых subSteps дополнительно проверяем sub.error == null.
+// Упавшие чеки (error != null) и чеки без score в среднее не входят.
 export function computeAverageCheckerScore(data: ValidationData): number | null {
   const checks = data.checks ?? [];
   const scores: number[] = [];
 
   if (checks.length > 0) {
     for (const check of checks) {
-      if (typeof check.score === "number" && Number.isFinite(check.score)) {
+      if (check.error == null && typeof check.score === "number" && Number.isFinite(check.score)) {
         scores.push(check.score);
       }
     }
@@ -114,6 +113,7 @@ export function computeAverageCheckerScore(data: ValidationData): number | null 
       if (
         sub?.status === "done" &&
         sub.error == null &&
+        sub.check?.error == null &&
         typeof sub.check?.score === "number" &&
         Number.isFinite(sub.check.score)
       ) {

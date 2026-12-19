@@ -37,15 +37,17 @@ function normalizeVerdict(raw: unknown): ValidationVerdict | null {
 
 function normalizeChecks(raw: unknown): CheckerConclusionView[] {
   return asRecordArray(raw).flatMap((check) => {
-    if (
-      typeof check.checkerId !== "string" ||
-      typeof check.score !== "number" ||
-      !Number.isFinite(check.score) ||
-      check.score < 0 ||
-      check.score > 1
-    ) {
-      return [];
-    }
+    // Заключение чекера не выбрасываем из-за score: даже без оценки (score=null)
+    // это валидатор с моделью/ценой/находками, и он должен попасть в дамп.
+    if (typeof check.checkerId !== "string") return [];
+
+    const score =
+      typeof check.score === "number" &&
+      Number.isFinite(check.score) &&
+      check.score >= 0 &&
+      check.score <= 1
+        ? check.score
+        : null;
 
     const issues = asRecordArray(check.issues).flatMap((issue) => {
       const severity = issue.severity;
@@ -66,10 +68,17 @@ function normalizeChecks(raw: unknown): CheckerConclusionView[] {
       }];
     });
 
+    const metrics: Record<string, number> = {};
+    if (isRecord(check.metrics)) {
+      for (const [key, value] of Object.entries(check.metrics)) {
+        if (typeof value === "number" && Number.isFinite(value)) metrics[key] = value;
+      }
+    }
+
     return [{
       checkerId: check.checkerId,
       round: asNumber(check.round),
-      score: check.score,
+      score,
       issues,
       model: typeof check.model === "string" ? check.model : null,
       cost: typeof check.cost === "number" && Number.isFinite(check.cost) ? check.cost : null,
@@ -79,6 +88,9 @@ function normalizeChecks(raw: unknown): CheckerConclusionView[] {
           ? check.droppedQuotes
           : null,
       promptVersion: typeof check.promptVersion === "string" ? check.promptVersion : null,
+      basePromptVersion: typeof check.basePromptVersion === "string" ? check.basePromptVersion : null,
+      metrics: Object.keys(metrics).length > 0 ? metrics : null,
+      error: typeof check.error === "string" ? check.error : null,
     }];
   });
 }

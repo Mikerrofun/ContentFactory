@@ -227,13 +227,18 @@ export interface CheckerIssueView {
 export interface CheckerConclusionView {
   checkerId: string;
   round: number;
-  score: number;
+  score: number | null;
   issues: CheckerIssueView[];
   model: string | null;
   cost: number | null;
   attempts: number | null;
   droppedQuotes: number | null;
   promptVersion: string | null;
+  // Поля из ValidationRun.checks[] (CheckerEntry), которые UI не показывает,
+  // но они есть в БД и должны попадать в скачиваемый дамп.
+  basePromptVersion?: string | null;
+  metrics?: Record<string, number> | null;
+  error?: string | null;
 }
 
 export interface SynthesizedIssueView {

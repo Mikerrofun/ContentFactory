@@ -73,8 +73,22 @@ export const DOWNLOAD_SCRIPT = `(function () {
     setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
   }
 
-  function download(scope) {
-    var text = blockText(scope);
+  // Полный дамп из DumpPayload (JSON-строка в <script data-download-text>);
+  // нет дампа (старый снапшот) — читаем видимый текст из DOM.
+  function embedded(scope, kind) {
+    var el = scope.querySelector('[data-download-text="' + kind + '"]');
+    if (!el) return null;
+    try {
+      var parsed = JSON.parse(el.textContent || "");
+      return typeof parsed === "string" ? parsed : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function download(scope, kind) {
+    var text = embedded(scope, kind);
+    if (text == null) text = blockText(scope);
     var base = fileName(scope);
     return gzip(text).then(function (gz) {
       if (gz) save(gz, base + ".txt.gz");
@@ -96,10 +110,11 @@ export const DOWNLOAD_SCRIPT = `(function () {
     event.preventDefault();
 
     var target = button.getAttribute("data-download-target") || "[data-step]";
+    var kind = button.getAttribute("data-download-kind") || "step";
     var step = button.closest(target);
     if (!step) return;
 
-    download(step).then(function (ok) {
+    download(step, kind).then(function (ok) {
       flash(button, ok ? "скачано" : "не удалось");
     });
   });

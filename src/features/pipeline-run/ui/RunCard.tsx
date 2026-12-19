@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Info, X } from "lucide-react";
 import type { ExpandedState, RunState, StepId } from "../model/types";
 import { formatCost, MODE_LABELS, STEP_ORDER, sumStepCosts } from "../config";
-import { expandRun } from "../model/store";
 import { emptyValidationData } from "../model/validation-steps";
-import { nextPaint } from "../lib/download";
+import { formatRunDump, formatStepDump } from "../lib/run-dump";
 import { Badge } from "./common/Badge";
 import { DownloadButton } from "./common/DownloadButton";
+import { DumpPayload } from "./common/DumpPayload";
 import { StepBlock } from "./StepBlock";
 import { BundleBlock } from "./blocks/BundleBlock";
 import { EvalBlock } from "./blocks/EvalBlock";
@@ -103,18 +103,21 @@ export function RunCard({
   const runExp = expanded[run.runId] ?? {};
   const st = RUN_STATUS[run.status];
 
-  // Скачивание карточки: раскрыть всё → перерисовка → restore.
-  const prepareCardCopy = async () => {
-    const restore = expandRun(run.runId);
-    await nextPaint();
-    return restore;
-  };
+  // Полные дампы для скачивания: собираются из данных, а не из DOM, поэтому
+  // в файл попадает всё, включая не показанные в UI поля.
+  const runDump = useMemo(() => formatRunDump(run), [run]);
+  const stepDumps = useMemo(() => {
+    const out = {} as Record<StepId, string>;
+    for (const stepId of STEP_ORDER) out[stepId] = formatStepDump(run, stepId);
+    return out;
+  }, [run]);
 
   return (
     <div
       data-run={run.runId}
       className="flex h-full flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-[var(--shadow-card)] transition-shadow duration-300 hover:shadow-[var(--shadow-lift)]"
     >
+      <DumpPayload kind="run" text={runDump} />
       <div className="border-b border-line bg-gradient-to-b from-primary-softer/80 to-transparent px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -140,9 +143,9 @@ export function RunCard({
               <span data-copy-skip>
                 <DownloadButton
                   target="[data-run]"
+                  dumpKind="run"
                   label="скачать карточку"
                   ariaLabel="Скачать данные карточки файлом"
-                  prepare={prepareCardCopy}
                 />
               </span>
               <button
@@ -172,6 +175,7 @@ export function RunCard({
             expanded={!!runExp[stepId]}
             onToggle={() => onToggle(stepId)}
             expandableWhileActive={stepId === "validation"}
+            dumpText={stepDumps[stepId]}
           >
             {renderBody(run, stepId)}
           </StepBlock>

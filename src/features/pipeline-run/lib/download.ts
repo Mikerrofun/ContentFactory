@@ -1,10 +1,19 @@
 // Скачивание данных блока файлом (.txt.gz).
-// Текст берём прямо из DOM (а не из данных стора), поэтому одинаково работает
-// и в живом дашборде, и в статичном HTML-снапшоте, где JS-состояния уже нет.
+// Основной источник — полный дамп, встроенный в DOM компонентом DumpPayload
+// (lib/run-dump.ts): в нём все поля данных, включая не показанные в UI. Если
+// дампа нет (старый снапшот), падаем на текст из DOM (blockText).
 // Логика продублирована в inline-скрипте снапшота (lib/download-script.ts) — при
 // правках держать их синхронными.
+import { decodeDumpText } from "./run-dump";
 
 const SKIP_SELECTOR = "[data-copy-skip]";
+
+export type DumpKind = "run" | "step";
+
+function embeddedText(scope: HTMLElement, kind: DumpKind): string | null {
+  const el = scope.querySelector<HTMLElement>(`[data-download-text="${kind}"]`);
+  return decodeDumpText(el?.textContent);
+}
 
 // Ждём два кадра отрисовки: после раскрытия шагов React должен успеть
 // перерисовать DOM, прежде чем мы прочитаем его текст.
@@ -84,8 +93,11 @@ export interface BlockDownload {
   compressed: boolean;
 }
 
-export async function downloadBlockFile(scope: HTMLElement): Promise<BlockDownload> {
-  const text = blockText(scope);
+export async function downloadBlockFile(
+  scope: HTMLElement,
+  kind: DumpKind = "step",
+): Promise<BlockDownload> {
+  const text = embeddedText(scope, kind) ?? blockText(scope);
   const base = blockFileName(scope);
   const gz = await gzipBlob(text);
   const blob = gz ?? new Blob([text], { type: "text/plain;charset=utf-8" });
