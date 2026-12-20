@@ -1,8 +1,6 @@
 // Промпт и допустимые значения для `case.fearClosed`. Справочник — целиком.
 import type { ChatMessage } from "../../lib/llm";
 
-export const FEAR_REFERENCE_PATH = "docs/Info_ForGeneration/Markers/fear_markers.md";
-
 // 7 страхов аудитории (см. llmContent.md §1).
 export const FEAR_VALUES = [1, 2, 3, 4, 5, 6, 7] as const;
 

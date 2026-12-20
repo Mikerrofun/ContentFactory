@@ -2,8 +2,6 @@
 import type { ChatMessage } from "../../lib/llm";
 import { EMOTION_VALUES } from "../config";
 
-export const FEAR_REFERENCE_PATH = "docs/Info_ForGeneration/Markers/fear_markers.md";
-
 // 7 страхов аудитории (нумерация совпадает с case.fearClosed).
 export const FEAR_VALUES = [1, 2, 3, 4, 5, 6, 7] as const;
 

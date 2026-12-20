@@ -10,13 +10,12 @@
 //   ... --limit=N              # обработать не более N (успех+падение; актуально без ID)
 // Падение одного чанка логируется и пропускается, батч продолжается. Проход последовательный.
 import "dotenv/config";
-import { readFileSync } from "node:fs";
 import { prisma } from "@/db/prisma";
+import { loadMarkerDictsFromDb } from "@/shared/lib/marker-dicts";
 import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
 import { ANALYST_MAX_TOKENS, ANALYST_STEP_TIMEOUT_MS } from "../Validation/config/validation.config";
 import { analyzeText } from "../Validation/steps/analyst";
 import { inputHash, upsertBestPassport } from "../lib/persist-validation";
-import { MARKER_REFERENCES } from "@/scripts/chunking/best/llm-validating/config";
 import { BODY_MARKER_RE } from "@/scripts/chunking/best/config";
 import { buildMarkerRules } from "@/scripts/chunking/lib/markers/regex-markers";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
@@ -87,12 +86,7 @@ function parseSelection(argv: string[]): Selection {
 
 async function main() {
   const sel = parseSelection(process.argv.slice(2));
-  const dicts = {
-    fear: readFileSync(MARKER_REFERENCES.fear, "utf8"),
-    bio: readFileSync(MARKER_REFERENCES.bio, "utf8"),
-    emotional: readFileSync(MARKER_REFERENCES.emotional, "utf8"),
-    anti: readFileSync(MARKER_REFERENCES.anti, "utf8"),
-  };
+  const dicts = await loadMarkerDictsFromDb();
   const rules = buildMarkerRules(dicts);
 
   const chunks = await prisma.chunk.findMany({

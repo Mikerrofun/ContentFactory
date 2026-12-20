@@ -1,9 +1,8 @@
-// Загрузчики данных для этапа перегенерации из БД и словарей маркеров.
-import { readFileSync } from "node:fs";
+// Загрузчики данных для этапа перегенерации из БД (единственный источник истины).
 import { prisma } from "@/db/prisma";
+import { loadMarkerDictsFromDb } from "@/shared/lib/marker-dicts";
 import { loadGuardrails } from "@/features/validation/Validation/steps/checkers/compliance/input";
 import { BODY_MARKER_RE } from "@/scripts/chunking/best/config";
-import { MARKER_REFERENCES } from "@/scripts/chunking/best/llm-validating/config";
 import { buildMarkerRules, type MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
 import { REGENERATION_PROMPT_FILE, REGENERATOR_BEST_EXAMPLE_IDS } from "../config/regeneration.config";
 import type { BestExample } from "../types/regeneration.types";
@@ -68,11 +67,6 @@ export async function loadBestExamples(
 }
 
 export async function loadRegenerationMarkerRules(): Promise<MarkerRule[]> {
-  const dicts = {
-    fear: readFileSync(MARKER_REFERENCES.fear, "utf8"),
-    bio: readFileSync(MARKER_REFERENCES.bio, "utf8"),
-    emotional: readFileSync(MARKER_REFERENCES.emotional, "utf8"),
-    anti: readFileSync(MARKER_REFERENCES.anti, "utf8"),
-  };
+  const dicts = await loadMarkerDictsFromDb();
   return buildMarkerRules(dicts);
 }

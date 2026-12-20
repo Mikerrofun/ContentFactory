@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { loadMarkerDictsFromDb } from "../../../../shared/lib/marker-dicts";
 import { RETRY_DEFAULTS } from "../../../../shared/lib/net/with-retry";
 import { readChunkTree } from "../../lib/fs";
 import {
@@ -8,20 +8,11 @@ import {
   writeLlmReport,
 } from "../../lib/llm";
 import type { BestChunk, BestMarkers } from "../../lib/types";
-import { BEST_MAX_TOKENS, MARKER_REFERENCES, SCHEME_REFERENCE, buildBestMessages } from "./config";
+import { BEST_MAX_TOKENS, SCHEME_REFERENCE, buildBestMessages } from "./config";
 import { getChunksMissing, updateBestFields } from "./store";
 import { validateBestAnswer } from "./validate";
 import type { BestRunOptions, BestRunResult, Dicts, FillOutcome, LlmChunkRow } from "./types";
 import { LLM_PROMPT_VERSION } from "../../lib/llm";
-
-function loadDicts(): Dicts {
-  return {
-    fear: readFileSync(MARKER_REFERENCES.fear, "utf8"),
-    bio: readFileSync(MARKER_REFERENCES.bio, "utf8"),
-    emotional: readFileSync(MARKER_REFERENCES.emotional, "utf8"),
-    anti: readFileSync(MARKER_REFERENCES.anti, "utf8"),
-  };
-}
 
 function dictsToReference(dicts: Dicts): string {
   return (Object.keys(dicts) as Array<keyof BestMarkers>)
@@ -49,7 +40,7 @@ async function fillOne(row: LlmChunkRow, reference: string, markersReference: st
 
 export async function runBestLLM(opts: BestRunOptions): Promise<BestRunResult> {
   const reference = SCHEME_REFERENCE;
-  const dicts = loadDicts();
+  const dicts = await loadMarkerDictsFromDb();
   const markersReference = dictsToReference(dicts);
 
   let rows: LlmChunkRow[] = opts.apply

@@ -9,7 +9,7 @@ import { RETRY_DEFAULTS } from "@/shared/lib/net/with-retry";
 import { CLEANER_MAX_TOKENS, cleanerLossRatio } from "../../config/generation.config";
 import { applyDiffBlocks } from "./applicator";
 import { parseDiffBlocks } from "./diff";
-import { checkGuard } from "./guard";
+import { checkGuard, checkInvariants } from "./guard";
 import {
   extractBundleSectionBody,
   loadCleanerPrompt,
@@ -19,7 +19,7 @@ import {
 } from "./input";
 import { buildCleanerMessages } from "./prompt";
 import { assertEvalContext } from "./types";
-import type { CleanerDeps, CleanerResult, EvalContext } from "./types";
+import type { CleanerDeps, CleanerResult, DiffBlock, EvalContext } from "./types";
 
 export async function cleanPrompt(
   generatedPostId: string,
@@ -43,17 +43,21 @@ export async function cleanPrompt(
   const { anchorPrefix, editableBundle } = splitBundleBody(bundleBody);
   const readOnlyAnchor = anchorContext?.trim() || anchorPrefix.trim() || undefined;
 
+  let workingBundle = editableBundle;
+  let allApplied: DiffBlock[] = [];
+  let pendingRejected: DiffBlock[] | undefined;
   let lastError: string | null = null;
   let lastDiff: string | null = null;
 
   for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
     const messages = buildCleanerMessages({
       anchorContext: readOnlyAnchor,
-      bundleBody: editableBundle,
+      bundleBody: workingBundle,
       evalContext,
       cleanerPrompt,
       error: lastError,
       lastDiff,
+      rejectedBlocks: pendingRejected,
     });
     let raw: string;
     try {
@@ -64,40 +68,62 @@ export async function cleanPrompt(
       // После исчерпания попыток cleaner откатится к assembled (ok=false).
       lastError = (e as Error).message.slice(0, 300);
       lastDiff = null;
+      pendingRejected = undefined;
       continue;
     }
 
     const blocks = parseDiffBlocks(raw);
-    const { text: cleanedBundle, rejected, applied } = applyDiffBlocks(editableBundle, blocks);
+    const { text: cleanedBundle, rejected, applied, rejectedBlocks } = applyDiffBlocks(workingBundle, blocks);
+    // Суммарные инварианты (якорь, длина <=30%, уникальные числа <=12%, пустые [ID]-заголовки)
+    // всегда проверяются против ИСХОДНОГО editableBundle, чтобы потери не накапливались между ретраями.
+    const invariants = checkInvariants(editableBundle, cleanedBundle);
     const guard = checkGuard(editableBundle, cleanedBundle, rejected, blocks.length);
     console.log(
-      `[cleaner] попытка ${attempt}: rawLen=${raw.length} blocks=${blocks.length} applied=${applied.length} rejected=${rejected} guardOk=${guard.ok}${guard.reason ? ` reason=${guard.reason}` : ""}`,
+      `[cleaner] попытка ${attempt}: rawLen=${raw.length} blocks=${blocks.length} applied=${applied.length} rejected=${rejected} savedApplied=${allApplied.length} guardOk=${guard.ok}${guard.reason ? ` reason=${guard.reason}` : ""}`,
     );
 
     // Ослабление: NO_CHANGES/пустой diff при шуме в EvalKit — не успех, а проваленная
-    // попытка: модель обязана вернуть хотя бы блоки по reasoning. Иначе cleaner молча
-    // пропускает дубли, которые судья уже нашёл (видели в логе out=10 chars).
+    // попытка (если до этого ещё не было применено валидных блоков).
     const m = evalContext.metrics;
     const evalHasNoise = m.noise <= 1 || m.coherence <= 1;
-    if (guard.ok && blocks.length === 0 && evalHasNoise) {
+    if (guard.ok && blocks.length === 0 && allApplied.length === 0 && evalHasNoise) {
       lastError = `модель вернула NO_CHANGES/пустой diff, хотя EvalKit указал шум (noise=${m.noise}, coherence=${m.coherence}, reasoning: ${evalContext.reasoning.noise}). Верни конкретные SEARCH/REPLACE блоки по дублям из reasoning: повторяющийся абзац — SEARCH целиком, REPLACE пусто.`;
       lastDiff = raw;
+      pendingRejected = undefined;
       console.warn(`[cleaner] пустой diff при шуме eval — повторная попытка ${attempt + 1}`);
       continue;
     }
 
     if (guard.ok) {
+      allApplied = [...allApplied, ...applied];
       const fullCleanedBody = anchorPrefix + cleanedBundle;
       return {
         text: spliceBundleSectionBody(assembled, fullCleanedBody),
         ok: true,
-        blocks: applied,
+        blocks: allApplied,
         percent: cleanerLossRatio(bundleBody, fullCleanedBody),
         version,
         maxTokens: CLEANER_MAX_TOKENS,
       };
     }
 
+    // Stateful-ретрай: если содержательные инварианты против исходного editableBundle ПРОШЛИ,
+    // а провалилась только доля rejected (100% или >= 30%), сохраняем валидно применённые блоки
+    // в workingBundle и в следующей попытке отдаём модели уже обновлённый бандл + только rejectedBlocks.
+    if (invariants.ok && rejectedBlocks.length > 0) {
+      if (applied.length > 0) {
+        workingBundle = cleanedBundle;
+        allApplied = [...allApplied, ...applied];
+      }
+      pendingRejected = rejectedBlocks;
+      lastError = guard.reason ?? "слишком высокая доля несовпавших SEARCH-блоков";
+      lastDiff = null;
+      continue;
+    }
+
+    // Провал содержательного инварианта (якорь/длина/цифры/пустой заголовок):
+    // не фиксируем сломанные правки — workingBundle остаётся на последнем валидном состоянии.
+    pendingRejected = undefined;
     lastError = guard.reason ?? "очистка не прошла guard";
     lastDiff = raw;
   }

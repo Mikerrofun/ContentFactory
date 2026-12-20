@@ -1,11 +1,10 @@
 // Regex-проход по маркерам: tsx src/scripts/chunking/markers-regex.ts [best] [--apply] [--force] [--limit N]
 // Заполняет `best.markers` детерминированно по 4 словарям — там, где LLM вернула пустоту.
 import "dotenv/config";
-import { readFileSync } from "node:fs";
+import { loadMarkerDictsFromDb } from "../../shared/lib/marker-dicts";
 import { prisma } from "../../db/prisma";
-import { buildMarkerRules, detectMarkers, isEmptyMarkers, type MarkerDicts } from "./lib/markers";
+import { buildMarkerRules, detectMarkers, isEmptyMarkers } from "./lib/markers";
 import { REGEX_PROMPT_VERSION, writeLlmReport } from "./lib/llm";
-import { MARKER_REFERENCES } from "./best/llm-validating/config";
 import { getChunksMissingMarkers, updateMarkers } from "./best/llm-validating/store";
 
 const APPLY = process.argv.includes("--apply");
@@ -20,17 +19,8 @@ function readFlagValue(argv: string[], name: string): number {
 }
 const LIMIT = readFlagValue(process.argv.slice(2), "--limit");
 
-function loadDicts(): MarkerDicts {
-  return {
-    fear: readFileSync(MARKER_REFERENCES.fear, "utf8"),
-    bio: readFileSync(MARKER_REFERENCES.bio, "utf8"),
-    emotional: readFileSync(MARKER_REFERENCES.emotional, "utf8"),
-    anti: readFileSync(MARKER_REFERENCES.anti, "utf8"),
-  };
-}
-
 async function main() {
-  const rules = buildMarkerRules(loadDicts());
+  const rules = buildMarkerRules(await loadMarkerDictsFromDb());
   console.log(`[markers] правил извлечено: ${rules.length}`);
   console.log(`[markers] режим: ${APPLY ? "APPLY (запись в БД)" : "dry-run"}${FORCE ? " + force" : ""}`);
 

@@ -3,8 +3,8 @@
 // (и дублируется SSE-сигналом validation_step), в конце дописываются финальные analysis/checks/verdict/summary.
 // Ошибки шага: вызывающий код (pipeline) изолирует в своём try/catch; здесь — честный throw
 // после дедлайна/ретраев, чтобы пайплайн мог залогировать и продолжить с неизменным G7.
-import { readFileSync } from "node:fs";
 import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
+import { loadMarkerDictsFromDb } from "@/shared/lib/marker-dicts";
 import {
   saveValidationRun,
   startValidationRun,
@@ -40,19 +40,13 @@ import { computeFinalVerdict } from "./steps/checkers/verdict";
 import { synthesizeValidation, type ValidationSummary } from "./steps/synthesizer";
 import type { CheckerEntry } from "./steps/checkers/types";
 import { computePassportMetrics } from "./steps/analyst/metrics";
-import { MARKER_REFERENCES } from "@/scripts/chunking/best/llm-validating/config";
 import { buildMarkerRules, type MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
 import type { AnalysisEntry, RunValidationInput, RunValidationOutput, ValidationDeps } from "./types/validation-flow.types";
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
 
-// Дефолт: четыре словаря по MARKER_REFERENCES (пути из чанкинга не дублируем).
+// Дефолт: четыре словаря из БД PromptGenerationsFiles (единственный источник истины).
 async function defaultLoadMarkerRules(): Promise<MarkerRule[]> {
-  const dicts = {
-    fear: readFileSync(MARKER_REFERENCES.fear, "utf8"),
-    bio: readFileSync(MARKER_REFERENCES.bio, "utf8"),
-    emotional: readFileSync(MARKER_REFERENCES.emotional, "utf8"),
-    anti: readFileSync(MARKER_REFERENCES.anti, "utf8"),
-  };
+  const dicts = await loadMarkerDictsFromDb();
   return buildMarkerRules(dicts);
 }
 

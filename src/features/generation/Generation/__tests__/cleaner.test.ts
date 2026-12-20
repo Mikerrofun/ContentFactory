@@ -425,3 +425,204 @@ test("checkGuard: markdown-подзаголовок без [ID] не счита�
   assert.equal(gFail.ok, false);
   assert.match(gFail.reason ?? "", /без тела/);
 });
+
+test("checkGuard: порог rejected >= 30% (включая малый total)", () => {
+  const body = extractBundleSectionBody(assembled);
+  // 1 из 3 (33%) → fail
+  const g1of3 = checkGuard(body, body, 1, 3);
+  assert.equal(g1of3.ok, false);
+  assert.match(g1of3.reason ?? "", /отклонено 1 из 3/);
+
+  // 3 из 10 (30%) → fail
+  const g3of10 = checkGuard(body, body, 3, 10);
+  assert.equal(g3of10.ok, false);
+  assert.match(g3of10.reason ?? "", /отклонено 3 из 10/);
+
+  // 2 из 10 (20%) → ok
+  assert.equal(checkGuard(body, body, 2, 10).ok, true);
+});
+
+test("applyDiffBlocks: возвращает rejectedBlocks с несовпавшими блоками", () => {
+  const blocks = [
+    { search: "Факт: 42 клиента", replace: "Факт: 42 клиента (ок)" },
+    { search: "несуществующий кусок", replace: "x" },
+  ];
+  const res = applyDiffBlocks("Факт: 42 клиента, 7 страхов.", blocks);
+  assert.equal(res.applied.length, 1);
+  assert.equal(res.rejected, 1);
+  assert.equal(res.rejectedBlocks.length, 1);
+  assert.equal(res.rejectedBlocks[0].search, "несуществующий кусок");
+});
+
+test("cleanPrompt: stateful-ретрай при >=30% rejected сохраняет применённые блоки и передаёт только несовпавшие", async () => {
+  const origBundle = [
+    '<section id="01" source="bundle">',
+    "Повтор раз.",
+    "Повтор два.",
+    "Третий дубль на месте.",
+    "Основная фактура: 42 клиента, 7 страхов, 100 000 руб, 200 заявок, 300 звонков, 400 писем, 500 отзывов, 600 продаж, 700 просмотров, 800 часов.",
+    "</section>",
+  ].join("\n");
+
+  let call = 0;
+  let retryPromptSawUpdatedBundle = false;
+  let retryPromptSawOnlyRejected = false;
+  const chat: ChatFn = async (messages) => {
+    call += 1;
+    const userMsg = messages[messages.length - 1].content;
+    if (call === 1) {
+      return {
+        text: [
+          "<<<<<<< SEARCH",
+          "Повтор раз.",
+          "=======",
+          ">>>>>>> REPLACE",
+          "<<<<<<< SEARCH",
+          "Повтор два.",
+          "=======",
+          ">>>>>>> REPLACE",
+          "<<<<<<< SEARCH",
+          "Третий дубль с опечаткой.",
+          "=======",
+          ">>>>>>> REPLACE",
+        ].join("\n"),
+        model: "m",
+        fallback: false,
+      };
+    }
+    retryPromptSawUpdatedBundle = !userMsg.includes("Повтор раз.") && !userMsg.includes("Повтор два.");
+    retryPromptSawOnlyRejected =
+      userMsg.includes("Третий дубль с опечаткой.") &&
+      !userMsg.includes("Блок 2 (не совпал)");
+    return {
+      text: ["<<<<<<< SEARCH", "Третий дубль на месте.", "=======", ">>>>>>> REPLACE"].join("\n"),
+      model: "m",
+      fallback: false,
+    };
+  };
+
+  const res = await cleanPrompt("id", chat, evalContext, {
+    loadPromptDraft: async () => origBundle,
+    loadCleanerPrompt: async () => ({ text: "micro", version: "v9" }),
+  });
+  assert.equal(call, 2);
+  assert.equal(retryPromptSawUpdatedBundle, true);
+  assert.equal(retryPromptSawOnlyRejected, true);
+  assert.equal(res.ok, true);
+  assert.equal(res.blocks?.length, 3);
+  assert.equal(res.text.includes("Повтор раз."), false);
+  assert.equal(res.text.includes("Повтор два."), false);
+  assert.equal(res.text.includes("Третий дубль на месте."), false);
+});
+
+test("cleanPrompt: stateful-ретрай + провал инварианта на 2-й попытке не портит сохранённое состояние", async () => {
+  const origBundle = [
+    '<section id="01" source="bundle">',
+    "Повтор раз.",
+    "Повтор два.",
+    "Третий дубль на месте.",
+    "Основная фактура: 42 клиента, 7 страхов, 100 000 руб, 200 заявок, 300 звонков, 400 писем, 500 отзывов.",
+    "</section>",
+  ].join("\n");
+
+  let call = 0;
+  const chat: ChatFn = async () => {
+    call += 1;
+    if (call === 1) {
+      return {
+        text: [
+          "<<<<<<< SEARCH",
+          "Повтор раз.",
+          "=======",
+          ">>>>>>> REPLACE",
+          "<<<<<<< SEARCH",
+          "Повтор два.",
+          "=======",
+          ">>>>>>> REPLACE",
+          "<<<<<<< SEARCH",
+          "Третий дубль с опечаткой.",
+          "=======",
+          ">>>>>>> REPLACE",
+        ].join("\n"),
+        model: "m",
+        fallback: false,
+      };
+    }
+    if (call === 2) {
+      // Попытка снести почти всё тело (нарушит lenDrop и numDrop).
+      return {
+        text: [
+          "<<<<<<< SEARCH",
+          "Основная фактура: 42 клиента, 7 страхов, 100 000 руб, 200 заявок, 300 звонков, 400 писем, 500 отзывов.",
+          "=======",
+          ">>>>>>> REPLACE",
+        ].join("\n"),
+        model: "m",
+        fallback: false,
+      };
+    }
+    // 3-я попытка чинит только пропущенный дубль — сохранённые 2 блока из попытки 1 на месте.
+    return {
+      text: ["<<<<<<< SEARCH", "Третий дубль на месте.", "=======", ">>>>>>> REPLACE"].join("\n"),
+      model: "m",
+      fallback: false,
+    };
+  };
+
+  const res = await cleanPrompt("id", chat, evalContext, {
+    loadPromptDraft: async () => origBundle,
+    loadCleanerPrompt: async () => ({ text: "micro", version: "v9" }),
+  });
+  assert.equal(call, 3);
+  assert.equal(res.ok, true);
+  assert.equal(res.blocks?.length, 3);
+  assert.ok(res.text.includes("42 клиента"));
+  assert.equal(res.text.includes("Повтор раз."), false);
+  assert.equal(res.text.includes("Третий дубль на месте."), false);
+});
+
+test("cleanPrompt: stateful-ретрай + NO_CHANGES на 2-й попытке сохраняет уже применённые блоки", async () => {
+  const origBundle = [
+    '<section id="01" source="bundle">',
+    "Повтор раз.",
+    "Повтор два.",
+    "Основная фактура: 42 клиента, 7 страхов, 100 000 руб, 200 заявок, 300 звонков, 400 писем, 500 отзывов, 600 продаж, 700 просмотров.",
+    "</section>",
+  ].join("\n");
+
+  let call = 0;
+  const chat: ChatFn = async () => {
+    call += 1;
+    if (call === 1) {
+      return {
+        text: [
+          "<<<<<<< SEARCH",
+          "Повтор раз.",
+          "=======",
+          ">>>>>>> REPLACE",
+          "<<<<<<< SEARCH",
+          "Повтор два.",
+          "=======",
+          ">>>>>>> REPLACE",
+          "<<<<<<< SEARCH",
+          "Несуществующий блок.",
+          "=======",
+          ">>>>>>> REPLACE",
+        ].join("\n"),
+        model: "m",
+        fallback: false,
+      };
+    }
+    return { text: "NO_CHANGES", model: "m", fallback: false };
+  };
+
+  const res = await cleanPrompt("id", chat, evalContext, {
+    loadPromptDraft: async () => origBundle,
+    loadCleanerPrompt: async () => ({ text: "micro", version: "v9" }),
+  });
+  assert.equal(call, 2);
+  assert.equal(res.ok, true);
+  assert.equal(res.blocks?.length, 2);
+  assert.equal(res.text.includes("Повтор раз."), false);
+  assert.equal(res.text.includes("Повтор два."), false);
+});

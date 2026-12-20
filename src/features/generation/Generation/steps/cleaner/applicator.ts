@@ -14,6 +14,7 @@ export function applyDiffBlocks(original: string, blocks: DiffBlock[]): ApplyRes
   let text = original;
   let rejected = 0;
   const applied: DiffBlock[] = [];
+  const rejectedBlocks: DiffBlock[] = [];
 
   for (const block of blocks) {
     const exact = text.indexOf(block.search);
@@ -21,6 +22,7 @@ export function applyDiffBlocks(original: string, blocks: DiffBlock[]): ApplyRes
 
     if (!hit) {
       rejected += 1;
+      rejectedBlocks.push(block);
       continue;
     }
 
@@ -28,5 +30,5 @@ export function applyDiffBlocks(original: string, blocks: DiffBlock[]): ApplyRes
     applied.push(block);
   }
 
-  return { text, rejected, applied };
+  return { text, rejected, applied, rejectedBlocks };
 }

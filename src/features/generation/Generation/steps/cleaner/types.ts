@@ -28,6 +28,7 @@ export interface ApplyResult {
   text: string; // промпт после применения блоков
   rejected: number; // сколько блоков не найдено/отклонено
   applied: DiffBlock[]; // реально применённые блоки
+  rejectedBlocks: DiffBlock[]; // ненайденные/отклонённые блоки (для адресного stateful-ретрая)
 }
 
 // Результат проверки guard.
@@ -71,11 +72,12 @@ export interface SplitBundleBody {
 
 export interface CleanerMessageInput {
   anchorContext?: string; // read-only контекст якоря (тема + текст якоря)
-  bundleBody: string; // редактируемая часть бандла (без якоря)
+  bundleBody: string; // редактируемая часть бандла (без якоря; при stateful-ретрае — уже обновлённая)
   evalContext: EvalContext;
   cleanerPrompt: string;
   error: string | null;
   lastDiff: string | null;
+  rejectedBlocks?: DiffBlock[]; // несовпавшие блоки при stateful-ретрае (уже применённые не передаём)
 }
 
 export type BuildCleanerMessages = (input: CleanerMessageInput) => ChatMessage[];

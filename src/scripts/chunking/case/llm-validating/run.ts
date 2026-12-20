@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { MARKER_DB_NAMES, loadPromptFileTextFromDb } from "../../../../shared/lib/marker-dicts";
 import { config } from "../../../../config/env";
 import { RETRY_DEFAULTS, withRetry } from "../../../../shared/lib/net/with-retry";
 import { readChunkTree } from "../../lib/fs";
@@ -10,7 +10,7 @@ import {
   writeLlmReport,
 } from "../../lib/llm";
 import type { CaseChunk } from "../../lib/types";
-import { FEAR_REFERENCE_PATH, buildCaseMessages } from "./config";
+import { buildCaseMessages } from "./config";
 import { LLM_PROMPT_VERSION } from "../../lib/llm";
 import { getChunksMissing, patchCaseJson, updateCaseFields } from "./store";
 import { validateCaseAnswer } from "./validate";
@@ -40,7 +40,7 @@ async function fillOne(row: LlmChunkRow, reference: string): Promise<FillOutcome
 }
 
 export async function runCaseLLM(opts: CaseRunOptions): Promise<CaseRunResult> {
-  const reference = readFileSync(FEAR_REFERENCE_PATH, "utf8");
+  const reference = await loadPromptFileTextFromDb(MARKER_DB_NAMES.fear);
   let rows: LlmChunkRow[] = opts.apply
     ? await getChunksMissing(opts.force)
     : readChunkTree<CaseChunk>("case")

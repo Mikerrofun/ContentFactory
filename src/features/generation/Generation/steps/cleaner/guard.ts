@@ -6,7 +6,11 @@
 // «пустышка» хуже отсутствия блока (модель видит маркер донора и пустоту).
 import { ANCHOR_MARKERS, BLOCK_HEADER_ID_REGEX } from "@/shared/config/prompt-format.config";
 import { numberTokens } from "@/shared/lib/number-tokens";
-import { CLEANER_MAX_DIGIT_DROP, CLEANER_MAX_LEN_DROP } from "../../config/generation.config";
+import {
+  CLEANER_MAX_DIGIT_DROP,
+  CLEANER_MAX_LEN_DROP,
+  CLEANER_MAX_REJECT_RATIO,
+} from "../../config/generation.config";
 import type { GuardResult } from "./types";
 
 function extractAnchorSpan(text: string): string | null {
@@ -34,17 +38,14 @@ function blockHeadersWithBody(text: string): string[] {
   return noBody;
 }
 
-export function checkGuard(original: string, cleaned: string, rejected: number, total: number): GuardResult {
+// Содержательные инварианты бандла (без проверки доли rejected):
+// якорь байт-в-байт, длина <= 30% потери, уникальные числа <= 12% потери, без пустых [ID]-заголовков.
+export function checkInvariants(original: string, cleaned: string): GuardResult {
   // Страховка на случай прямого вызова с текстом, содержащим маркеры якоря:
   // якорь и его маркеры должны остаться байт-в-байт исходными.
   const origAnchor = extractAnchorSpan(original);
   if (origAnchor !== null && extractAnchorSpan(cleaned) !== origAnchor) {
     return { ok: false, reason: "якорь изменён или повреждён — редактировать якорь запрещено" };
-  }
-
-  // Если модель вернула непустые блоки, но НИ ОДИН не совпал с текстом бандла — попытка провалена.
-  if (total > 0 && rejected === total) {
-    return { ok: false, reason: "ни один SEARCH-блок не совпал с текстом бандла" };
   }
 
   const origLen = original.length;
@@ -83,4 +84,30 @@ export function checkGuard(original: string, cleaned: string, rejected: number, 
   }
 
   return { ok: true };
+}
+
+export function checkGuard(original: string, cleaned: string, rejected: number, total: number): GuardResult {
+  // Страховка якоря проверяется первой, чтобы повреждение якоря всегда имело приоритет в ошибке.
+  const origAnchor = extractAnchorSpan(original);
+  if (origAnchor !== null && extractAnchorSpan(cleaned) !== origAnchor) {
+    return { ok: false, reason: "якорь изменён или повреждён — редактировать якорь запрещено" };
+  }
+
+  // Если модель вернула непустые блоки, но НИ ОДИН не совпал с текстом бандла — попытка провалена.
+  if (total > 0 && rejected === total) {
+    return { ok: false, reason: "ни один SEARCH-блок не совпал с текстом бандла" };
+  }
+
+  // Если отклонено >= 30% SEARCH-блоков (при любом total > 0) — попытка провалена, нужен ретрай.
+  if (total > 0) {
+    const rejectRatio = rejected / total;
+    if (rejectRatio >= CLEANER_MAX_REJECT_RATIO) {
+      return {
+        ok: false,
+        reason: `отклонено ${rejected} из ${total} SEARCH-блоков (${pct(rejectRatio)}) — порог ${pct(CLEANER_MAX_REJECT_RATIO)}`,
+      };
+    }
+  }
+
+  return checkInvariants(original, cleaned);
 }

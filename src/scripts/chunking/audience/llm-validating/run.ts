@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { MARKER_DB_NAMES, loadPromptFileTextFromDb } from "../../../../shared/lib/marker-dicts";
 import { RETRY_DEFAULTS } from "../../../../shared/lib/net/with-retry";
 import { readChunkTree } from "../../lib/fs";
 import {
@@ -8,7 +8,7 @@ import {
   writeLlmReport,
 } from "../../lib/llm";
 import type { AudienceChunk } from "../../lib/types";
-import { FEAR_REFERENCE_PATH, buildAudienceMessages } from "./config";
+import { buildAudienceMessages } from "./config";
 import { LLM_PROMPT_VERSION } from "../../lib/llm";
 import { getChunksMissing, updateAudienceMeta } from "./store";
 import { validateAudienceAnswer } from "./validate";
@@ -32,7 +32,7 @@ async function fillOne(row: LlmChunkRow, reference: string): Promise<FillOutcome
 }
 
 export async function runAudienceLLM(opts: AudienceRunOptions): Promise<AudienceRunResult> {
-  const reference = readFileSync(FEAR_REFERENCE_PATH, "utf8");
+  const reference = await loadPromptFileTextFromDb(MARKER_DB_NAMES.fear);
   let rows: LlmChunkRow[] = opts.apply
     ? await getChunksMissing(opts.force)
     : readChunkTree<AudienceChunk>("audience")

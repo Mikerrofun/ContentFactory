@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 20.12.2026): 195 `.md` в `docs/` (1 `PROJECT_MAP.md` + 38 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 156 индивидуальных файлов, перечисленных по точным путям в §2–§11).
+Покрытие (пересчёт 20.12.2026): 190 `.md` в `docs/` (1 `PROJECT_MAP.md` + 38 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 151 индивидуальных файлов, перечисленных по точным путям в §2–§11).
 
 ## 0. Легенда типов
 
@@ -44,9 +44,9 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (157 строк, без служебного `.gitkeep`):
-✅ Актуально 10 · ✅ Реализован 19 · ⚠️ Частично устарело 48 · ⚠️ Частично реализован 15 ·
-❌ Устарело 7 · 📋 Не реализован 4 · 🗄 Архив 17 · 📦 37.
+Сводка аудита по строкам таблиц §2–§11 (152 строки, без служебного `.gitkeep`):
+✅ Актуально 10 · ✅ Реализован 19 · ⚠️ Частично устарело 44 · ⚠️ Частично реализован 15 ·
+❌ Устарело 7 · 📋 Не реализован 4 · 🗄 Архив 17 · 📦 36.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
 
@@ -329,7 +329,7 @@ docs/
 | `Facts:Case:Best/BEST.md` | Контент | 📦 Сырьё/промпт в коде | — | `best` (64 эталона на диске, бывш. voice; читатель — `best/config.ts`). |
 | `Facts:Case:Best/SWIPES.md` | Контент | 📦 Сырьё/промпт в коде | — | `swipe` (56 шаблонов; читатель — `swipe/config.ts`). |
 | `Facts:Case:Best/AUDIENCE.md` | Контент | 📦 Сырьё/промпт в коде | — | `audience` (банк языка 40–65, 7 страхов; читатель — `audience/config.ts`). |
-| `Facts:Case:Best/TOPICS.md` | Контент | 📦 Сырьё/промпт в коде | — | Справочник тем для `knowledge.topic` (`knowledge/config.ts` TOPIC_REFERENCE_PATH); отцеплен от Body `SECTION_SOURCES` (остаётся в `seed-prompt-files.ts`). |
+| `Facts:Case:Best/TOPICS.md` | Контент | 📦 Сырьё/промпт в коде | — | Справочник тем для `knowledge.topic` (`knowledge/config.ts` TOPIC_REFERENCE_PATH); отцеплен от Body `SECTION_SOURCES` и убран из `seed-prompt-files.ts`. |
 | `Facts:Case:Best/PILLARS.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | 4 пиллара + примеры стиля (абстракции подачи, без буквенных форматов); сидится в промпты (`seed-prompt-files.ts`), чанкер не читает. |
 | `Facts:Case:Best/VOICE.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | Голос автора и ориентиры подачи (без линейных S-схем); сид; чанкинг-энричмент best этот файл не читает — справочник S-схем захардкожен в `src/scripts/chunking/best/llm-validating/config.ts`. |
 | `Facts:Case:Best/STANDARD.md` | Промпт/правила | 📦 Сырьё/промпт в коде | — | Стандарты оформления; сидится (`seed-prompt-files.ts`). |
@@ -337,19 +337,18 @@ docs/
 
 ### Промпты/правила — `Info_ForGeneration/` (сидятся в БД; без изменений)
 
-Сид-списки: `src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts` (21 файл → `PromptGenerationsFiles`, из них 17 в `Info_ForGeneration/` + 4 в `Facts:Case:Best/`) и `src/features/validation/scripts/seed-validation-files.ts` (8 файлов → `ValidationFiles`).
+Сид-списки: `src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts` (18 файлов → `PromptGenerationsFiles`, из них 14 в `Info_ForGeneration/` + 4 в `Facts:Case:Best/`) и `src/features/validation/scripts/seed-validation-files.ts` (8 файлов → `ValidationFiles`).
 
 | Файл | Тип | Актуальность/реализация | Что устарело | Сидится |
 |---|---|---|---|---|
-| `Info_ForGeneration/CONTENT_LEVELS.md` | Промпт | 📦 Сырьё/промпт в коде | — | сидится в `PromptGenerationsFiles`, отцеплен от Body `SECTION_SOURCES` (L1–L4 Ханта) |
 | `Info_ForGeneration/LESSONS.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`v3`, 19.12.2026: 7 канонических правил L1–L7) |
 | `Info_ForGeneration/VOICE_FINGERPRINT.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`v3`, 19.12.2026: голос, 18 правил) |
 | `Info_ForGeneration/STYLE_TRANSLATION.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`v3`, 19.12.2026: словарь AI→Пузат) |
-| `Info_ForGeneration/PRODUCT_FACTS.md` | Контент | 📦 Сырьё/промпт в коде | — | источник чанкинга `fact` (`fact/chunk.ts`); сидится в `PromptGenerationsFiles`, отцеплен от Body `SECTION_SOURCES` |
+| `Info_ForGeneration/PRODUCT_FACTS.md` | Контент | 📦 Сырьё/промпт в коде | — | источник чанкинга `fact` (`fact/chunk.ts`); отцеплен от Body `SECTION_SOURCES` и убран из `seed-prompt-files.ts` |
 | `Info_ForGeneration/title-examples.md` | Контент | 📦 Сырьё/промпт в коде | парсер пишет в `Skills/title-examples.md` (файла нет), сид читает эту версию | да (⚠️ парсер по умолчанию пишет в `Skills/title-examples.md` — копирование вручную) |
 | `Info_ForGeneration/Generation_Judge_Rules.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`v3`, 19.12.2026: судья G5, 10 правил) |
 | `Info_ForGeneration/Generation_Cleaner_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles` v9: cleaner G2, SEARCH/REPLACE, read-only якорь) |
-| `Info_ForGeneration/Regeneration_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles` v1, 19.12.2026: перегенератор после валидации, 1 проход, `surgical`/`deep`, `agreedByBoth`/`severity`, XML `<regenerated_post>`) |
+| `Info_ForGeneration/Regeneration_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | правки 20.12 (удаление пустого финала + запрет дежурных SMM-вопросов) ещё не пересижены в БД | да (`PromptGenerationsFiles` v1, 19.12.2026: перегенератор после валидации, 1 проход, `surgical`/`deep`, `agreedByBoth`/`severity`, XML `<regenerated_post>`) |
 | `Info_ForGeneration/Validation_Analyst_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`ValidationFiles` v6, 20.12.2026: главный аналитик валидации — только тело без заголовка, правила V3/V4 по `suspicious[]` и местоимениям; числа-метрики досчитывает код; сид — `seed-validation-files.ts`) |
 | `Info_ForGeneration/Validation_Groundedness_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`ValidationFiles`, пересид V4 18.12.2026: чекер `groundedness`, сверка `claims[]` с бандлом, без `suspicious[]` и `score`; base-промт прибавляется рантаймом; сид — `seed-validation-files.ts`) |
 | `Info_ForGeneration/Validation_Compliance_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`ValidationFiles`, пересид V4 18.12.2026: чекер `compliance`, красные линии `GUARDRAILS` §1, неявные обещания, расширенное окно контекста, условный `suspicious[]`; base-промт + полный `GUARDRAILS` прибавляются рантаймом; сид — `seed-validation-files.ts`) |
@@ -360,15 +359,11 @@ docs/
 | `Info_ForGeneration/Validation_Synthesizer_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`ValidationFiles`, пересид V4 18.12.2026: синтезатор замечаний 5 чекеров без потери обоснований и без меток `[Модель B]: `, иерархия приоритетов, Loss-Check `sourceIds[]`, без `Validation_SubAgents_Base_Prompt`; сид — `seed-validation-files.ts`) |
 | `Info_ForGeneration/Markers/biomarkers.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`v2`, 19.12.2026: био-маркеры для Body секции `07` и словаря regex-маркеров; отцеплен от Title `TITLE_STATIC_SOURCES`) |
 | `Info_ForGeneration/Markers/emotional_markers.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (эмоциональные маркеры; словарь regex-маркеров) |
-| `Info_ForGeneration/Markers/fear_markers.md` | Промпт | 📦 Сырьё/промпт в коде | — | словарь regex-маркеров закрытия 7 страхов (`case.fearClosed`/`audience.fearType`); сидится в `PromptGenerationsFiles`, отцеплен от Body `SECTION_SOURCES` |
+| `Info_ForGeneration/Markers/fear_markers.md` | Промпт | 📦 Сырьё/промпт в коде | — | словарь regex-маркеров закрытия 7 страхов (`case.fearClosed`/`audience.fearType`, `regeneration` diff-маркеры — читается из БД `PromptGenerationsFiles` через `marker-dicts.ts`); отцеплен от Body `SECTION_SOURCES` |
 | `Info_ForGeneration/Markers/anti_markers.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (анти-маркеры; словарь regex; также статика title) |
 | `Info_ForGeneration/Skills/SKILL.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (Humanizer v4) |
 | `Info_ForGeneration/Skills/copy-writing-principles.md` | Промпт | 📦 Сырьё/промпт в коде | — | да |
 | `Info_ForGeneration/Skills/SKILL(Title_generation).md` | Промпт | 📦 Сырьё/промпт в коде | — | да (title-скилл) |
-| `Info_ForGeneration/Skills/SKILL(copy-writing).md` | Промпт (агентный) | ⚠️ Частично устарело | не сидится и не читается кодом (сидится `copy-writing-principles.md`) | нет — не в seed-списке, кодом не используется (сидится другой файл — `copy-writing-principles.md`) |
-| `Info_ForGeneration/Skills/SKILL(copy-editing).md` | Промпт (агентный) | ⚠️ Частично устарело | не сидится и не читается кодом | нет — не в seed-списке, кодом не используется |
-| `Info_ForGeneration/Skills/SKILL(angel-finder).md` | Промпт (агентный) | ⚠️ Частично устарело | не сидится и не читается кодом | нет — не в seed-списке, кодом не используется (имя: `angel` = Angle Finder) |
-| `Info_ForGeneration/Skills/SKILL(complience-checker).md` | Промпт (агентный) | ⚠️ Частично устарело | не сидится и не читается кодом | нет — не в seed-списке, кодом не используется (опечатка `complience` в имени сохранена) |
 
 ### Данные для ручной чистки промптов
 
@@ -413,7 +408,7 @@ docs/
 - **17 метрик / 5 тактов:** старая спека Этапов 2–4 (plan-only, заменена валидацией V4 + перегенерацией; в коде — только retrieval-eval шкалы 0–3). Актуальный контур: аналитик (паспорт без заголовка) → 5 чекеров в x2-ансамбле со Span-Overlap и кодовыми `score`/`verdict` (`0.75`/`0.35`) → синтезатор (`ValidationRun.summary` + `agreedByBoth`) → `computeFinalVerdict` → 1-проходный `Regeneration` (`RegenerationRun`, `surgical`/`deep`, Pre-Flight Guards, LCS-diff). См. `System/Calibration/CalibrationV4/CalibrationSystemV4Feature.md` и `System/Peregeneration/feature/PeregenerationFeature.md`.
 - **Retrieval v6:** recall → rrf → depletion → mmr → rerank → assemble; бюджет 50k токенов.
 - **Generation (G1–G5, G7) + Pipeline:** `bundle → eval → assemble → cleaner(diff) → multi×3 → judge×2 → persist body → validation → regeneration → title (по finalBody) → final`; статусы `GeneratedPost`: `assembled→cleaned→drafted→judged→done/failed` (`titled` в enum не используется). См. `System/Pipeline/feature/PipelineStepsFeature.md`.
-- **Промпт:** 9 секций (`02..07` статика в начале под KV-кэш, затем `00`, `01`, `09`; пустая `08` удалена), 12 активных файлов Body и 5 файлов статики Title из БД `PromptGenerationsFiles` (`seed-prompt-files.ts`, 21 файл); 8 промптов валидации — в `ValidationFiles` (`seed-validation-files.ts`).
+- **Промпт:** 9 секций (`02..07` статика в начале под KV-кэш, затем `00`, `01`, `09`; пустая `08` удалена), 12 активных файлов Body и 5 файлов статики Title из БД `PromptGenerationsFiles` (`seed-prompt-files.ts`, 18 файлов); 8 промптов валидации — в `ValidationFiles` (`seed-validation-files.ts`).
 - **Модели:** реестр `src/config/model-registry.ts` (16 кейсов, per-case primary/fallback/fallback2, прибитый провайдер) + профиль `Base | Gemini` (4 кейса `drafts`/`analyst`/`synthesizer`/`regenerator` через Google AI Studio, `model-profile-context.ts`).
 - **Стек:** Next.js 16, React 19, Prisma 7, Supabase/Neon + pgvector, grammY, прямой SSE-fetch (OpenRouter + Google AI Studio), Zod, tsx.
 - **БД/миграции:** Supabase через пулер 6543; приложение — `@prisma/adapter-pg` (`src/db/prisma.ts`), Prisma CLI по пулеру висит — миграции только ручным протоколом (SQL локально → `pg` → регистрация); см. `DB_MIGRATIONS.md`.
