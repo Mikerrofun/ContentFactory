@@ -1,4 +1,4 @@
-// G5. Один шаг сравнения двух драфтов: basePrompt + rules + left/right (+ t/инструкция) → winner+justification.
+// G5. Один шаг сравнения двух драфтов: basePrompt + rules + left/right (+ t/инструкция) → justification+winner.
 // Порядок пары случайный (шафл в index.ts); шаг 2 = победитель шага 1 vs оставшийся.
 // Прошлые ошибки (невалидный JSON) передаём в следующий user-message.
 import { RETRY_DEFAULTS } from "@/shared/lib/net/with-retry";
@@ -8,8 +8,8 @@ import type { JudgeStepInput } from "./types";
 import type { JudgeStepRecord } from "./types";
 
 interface RawVerdict {
-  winner?: string;
   justification?: string;
+  winner?: string;
 }
 
 function parseVerdict(raw: string): { winner: string; justification: string } | null {
@@ -44,8 +44,8 @@ function buildMessages(input: JudgeStepInput, error: string | null): ChatMessage
     draftBlock(input.right.label, input.right.text),
     input.preferences ? `Предпочтения (самообучение):\n${input.preferences}` : "",
     error
-      ? `Прошлая попытка невалидна: ${error}\nВерни строго JSON {"winner":"${input.left.label}" или "${input.right.label}","justification":"..."} — в winner укажи ровно одну цифру без слов и пояснений.`
-      : `Верни строго JSON {"winner":"${input.left.label}" или "${input.right.label}","justification":"обоснование"} — в winner укажи ровно одну цифру (label победителя), без слова «Драфт» и пояснений.`,
+      ? `Прошлая попытка невалидна: ${error}\nВерни строго JSON {"justification":"...","winner":"${input.left.label}" или "${input.right.label}"} — сначала разбор, в последнем поле winner укажи ровно одну цифру без слов и пояснений.`
+      : `Верни строго JSON {"justification":"обоснование","winner":"${input.left.label}" или "${input.right.label}"} — сначала разбор, в последнем поле winner укажи ровно одну цифру (label победителя), без слова «Драфт» и пояснений.`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -79,7 +79,7 @@ export async function runJudgeStep(
         cost: llm.cost ?? 0,
       };
     }
-    lastError = `Ответ не содержит корректный JSON с winner (строго одна цифра: "${left.label}" или "${right.label}") и justification.`;
+    lastError = `Ответ не содержит корректный JSON с justification и winner (строго одна цифра: "${left.label}" или "${right.label}").`;
     console.warn(
       `[judge] шаг ${stepNumber}, попытка ${attempt}: невалидный вердикт — ${llm.text.slice(0, 500)}`,
     );

@@ -348,7 +348,7 @@ docs/
 | `Info_ForGeneration/STYLE_TRANSLATION.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`v3`, 19.12.2026: словарь AI→Пузат) |
 | `Info_ForGeneration/PRODUCT_FACTS.md` | Контент | 📦 Сырьё/промпт в коде | — | источник чанкинга `fact` (`fact/chunk.ts`); отцеплен от Body `SECTION_SOURCES` и убран из `seed-prompt-files.ts` |
 | `Info_ForGeneration/title-examples.md` | Контент | 📦 Сырьё/промпт в коде | парсер пишет в `Skills/title-examples.md` (файла нет), сид читает эту версию | да (⚠️ парсер по умолчанию пишет в `Skills/title-examples.md` — копирование вручную) |
-| `Info_ForGeneration/Generation_Judge_Rules.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`v3`, 19.12.2026: судья G5, 10 правил) |
+| `Info_ForGeneration/Generation_Judge_Rules.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`v4`, 20.12.2026: судья G5, 10 правил — анти-стерильность, живость/анти-хроника, исключения AI-паттернов) |
 | `Info_ForGeneration/Generation_Cleaner_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles` v9: cleaner G2, SEARCH/REPLACE, read-only якорь) |
 | `Info_ForGeneration/Regeneration_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | правки 20.12 (удаление пустого финала + запрет дежурных SMM-вопросов) ещё не пересижены в БД | да (`PromptGenerationsFiles` v1, 19.12.2026: перегенератор после валидации, 1 проход, `surgical`/`deep`, `agreedByBoth`/`severity`, XML `<regenerated_post>`) |
 | `Info_ForGeneration/Punctuation_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles` v1, 20.12.2026: корректор орфографии, пунктуации и типографики; читается из БД через `loadPunctuationPrompt()` без вечного кэша) |
