@@ -3,7 +3,7 @@ import type { EvalMetrics, JudgeScores } from "@/features/retrieval/eval/types";
 import type { ChatFn, ChatMessage } from "../../../BodyGeneration/lib/chat-types";
 
 // Смысловая часть ответа EvalKit по бандлу: метрики + reasoning судьи по шкалам.
-// Модель/cost/reportPath/error cleaner-у не передаются — это не про чистку бандла.
+// Модель/cost/error cleaner-у не передаются — это не про чистку бандла.
 export interface EvalContext {
   metrics: EvalMetrics;
   reasoning: Record<keyof JudgeScores, string>;

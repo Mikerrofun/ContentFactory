@@ -78,6 +78,37 @@ function diffParagraphLists(oldParas: string[], newParas: string[]): ParagraphDi
   return items;
 }
 
+function tokenizeWords(text: string): string[] {
+  const trimmed = text.trim();
+  return trimmed ? trimmed.split(/\s+/) : [];
+}
+
+// LCS-длина по словам с O(min(m, n)) памятью для честной оценки доли изменённого текста.
+function computeWordEditRatio(oldText: string, newText: string): number {
+  const oldWords = tokenizeWords(oldText);
+  const newWords = tokenizeWords(newText);
+  const denom = Math.max(oldWords.length, newWords.length);
+  if (denom === 0) return 0;
+
+  const [rows, cols] = oldWords.length >= newWords.length ? [oldWords, newWords] : [newWords, oldWords];
+  let prev = new Uint32Array(cols.length + 1);
+  let curr = new Uint32Array(cols.length + 1);
+  for (let i = 0; i < rows.length; i += 1) {
+    for (let j = 0; j < cols.length; j += 1) {
+      if (rows[i] === cols[j]) {
+        curr[j + 1] = prev[j] + 1;
+      } else {
+        curr[j + 1] = prev[j + 1] >= curr[j] ? prev[j + 1] : curr[j];
+      }
+    }
+    [prev, curr] = [curr, prev];
+    curr.fill(0);
+  }
+
+  const common = prev[cols.length];
+  return Number(((denom - common) / denom).toFixed(4));
+}
+
 export function computeRegenerationDiff(params: {
   oldText: string;
   regeneratedText: string;
@@ -91,6 +122,7 @@ export function computeRegenerationDiff(params: {
   const changedParagraphs = paragraphs.filter((p) => p.status !== "unchanged").length;
   const totalParagraphs = paragraphs.length;
   const editRatio = totalParagraphs > 0 ? Number((changedParagraphs / totalParagraphs).toFixed(4)) : 0;
+  const wordEditRatio = computeWordEditRatio(params.oldText, params.regeneratedText);
 
   const antiCountBefore = detectMarkers(params.oldText, params.markerRules).anti.length;
   const antiCountAfter = detectMarkers(params.regeneratedText, params.markerRules).anti.length;
@@ -100,6 +132,7 @@ export function computeRegenerationDiff(params: {
     changedParagraphs,
     totalParagraphs,
     editRatio,
+    wordEditRatio,
     lenBefore: params.oldText.length,
     lenAfter: params.regeneratedText.length,
     antiCountBefore,

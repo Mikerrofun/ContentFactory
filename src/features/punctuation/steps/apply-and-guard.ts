@@ -19,6 +19,19 @@ import type {
 
 const LETTER_OR_DIGIT_RE = /[\p{L}\p{N}]/u;
 const SENTENCE_END_RE = /[.!?…]/;
+const UNICODE_DASH_RE = /[—–―−]/g;
+// Любое тире (—, –, ―, −) или отдельный дефис не внутри слова/диапазона (чтобы не блокировать «из-за», «всё-таки», «3-5»).
+const DASH_TOKEN_RE = /[—–―−]|(?<![\p{L}\p{N}])-(?![\p{L}\p{N}])/gu;
+
+export function addsDash(find: string, replace: string): boolean {
+  const findDashCount = find.match(DASH_TOKEN_RE)?.length ?? 0;
+  const replaceDashCount = replace.match(DASH_TOKEN_RE)?.length ?? 0;
+  if (replaceDashCount > findDashCount) return true;
+
+  const findUnicodeCount = find.match(UNICODE_DASH_RE)?.length ?? 0;
+  const replaceUnicodeCount = replace.match(UNICODE_DASH_RE)?.length ?? 0;
+  return replaceUnicodeCount > findUnicodeCount;
+}
 
 function setsEqual(a: Set<string>, b: Set<string>): boolean {
   if (a.size !== b.size) return false;
@@ -224,6 +237,11 @@ export function applyAndGuardEdits(
     }
 
     const end = start + raw.find.length;
+
+    if (addsDash(raw.find, raw.replace)) {
+      reject(raw, "dash_added", "добавление новых тире запрещено (допустимы только внутрисловные дефисы)");
+      continue;
+    }
 
     if (raw.category === "punctuation") {
       if (!passesPunctuationWordGuard(raw.find, raw.replace)) {

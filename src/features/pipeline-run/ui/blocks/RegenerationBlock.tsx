@@ -57,6 +57,13 @@ function ParagraphDiffRow({ item }: { item: RegenerationParagraphDiffView }) {
   );
 }
 
+function formatLenDeltaPercent(lenBefore: number, lenAfter: number): string | null {
+  if (lenBefore <= 0) return null;
+  const pct = ((lenAfter - lenBefore) / lenBefore) * 100;
+  const sign = pct > 0 ? "+" : "";
+  return `${sign}${pct.toFixed(1)}%`;
+}
+
 export function RegenerationBlock({
   data,
   totalCost,
@@ -66,6 +73,7 @@ export function RegenerationBlock({
 }) {
   const displayCost = totalCost ?? data.cost;
   const usedFiles = data.diff?.usedFiles ?? [];
+  const lenDelta = data.diff ? formatLenDeltaPercent(data.diff.lenBefore, data.diff.lenAfter) : null;
   const contextBadge =
     data.status === "skipped"
       ? null
@@ -153,8 +161,13 @@ export function RegenerationBlock({
             <span className="rounded-md bg-surface-2 px-2 py-0.5 text-[11px] tabular-nums text-ink-2">
               изменено абзацев: {data.diff.changedParagraphs} / {data.diff.totalParagraphs} ({formatPercent(data.diff.editRatio)})
             </span>
+            {data.diff.wordEditRatio != null ? (
+              <span className="rounded-md bg-surface-2 px-2 py-0.5 text-[11px] tabular-nums text-ink-2">
+                изменено слов: {formatPercent(data.diff.wordEditRatio)}
+              </span>
+            ) : null}
             <span className="rounded-md bg-surface-2 px-2 py-0.5 text-[11px] tabular-nums text-ink-2">
-              длина: {data.diff.lenBefore} → {data.diff.lenAfter}
+              длина: {data.diff.lenBefore} → {data.diff.lenAfter}{lenDelta ? ` (${lenDelta})` : ""}
             </span>
             <span className="rounded-md bg-surface-2 px-2 py-0.5 text-[11px] tabular-nums text-ink-2">
               anti-маркеры: {data.diff.antiCountBefore} → {data.diff.antiCountAfter}

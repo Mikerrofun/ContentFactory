@@ -9,7 +9,7 @@
 
 Retrieval собирает контекст-бандл (доноры + эталоны + факты + язык аудитории) для генерации постов, но не отвечает на вопрос «насколько бандл получился качественным». Раньше это проверялось глазами: смотреть composition/counters и читать весь контекст вручную — долго и невоспроизводимо.
 
-EvalKit закрывает этот пробел: после сборки бандла прогоняет его через LLM-judge (4 шкалы 0–3 + composite) и фиксирует **один полный отчёт** — снимок воронки (composition/counters/truncated/trace) + оценки + разбор + стоимость. Отчёт пишется в файл и в БД одной строкой, чтобы можно было сравнивать прогоны и ловить деградацию. Всё под одним тумблером `EVAL_KIT_ENABLED`: выключено — не пишется вообще ничего.
+EvalKit закрывает этот пробел: после сборки бандла прогоняет его через LLM-judge (4 шкалы 0–3 + composite) и фиксирует **одну строку в БД (`EvalRun`)** — снимок воронки (composition/counters/truncated/trace/proxy) + оценки + разбор + стоимость, чтобы можно было сравнивать прогоны и ловить деградацию. Файл-отчёт больше не создаётся (убрано 20.12.2026). Всё под одним тумблером `EVAL_KIT_ENABLED`: выключено — не пишется вообще ничего.
 
 ## 2. Где/что уже было
 
@@ -28,7 +28,7 @@ EvalKit закрывает этот пробел: после сборки бан
 
 ### 3.1 Env + конфиг
 
-Один тумблер управляет всей записью (файлы + БД). Отдельный ключ judge — чтобы не жечь основной бюджет.
+Один тумблер управляет всей записью (БД). Отдельный ключ judge — чтобы не жечь основной бюджет.
 
 ```ts
 // src/config/env.ts
@@ -51,8 +51,6 @@ export const JUDGE_ATTEMPTS = 3;        // сеть: primary retry
 export const JUDGE_BACKOFF_MS = 1000;
 export const JUDGE_VALIDATE_ATTEMPTS = 3; // zod-сверка
 export const EVAL_RUN_TIMEOUT_MS = Number(process.env.EVAL_RUN_TIMEOUT_MS) || 5 * 60 * 1000; // корневой дедлайн judge
-export const EVAL_REPORT_DIR = "docs/System/Retrieval/eval/report";
-export function evalFileName(anchorId, date) { /* <id>.<YYYY-MM-DD_HH-mm-ss>.md */ }
 ```
 
 ### 3.2 Trace-флаг в воронке
@@ -136,15 +134,14 @@ export function composite(s) { // среднее 4 шкал, без весов
 export function toMetrics(s) { return { ...s, composite: composite(s) }; }
 ```
 
-### 3.6 Отчёт (один файл) + запись в БД (одна строка)
+### 3.6 Снимок + запись в БД (одна строка)
 
 ```ts
 // src/features/retrieval/eval/report.ts
 export function buildTrackerSnapshot(result, trace, date) {
   return { date: date.toISOString(), anchorId: result.anchor.id,
-    composition: result.composition, counters: result.counters, truncated: result.truncated, trace };
+    composition: result.composition, counters: result.counters, truncated: result.truncated, trace, proxy: result.proxy };
 }
-export async function writeReport(snapshot, report, errorMsg?) { /* → EVAL_REPORT_DIR/<id>.<dt>.md, тихий skip */ }
 ```
 
 ```ts
@@ -182,7 +179,6 @@ export async function evalRetrieve(result, trace = null, deps = {}, opts = {}) {
       judgeModel: j.model, promptVersion: JUDGE_PROMPT_VERSION, cost: j.cost }; }
   catch (e) { judgeError = e.message; console.error(`[eval] bundle judge failed: ${judgeError}`); }
 
-  const reportPath = await writeReport(snapshot, report, judgeError ?? undefined); // файл
   await saveEvalRun(snapshot, report, judgeError ?? undefined, opts.pipelineRunId); // БД (одна строка)
   return report ? { ok: true,  metrics: report.metrics, ... } : { ok: false, error: judgeError, ... };
 }
@@ -237,10 +233,9 @@ evalRetrieve(result, trace)↓
        evalChatJSONWithFallback (primary deepseek → fallback glm, ключ EVALKIT)↓
        judgeAnswerSchema.safeParse → {4 шкалы, reasoning} | повтор с текстом ошибки↓
      toMetrics → {4 шкалы, composite}↓
-     writeReport(snapshot, report|err) → docs/.../eval/report/<id>.<dt>.md↓
      saveEvalRun → toEvalRunRow → prisma.evalRun.create (одна строка)↓
-  return EvalResult{ok, metrics, reasoning, judgeModel, error, reportPath}↓
-run.ts печатает 5 метрик + report: <путь>
+  return EvalResult{ok, metrics, reasoning, judgeModel, error, cost}↓
+run.ts печатает 5 метрик
 ```
 
 Основные функции:
@@ -248,7 +243,7 @@ run.ts печатает 5 метрик + report: <путь>
 - `evalRetrieve(result, trace?, deps?)` — гейт + оркестрация; возвращает `EvalResult | null`.
 - `judgeBundle(result, trace, deps?)` — строит промпт, гоняет judge до `JUDGE_VALIDATE_ATTEMPTS`, возвращает `{answer, model, fallback, cost}`.
 - `evalChatJSONWithFallback` — primary/fallback + retry + cost.
-- `buildTrackerSnapshot` / `writeReport` — снимок и файл-отчёт.
+- `buildTrackerSnapshot` — сборка снимка `TrackerSnapshot`.
 - `toEvalRunRow` / `saveEvalRun` — маппер и запись одной строки.
 
 ## 6. Почему так, а не иначе

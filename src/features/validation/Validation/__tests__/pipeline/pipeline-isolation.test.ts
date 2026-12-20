@@ -15,7 +15,6 @@ const okEval = (): EvalResult => ({
   reasoning: { coherence: "c", coverage: "cov", legibility: "l", noise: "n" },
   judgeModel: "m",
   error: null,
-  reportPath: "r.md",
   cost: 0,
 });
 

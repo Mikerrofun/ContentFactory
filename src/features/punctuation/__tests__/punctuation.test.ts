@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyPunctuationEdits } from "@/shared/lib/punctuation/apply-edits";
 import {
+  addsDash,
   applyAndGuardEdits,
   applyTypographyRules,
   parsePunctuationResponse,
@@ -393,4 +394,46 @@ test("runPunctuation: при ошибке загрузки промпта из �
   assert.equal(out.promptVersion, null);
   assert.equal(persisted[0]?.promptVersion, null);
   assert.match(out.error ?? "", /Punctuation_Prompt не найден/);
+});
+
+test("dash-guard: запрещает добавление новых тире и замену дефиса на тире, но разрешает внутрисловные дефисы", () => {
+  // Реальный кейс: вставка «—» между подлежащим и инфинитивом.
+  assert.equal(
+    addsDash("Одно дело быть дисциплинированным самому", "Одно дело — быть дисциплинированным самому"),
+    true,
+  );
+  assert.equal(addsDash("Одно дело быть", "Одно дело – быть"), true);
+  assert.equal(addsDash("Одно дело быть", "Одно дело - быть"), true);
+  assert.equal(addsDash("Кому-то - нет", "Кому-то — нет"), true);
+  assert.equal(addsDash("3-5 дней", "3–5 дней"), true);
+
+  // Существующее тире, удаление тире и внутрисловные дефисы разрешены.
+  assert.equal(addsDash("Дальше — цифры что важно", "Дальше — цифры, что важно"), false);
+  assert.equal(addsDash("Одно дело — быть", "Одно дело быть"), false);
+  assert.equal(addsDash("из за ошибки", "из-за ошибки"), false);
+  assert.equal(addsDash("всетки понял", "всё-таки понял"), false);
+  assert.equal(addsDash("во первых проверь", "во-первых, проверь"), false);
+
+  const text = "Одно дело быть дисциплинированным самому. Из за этого теряли время.";
+  const res = applyAndGuardEdits(text, [
+    {
+      paragraph: "P1",
+      find: "Одно дело быть дисциплинированным самому",
+      category: "punctuation",
+      reason: "Тире между подлежащим и инфинитивом.",
+      replace: "Одно дело — быть дисциплинированным самому",
+    },
+    {
+      paragraph: "P1",
+      find: "Из за этого теряли время.",
+      category: "orthography",
+      reason: "Предлог «из-за» пишется через дефис.",
+      replace: "Из-за этого теряли время.",
+    },
+  ]);
+
+  assert.equal(res.appliedEdits.length, 1);
+  assert.equal(res.rejectedEdits.length, 1);
+  assert.equal(res.rejectedEdits[0]?.rejectReason, "dash_added");
+  assert.equal(res.correctedText, "Одно дело быть дисциплинированным самому. Из-за этого теряли время.");
 });

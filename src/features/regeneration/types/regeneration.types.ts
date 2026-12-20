@@ -32,6 +32,7 @@ export interface RegenerationDiff {
   changedParagraphs: number;
   totalParagraphs: number;
   editRatio: number;
+  wordEditRatio?: number;
   lenBefore: number;
   lenAfter: number;
   antiCountBefore: number;

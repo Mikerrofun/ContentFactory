@@ -15,6 +15,7 @@ export type PunctuationRejectReason =
   | "ambiguous"
   | "overlap"
   | "word_guard"
+  | "dash_added"
   | "number_lock"
   | "orthography_too_far";
 

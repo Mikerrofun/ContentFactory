@@ -223,11 +223,11 @@ docs/
 | `System/Generation/refactoring/GenerationImproveRefactoringPlan.md` | ✅ Реализован | — | План рефакторинга generation по блокам реализован: честные model/fallback, fallback с `withRetry`, title без body-fallback → throw, `loadRules` файлом целиком. |
 | `System/Generation/refactoring/GenerationImproveRefactoringFeature.md` | ⚠️ Частично устарело | сниппеты: backoff 1500→1000; `withRetry` вокруг `chatTemp` ≠ код; с 19.12 фолбэк больше не дописывает 2-е `user`-сообщение с контекстом ошибки | Отчёт о реализации тех блоков (+`#refactoring`) — ядро верно; сниппеты с `backoffMs: 1500`, обёрткой `withRetry` вокруг `chatTemp` и допиской user-сообщения при фолбэке не совпадают с текущим кодом (см. `RefactoringSystemFilesFeature.md`). |
 
-## 6. Eval (код — `src/features/retrieval/eval/index.ts:13` `evalRetrieve()`; отчёты пишет в `System/Retrieval/eval/report/`)
+## 6. Eval (код — `src/features/retrieval/eval/index.ts:11` `evalRetrieve()`; пишет только в БД `EvalRun`)
 
 | Файл | Тип | Актуальность/реализация | Что устарело | Назначение |
 |---|---|---|---|---|
-| `System/Eval/feature/EvalKitFeature.md` | Feature (канон) | ⚠️ Частично устарело | констант `JUDGE_ATTEMPTS/BACKOFF` нет (дефолты shared); в тексте «trace 5 стадий» (код: 8) | 1 прогон = 1 строка `EvalRun` + файл-отчёт; judge+zod, `evalChatJSONWithFallback`, `force`/`pipelineRunId`, trace 8 стадий, 4 шкалы 0–3 — верно. Расхождения: константы `JUDGE_ATTEMPTS/BACKOFF` удалены (дефолты shared 3/1000/3), в тексте встречается «trace по 5 стадиям». |
+| `System/Eval/feature/EvalKitFeature.md` | Feature (канон) | ⚠️ Частично устарело | констант `JUDGE_ATTEMPTS/BACKOFF` нет (дефолты shared); в тексте «trace 5 стадий» (код: 8) | 1 прогон = 1 строка `EvalRun` (файл-отчёт убран 20.12.2026); judge+zod, `evalChatJSONWithFallback`, `force`/`pipelineRunId`, trace 8 стадий, 4 шкалы 0–3 — верно. Расхождения: константы `JUDGE_ATTEMPTS/BACKOFF` удалены (дефолты shared 3/1000/3), в тексте встречается «trace по 5 стадиям». |
 | `System/Eval/plan/EvalKitPlan.md` | Plan (частично реализован) | ⚠️ Частично реализован | `tracker/final` отменены→единый `EvalRun`; trace 5→8; `RETRIEVE_TRACE` нет | План Retrieval Eval Kit реализован с изменениями: вместо отдельных `tracker/final` — единый отчёт + `EvalRun` всегда; trace 8 стадий (не 5), `RETRIEVE_TRACE` в `env.ts` отсутствует (trace — от `EVAL_KIT_ENABLED`). |
 
 ## 7. Pipeline (код — `src/features/pipeline/index.ts:17` `runPipeline()`)
@@ -376,7 +376,7 @@ docs/
 
 | Группа | Актуальность/реализация | Что устарело | Что это |
 |---|---|---|---|
-| `System/Retrieval/eval/report/*.md` (38 файлов) | ✅ Актуально | — | Отчёты retrieval-eval судьи; формат совпадает с текущим `eval/report.ts`, путь захардкожен в `src/features/retrieval/eval/config.ts`. |
+| `System/Retrieval/eval/report/*.md` (39 файлов) | 🗄 Архив | запись в файлы отключена 20.12.2026 (`eval/report.ts` больше не пишет `.md`) | Исторические отчёты retrieval-eval судьи; новые прогоны пишутся только в `EvalRun` (БД). |
 | `System/Generation/runs/generation-path-3.md` | 🗄 Архив | модели в логе старше текущего реестра; углы без фильтра по пиллару | Полный снапшот шагов 3 прогонов (33 842 строки) — историческая выборка, не норматив (модели в логе старше текущего реестра). |
 | `System/Generation/runs/audit/audit.md` | 🗄 Архив | t=0.7/0.9/1.1 устарели; ссылки `old-cycle.md`/`new-cycle.md` отсутствуют | Ручной аудит 11 якорей (старый vs новый путь) — входной материал канона generation; температуры t=0.7/0.9/1.1 устарели. |
 | `System/Generation/run.md` | 🗄 Архив | модель прогона вне текущего реестра | Снапшот 4 постов со старой моделью вне реестра — историческая выборка. |

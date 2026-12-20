@@ -13,7 +13,6 @@ const okEval = (cost = 0): EvalResult => ({
   reasoning: { coherence: "c", coverage: "cov", legibility: "l", noise: "n" },
   judgeModel: "m",
   error: null,
-  reportPath: "report.md",
   cost,
 });
 
@@ -265,7 +264,7 @@ test("runPipeline: цена eval пишется в систему (recordCost), 
   });
   // validation-мок из фабрики deps пишет свою цену (0), punctuation и title — в конце пайплайна.
   assert.deepEqual(recorded, [["run1", "eval", 0.42], ["run1", "validation", 0], ["run1", "punctuation", 0], ["run1", "title", 0]]);
-  // В cleaner уходит только смысловая часть: metrics + reasoning, без judgeModel/cost/reportPath.
+  // В cleaner уходит только смысловая часть: metrics + reasoning, без judgeModel/cost.
   assert.deepEqual(seenEvalContext, {
     metrics: { coherence: 2, coverage: 3, legibility: 2, noise: 1, composite: 2 },
     reasoning: { coherence: "c", coverage: "cov", legibility: "l", noise: "n" },
@@ -301,7 +300,7 @@ test("runPipeline: сбой eval → цена пишется, generation не в
   await assert.rejects(
     runPipeline("PROOF", {
       ...deps(),
-      eval: async () => ({ ok: false, metrics: null, reasoning: null, judgeModel: null, error: "boom", reportPath: "r.md", cost: 0.11 }),
+      eval: async () => ({ ok: false, metrics: null, reasoning: null, judgeModel: null, error: "boom", cost: 0.11 }),
       updateRun: async (_id, patch) => { if (patch.status === "failed") failed = patch.error ?? null; },
       recordCost: async (_runId, step, cost) => { recorded.push([step, cost]); },
       runGeneration: async () => { reachedGeneration = true; return genOut; },

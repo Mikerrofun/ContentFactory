@@ -12,7 +12,7 @@ import type { EvalResult } from "@/features/retrieval/eval/types";
 import type { CostStep, PipelineObserver, RunMode } from "./events";
 
 // Из ответа EvalKit в cleaner уходит только смысловая часть: метрики + reasoning.
-// Модель/cost/reportPath/error — служебные, cleaner-у не нужны.
+// Модель/cost/error — служебные, cleaner-у не нужны.
 export function toEvalContext(result: EvalResult | null): EvalContext | null {
   if (!result?.ok || !result.metrics || !result.reasoning) return null;
   return { metrics: result.metrics, reasoning: result.reasoning };
