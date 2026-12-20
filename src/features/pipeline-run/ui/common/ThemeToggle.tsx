@@ -1,25 +1,25 @@
 "use client";
-// Переключатель темы: тёплая бумага (по умолчанию) ↔ белая.
+// Переключатель темы: светлая (тёплая бумага) ↔ тёмная.
 // Выбор хранится в localStorage ("cf.theme") и применяется атрибутом data-theme на <html>;
 // стартовое значение до гидратации выставляет inline-скрипт в layout.tsx.
 import { useSyncExternalStore } from "react";
-import { Sun, Sunset } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 
-type Theme = "paper" | "white";
+type Theme = "light" | "dark";
 
 const STORAGE_KEY = "cf.theme";
 
 const THEME_META_COLOR: Record<Theme, string> = {
-  paper: "#f4f3ee",
-  white: "#ffffff",
+  light: "#f4f3ee",
+  dark: "#111412",
 };
 
 const listeners = new Set<() => void>();
 
 function applyTheme(theme: Theme): void {
   const root = document.documentElement;
-  if (theme === "white") root.setAttribute("data-theme", "white");
+  if (theme === "dark") root.setAttribute("data-theme", "dark");
   else root.removeAttribute("data-theme");
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", THEME_META_COLOR[theme]);
@@ -33,11 +33,11 @@ function subscribe(onChange: () => void): () => void {
 }
 
 function getClientTheme(): Theme {
-  return document.documentElement.getAttribute("data-theme") === "white" ? "white" : "paper";
+  return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
 }
 
 function getServerTheme(): Theme {
-  return "paper";
+  return "light";
 }
 
 function changeTheme(next: Theme): void {
@@ -52,14 +52,14 @@ function changeTheme(next: Theme): void {
 
 export function ThemeToggle({ className }: { className?: string }) {
   const theme = useSyncExternalStore(subscribe, getClientTheme, getServerTheme);
-  const isWhite = theme === "white";
-  const label = isWhite ? "Тёплая тема" : "Белая тема";
-  const ariaLabel = isWhite ? "Переключить на тёплую тему" : "Переключить на белую тему";
+  const isDark = theme === "dark";
+  const label = isDark ? "Светлая тема" : "Тёмная тема";
+  const ariaLabel = isDark ? "Переключить на светлую тему" : "Переключить на тёмную тему";
 
   return (
     <button
       type="button"
-      onClick={() => changeTheme(isWhite ? "paper" : "white")}
+      onClick={() => changeTheme(isDark ? "light" : "dark")}
       title={label}
       aria-label={ariaLabel}
       data-snapshot-hide
@@ -68,10 +68,10 @@ export function ThemeToggle({ className }: { className?: string }) {
         className,
       )}
     >
-      {isWhite ? (
-        <Sunset size={13} strokeWidth={2} aria-hidden="true" />
-      ) : (
+      {isDark ? (
         <Sun size={13} strokeWidth={2} aria-hidden="true" />
+      ) : (
+        <Moon size={13} strokeWidth={2} aria-hidden="true" />
       )}
       <span className="hidden md:inline">{label}</span>
     </button>

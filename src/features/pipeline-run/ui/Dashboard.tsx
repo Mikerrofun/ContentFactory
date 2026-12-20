@@ -71,7 +71,7 @@ export function Dashboard() {
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <div
               aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-white shadow-sm"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-on-primary shadow-sm"
             >
               <Feather size={18} strokeWidth={1.8} />
             </div>

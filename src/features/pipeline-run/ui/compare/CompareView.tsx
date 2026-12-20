@@ -109,7 +109,7 @@ export function CompareView() {
               <button
                 type="button"
                 onClick={reload}
-                className="rounded-lg border border-error/30 bg-error-soft px-3 py-1.5 text-xs font-medium text-error transition-colors hover:bg-error hover:text-white"
+                className="rounded-lg border border-error/30 bg-error-soft px-3 py-1.5 text-xs font-medium text-error transition-colors hover:bg-error hover:text-on-error"
               >
                 Повторить
               </button>

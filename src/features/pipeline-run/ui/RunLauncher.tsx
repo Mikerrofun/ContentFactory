@@ -294,7 +294,7 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
                   <button
                     type="button"
                     onClick={retryAnchors}
-                    className="rounded-md border border-error/30 bg-error-soft px-2 py-1 text-[11px] font-medium text-error transition-colors hover:bg-error hover:text-white"
+                    className="rounded-md border border-error/30 bg-error-soft px-2 py-1 text-[11px] font-medium text-error transition-colors hover:bg-error hover:text-on-error"
                   >
                     Повторить
                   </button>
@@ -387,7 +387,7 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
           disabled={mode === "exact" && (anchorsStatus !== "ready" || !anchorId)}
           whileTap={{ scale: 0.97, y: 1 }}
           transition={{ type: "spring", stiffness: 500, damping: 32 }}
-          className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors duration-200 hover:bg-primary-strong hover:shadow-md disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary shadow-sm transition-colors duration-200 hover:bg-primary-strong hover:shadow-md disabled:cursor-not-allowed disabled:opacity-40"
           title={mode === "exact" && anchorsStatus === "error" ? "Сначала загрузи якоря (Повторить)" : undefined}
         >
           <Play size={15} strokeWidth={2.2} fill="currentColor" aria-hidden="true" />

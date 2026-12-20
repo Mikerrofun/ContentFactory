@@ -23,8 +23,8 @@ export const viewport: Viewport = {
   themeColor: "#f4f3ee",
 };
 
-// Тема применяется до первой отрисовки, чтобы выбранная «белая» не мигала тёплой.
-const THEME_INIT_SCRIPT = `(function(){try{var t=window.localStorage.getItem("cf.theme");if(t==="white"){document.documentElement.setAttribute("data-theme","white");var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute("content","#ffffff");}}}catch(e){}})();`;
+// Тема применяется до первой отрисовки, чтобы выбранная «тёмная» не мигала светлой.
+const THEME_INIT_SCRIPT = `(function(){try{var t=window.localStorage.getItem("cf.theme");if(t==="dark"){document.documentElement.setAttribute("data-theme","dark");var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute("content","#111412");}}}catch(e){}})();`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

@@ -105,7 +105,7 @@ export function AiCompareBlock({ aId, bId }: { aId: string; bId: string }) {
               onClick={run}
               whileTap={{ scale: 0.97, y: 1 }}
               transition={{ type: "spring", stiffness: 500, damping: 32 }}
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors duration-200 hover:bg-primary-strong hover:shadow-md"
+              className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary shadow-sm transition-colors duration-200 hover:bg-primary-strong hover:shadow-md"
             >
               <Sparkles size={15} strokeWidth={2} aria-hidden="true" />
               Сравнить с GLM 5.3
@@ -135,7 +135,7 @@ export function AiCompareBlock({ aId, bId }: { aId: string; bId: string }) {
             <button
               type="button"
               onClick={run}
-              className="rounded-lg border border-error/30 bg-error-soft px-3 py-1.5 text-xs font-medium text-error transition-colors hover:bg-error hover:text-white"
+              className="rounded-lg border border-error/30 bg-error-soft px-3 py-1.5 text-xs font-medium text-error transition-colors hover:bg-error hover:text-on-error"
             >
               Повторить
             </button>
