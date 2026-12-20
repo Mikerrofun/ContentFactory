@@ -1,6 +1,6 @@
 // G4+G5. judge: создаёт DraftJudge (3 драфта), сравнивает 1v2 → победитель vs 3, пишет шаги и winnerLabel.
 // rules — из PromptGenerationsFiles (Generation_Judge_Rules) целиком, без парсинга секций.
-import { prisma } from "@/db/prisma";
+import { getGenerationFile } from "@/shared/lib/prompt-cache";
 import { JUDGE_BASE_PROMPT, JUDGE_RULES_FILE } from "../../config/generation.config";
 import type { Draft } from "../../types/generation-flow.types";
 import { createDraftJudge, saveJudgeStep, setDraftJudgeWinner } from "./draft-judge";
@@ -8,10 +8,7 @@ import { runJudgeStep } from "./step";
 import type { JudgeDeps, JudgeResult, JudgeStepInput } from "./types";
 
 async function loadRules(): Promise<{ rules: string; version: string }> {
-  const row = await prisma.promptGenerationsFiles.findUnique({
-    where: { name: JUDGE_RULES_FILE },
-    select: { text: true, fileVersion: true },
-  });
+  const row = await getGenerationFile(JUDGE_RULES_FILE);
   if (!row) throw new Error(`Промпт-файл ${JUDGE_RULES_FILE} не найден в БД`);
   return { rules: row.text, version: row.fileVersion };
 }

@@ -92,7 +92,6 @@ export interface EvalResult {
   reasoning: Record<keyof JudgeScores, string> | null;
   judgeModel: string | null;
   error: string | null;
-  reportPath: string | null;
   // Стоимость judge (USD; free → 0). Для блока стоимости на фронте.
   cost: number;
 }

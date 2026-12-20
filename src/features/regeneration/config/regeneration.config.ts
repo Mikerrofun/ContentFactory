@@ -20,8 +20,11 @@ export const REGENERATOR_TEMPERATURES = {
   deep: 0.45,
 } as const;
 
-// Порог числа серьёзных замечаний (high / medium / agreedByBoth) для переключения в режим deep.
-export const REGENERATOR_DEEP_ISSUES_THRESHOLD = 5;
+// Порог числа серьёзных замечаний (high / medium) для переключения в режим deep.
+export const REGENERATOR_DEEP_ISSUES_THRESHOLD = 3;
+
+// Порог общего числа замечаний (включая low) для переключения в режим deep.
+export const REGENERATOR_DEEP_TOTAL_ISSUES_THRESHOLD = 5;
 
 // Максимально допустимое отклонение длины итогового текста от исходного (±35%).
 export const REGENERATOR_MAX_LEN_DELTA = 0.35;

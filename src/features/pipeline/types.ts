@@ -7,11 +7,12 @@ import type { RunGenerationInput, RunGenerationOutput } from "@/features/generat
 import type { EvalContext } from "@/features/generation/Generation/steps/cleaner/types";
 import type { RunValidationInput, RunValidationOutput, ValidationDeps } from "@/features/validation/Validation/types/validation-flow.types";
 import type { RegenerationDeps, RunRegenerationInput, RunRegenerationOutput } from "@/features/regeneration/types/regeneration.types";
+import type { PunctuationDeps, RunPunctuationInput, RunPunctuationOutput } from "@/features/punctuation/types/punctuation.types";
 import type { EvalResult } from "@/features/retrieval/eval/types";
 import type { CostStep, PipelineObserver, RunMode } from "./events";
 
 // Из ответа EvalKit в cleaner уходит только смысловая часть: метрики + reasoning.
-// Модель/cost/reportPath/error — служебные, cleaner-у не нужны.
+// Модель/cost/error — служебные, cleaner-у не нужны.
 export function toEvalContext(result: EvalResult | null): EvalContext | null {
   if (!result?.ok || !result.metrics || !result.reasoning) return null;
   return { metrics: result.metrics, reasoning: result.reasoning };
@@ -42,7 +43,9 @@ export interface PipelineDeps {
   runValidation?: (input: RunValidationInput, deps?: ValidationDeps) => Promise<RunValidationOutput>;
   // Этап перегенерации после валидации (1 проход): необязательный DI-слот.
   runRegeneration?: (input: RunRegenerationInput, deps?: RegenerationDeps) => Promise<RunRegenerationOutput>;
-  // Финальный шаг генерации заголовка по итоговому тексту (после Regeneration).
+  // Этап орфографии и пунктуации (подстраховочный, между regeneration и title): необязательный DI-слот.
+  runPunctuation?: (input: RunPunctuationInput, deps?: PunctuationDeps) => Promise<RunPunctuationOutput>;
+  // Финальный шаг генерации заголовка по итоговому тексту (после Punctuation).
   generateTitle?: GenerateTitleFn;
   loadTitleFiles?: () => Promise<Map<string, string>>;
   loadTitleRefs?: () => Promise<PromptFileRef[]>;
@@ -60,4 +63,6 @@ export interface PipelineOutput {
   validation?: RunValidationOutput;
   // Результат этапа перегенерации после валидации.
   regeneration?: RunRegenerationOutput;
+  // Результат этапа орфографии и пунктуации.
+  punctuation?: RunPunctuationOutput;
 }

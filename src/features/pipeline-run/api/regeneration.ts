@@ -61,11 +61,13 @@ function normalizeParagraphs(raw: unknown): RegenerationParagraphDiffView[] {
 
 export function normalizeRegenerationDiff(raw: unknown): RegenerationDiffView | null {
   if (!isRecord(raw)) return null;
+  const wordEditRatio = asNullableNumber(raw.wordEditRatio);
   return {
     paragraphs: normalizeParagraphs(raw.paragraphs),
     changedParagraphs: asNumber(raw.changedParagraphs),
     totalParagraphs: asNumber(raw.totalParagraphs),
     editRatio: asNumber(raw.editRatio),
+    ...(wordEditRatio !== null ? { wordEditRatio } : {}),
     lenBefore: asNumber(raw.lenBefore),
     lenAfter: asNumber(raw.lenAfter),
     antiCountBefore: asNumber(raw.antiCountBefore),

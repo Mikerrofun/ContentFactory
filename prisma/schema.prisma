@@ -239,6 +239,7 @@ model PipelineRun {
   post          GeneratedPost?
   validations   ValidationRun[]
   regenerations RegenerationRun[]
+  punctuations  PunctuationRun[]
 
   @@index([type, createdAt])
   @@index([anchorId])
@@ -468,6 +469,33 @@ model RegenerationRun {
 
   @@index([type, createdAt])
   @@index([pipelineRunId])
+  @@index([createdAt])
+}
+
+// ─────────────────────── ПУНКТУАЦИЯ И ОРФОГРАФИЯ (Этап 2.7) ───────────────────────
+
+// Один прогон корректора орфографии и пунктуации после перегенерации.
+// Полный входной/выходной текст не дублируется — хранится только diff и метаданные.
+model PunctuationRun {
+  id            String   @id @default(cuid())
+  pipelineRunId String?
+  type          PostType
+  // Исход прогона: done | clean | failed.
+  status        String
+  diff          Json?
+  errorCount    Int      @default(0)
+  score         Float?
+  durationMs    Int?
+  model         String?
+  promptVersion String?
+  cost          Float?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  run PipelineRun? @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
+
+  @@index([pipelineRunId])
+  @@index([type, createdAt])
   @@index([createdAt])
 }
 

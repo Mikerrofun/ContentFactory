@@ -110,20 +110,94 @@ test("selectRegenerationMode и prepareRegenerationInput: выбор surgical/de
   assert.equal(surgicalWithGrounded.contextKind, "full");
   assert.ok(surgicalWithGrounded.contextText?.includes("FACT-0001"));
 
-  // 3. deep БЕЗ groundedness (например verdict === "fail" или structure medium или ai_tells high или >= 5 серьёзных) -> ПОЛНЫЙ бандл
+  // 3. deep БЕЗ groundedness (verdict === "fail", structure medium, compliance medium, 2+ agreedByBoth, >= 3 high/medium) -> ПОЛНЫЙ бандл
   assert.equal(selectRegenerationMode("fail", [makeIssue({ severity: "low" })]), "deep");
   assert.equal(
     selectRegenerationMode("warn", [makeIssue({ checkers: ["structure"], severity: "medium" })]),
     "deep",
   );
   assert.equal(
-    selectRegenerationMode("warn", [makeIssue({ checkers: ["ai_tells"], severity: "high" })]),
+    selectRegenerationMode("warn", [makeIssue({ checkers: ["compliance"], severity: "medium" })]),
+    "deep",
+  );
+  assert.equal(
+    selectRegenerationMode("warn", [makeIssue({ checkers: ["compliance"], severity: "low" })]),
+    "surgical",
+  );
+  assert.equal(
+    selectRegenerationMode(
+      "warn",
+      [
+        makeIssue({ paragraph: "P1", checkers: ["voice_tone"], severity: "medium", agreedByBoth: true }),
+        makeIssue({ paragraph: "P2", checkers: ["ai_tells"], severity: "medium", agreedByBoth: true }),
+      ],
+    ),
     "deep",
   );
   assert.equal(
     selectRegenerationMode(
       "warn",
-      Array.from({ length: 5 }, (_, idx) => makeIssue({ paragraph: `P${idx + 1}`, severity: "medium" })),
+      [
+        makeIssue({ paragraph: "P1", checkers: ["voice_tone"], severity: "low", agreedByBoth: true }),
+        makeIssue({ paragraph: "P2", checkers: ["ai_tells"], severity: "low", agreedByBoth: true }),
+      ],
+    ),
+    "surgical",
+  );
+  assert.equal(
+    selectRegenerationMode(
+      "warn",
+      [
+        makeIssue({ paragraph: "P1", checkers: ["voice_tone"], severity: "low", agreedByBoth: true }),
+        makeIssue({ paragraph: "P2", checkers: ["ai_tells"], severity: "low", agreedByBoth: true }),
+        makeIssue({ paragraph: "P3", checkers: ["voice_tone"], severity: "low", agreedByBoth: true }),
+      ],
+    ),
+    "deep",
+  );
+  assert.equal(
+    selectRegenerationMode(
+      "warn",
+      [
+        makeIssue({ paragraph: "P1", checkers: ["voice_tone"], severity: "low", agreedByBoth: true }),
+        makeIssue({ paragraph: "P2", checkers: ["voice_tone"], severity: "low", agreedByBoth: false }),
+        makeIssue({ paragraph: "P3", checkers: ["ai_tells"], severity: "low", agreedByBoth: false }),
+      ],
+    ),
+    "surgical",
+  );
+  assert.equal(
+    selectRegenerationMode(
+      "warn",
+      [
+        makeIssue({ paragraph: "P1", severity: "medium" }),
+        makeIssue({ paragraph: "P2", severity: "medium" }),
+      ],
+    ),
+    "surgical",
+  );
+  assert.equal(
+    selectRegenerationMode(
+      "warn",
+      Array.from({ length: 3 }, (_, idx) => makeIssue({ paragraph: `P${idx + 1}`, severity: "medium" })),
+    ),
+    "deep",
+  );
+  assert.equal(
+    selectRegenerationMode(
+      "warn",
+      Array.from({ length: 4 }, (_, idx) =>
+        makeIssue({ paragraph: `P${idx + 1}`, checkers: ["voice_tone"], severity: "low", agreedByBoth: false }),
+      ),
+    ),
+    "surgical",
+  );
+  assert.equal(
+    selectRegenerationMode(
+      "warn",
+      Array.from({ length: 5 }, (_, idx) =>
+        makeIssue({ paragraph: `P${idx + 1}`, checkers: ["voice_tone"], severity: "low", agreedByBoth: false }),
+      ),
     ),
     "deep",
   );
@@ -355,6 +429,8 @@ test("computeRegenerationDiff: поабзацный diff, счётчики и д
   });
   assert.equal(diff.totalParagraphs, 3);
   assert.equal(diff.changedParagraphs, 1);
+  assert.equal(diff.editRatio, 0.3333);
+  assert.equal(diff.wordEditRatio, 0.0811);
   assert.equal(diff.paragraphs[0].status, "unchanged");
   assert.equal(diff.paragraphs[1].status, "modified");
   assert.equal(diff.paragraphs[2].status, "unchanged");
@@ -492,7 +568,6 @@ test("runPipeline: интеграция regeneration — финал получа
     reasoning: { coherence: "c", coverage: "cov", legibility: "l", noise: "n" },
     judgeModel: "m",
     error: null,
-    reportPath: "r.md",
     cost: 0,
   };
   const bundle: BundleResult = {

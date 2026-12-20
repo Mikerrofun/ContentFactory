@@ -52,10 +52,12 @@ function compileRule(key: MarkerKey, phrase: string): MarkerRule | null {
   const isSingleWord = !/\s/.test(label);
 
   // Однословные правила матчим по основе (супруга → супруг+супругу),
-  // иначе словарь ловит только точную форму. Числовые шаблоны — строго.
+  // иначе словарь ловит только точную форму. Короткие слова (≤4 символов) —
+  // строго по границе слова; окончание режем только у слов длиной ≥6. Числовые шаблоны — строго.
   if (isSingleWord && !hasNumber) {
-    const stem = label.length >= 5 ? label.slice(0, label.length - 2) : label;
-    const re = new RegExp(`(?<![а-яёa-z0-9])${escapeRe(stem)}`);
+    const stem = label.length >= 6 ? label.slice(0, label.length - 2) : label;
+    const rightBoundary = label.length <= 4 ? "(?![а-яёa-z0-9])" : "";
+    const re = new RegExp(`(?<![а-яёa-z0-9])${escapeRe(stem)}${rightBoundary}`);
     return { key, label, re, check: numberCheck(label) };
   }
 

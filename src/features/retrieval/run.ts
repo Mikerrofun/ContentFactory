@@ -29,10 +29,8 @@ async function main() {
     console.log("=== eval ===");
     if (evalResult.ok && evalResult.metrics) {
       console.log(formatMetrics(evalResult.metrics));
-      console.log(`report: ${evalResult.reportPath ?? "(skip)"}`);
     } else {
-      console.log(`bundle judge failed: ${evalResult.error}`);
-      console.log(`report: ${evalResult.reportPath ?? "(skip)"} (метрики пропущены)`);
+      console.log(`bundle judge failed: ${evalResult.error} (метрики пропущены)`);
     }
   }
 }

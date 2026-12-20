@@ -3,7 +3,7 @@ import type { EvalMetrics, JudgeScores } from "@/features/retrieval/eval/types";
 import type { ChatFn, ChatMessage } from "../../../BodyGeneration/lib/chat-types";
 
 // Смысловая часть ответа EvalKit по бандлу: метрики + reasoning судьи по шкалам.
-// Модель/cost/reportPath/error cleaner-у не передаются — это не про чистку бандла.
+// Модель/cost/error cleaner-у не передаются — это не про чистку бандла.
 export interface EvalContext {
   metrics: EvalMetrics;
   reasoning: Record<keyof JudgeScores, string>;
@@ -50,7 +50,9 @@ export interface CleanerResult {
 }
 
 export interface CleanerDeps {
-  // Читает уже записанный promptDraft из GeneratedPost (не собирает промпт заново).
+  // Готовый собранный промпт в памяти (из runGeneration) — если передан, loadPromptDraft не вызывается.
+  assembledPrompt?: string;
+  // Читает уже записанный promptDraft из GeneratedPost (fallback, если assembledPrompt не передан).
   loadPromptDraft?: (generatedPostId: string) => Promise<string>;
   loadCleanerPrompt?: () => Promise<{ text: string; version: string }>;
   chat: ChatFn;

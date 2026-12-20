@@ -1,9 +1,9 @@
-// Оркестратор eval: tracker → judge → report + EvalRun.
+// Оркестратор eval: tracker → judge → EvalRun (БД).
 import { config } from "../../../config/env";
 import { JUDGE_PROMPT_VERSION } from "./config";
 import { judgeBundle, type JudgeDeps } from "./judge";
 import { toMetrics } from "./metrics";
-import { buildTrackerSnapshot, writeReport } from "./report";
+import { buildTrackerSnapshot } from "./report";
 import { saveEvalRun } from "./db";
 import type { BundleResult } from "../types/retrieval.types";
 import type { EvalResult, Trace } from "./types";
@@ -41,7 +41,6 @@ export async function evalRetrieve(
   }
 
 
-  const reportPath = await writeReport(snapshot, report, judgeError ?? undefined);
   await saveEvalRun(snapshot, report, judgeError ?? undefined, opts.pipelineRunId);
 
   if (!report) {
@@ -51,7 +50,6 @@ export async function evalRetrieve(
       reasoning: null,
       judgeModel: null,
       error: judgeError,
-      reportPath,
       cost: partialCost,
     };
   }
@@ -61,7 +59,6 @@ export async function evalRetrieve(
     reasoning: report.reasoning,
     judgeModel: report.judgeModel,
     error: null,
-    reportPath,
     cost: report.cost,
   };
 }

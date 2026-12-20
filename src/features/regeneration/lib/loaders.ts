@@ -1,6 +1,7 @@
 // Загрузчики данных для этапа перегенерации из БД (единственный источник истины).
 import { prisma } from "@/db/prisma";
 import { loadMarkerDictsFromDb } from "@/shared/lib/marker-dicts";
+import { getCachedMarkerRules, getGenerationFile } from "@/shared/lib/prompt-cache";
 import { loadGuardrails } from "@/features/validation/Validation/steps/checkers/compliance/input";
 import { BODY_MARKER_RE } from "@/scripts/chunking/best/config";
 import { buildMarkerRules, type MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
@@ -10,10 +11,7 @@ import type { BestExample } from "../types/regeneration.types";
 export { loadGuardrails };
 
 export async function loadRegenerationPrompt(): Promise<{ text: string; version: string }> {
-  const row = await prisma.promptGenerationsFiles.findUnique({
-    where: { name: REGENERATION_PROMPT_FILE },
-    select: { text: true, fileVersion: true },
-  });
+  const row = await getGenerationFile(REGENERATION_PROMPT_FILE);
   if (!row) {
     throw new Error(`Промпт ${REGENERATION_PROMPT_FILE} не найден в БД (PromptGenerationsFiles)`);
   }
@@ -67,6 +65,8 @@ export async function loadBestExamples(
 }
 
 export async function loadRegenerationMarkerRules(): Promise<MarkerRule[]> {
-  const dicts = await loadMarkerDictsFromDb();
-  return buildMarkerRules(dicts);
+  return getCachedMarkerRules(async () => {
+    const dicts = await loadMarkerDictsFromDb();
+    return buildMarkerRules(dicts);
+  });
 }

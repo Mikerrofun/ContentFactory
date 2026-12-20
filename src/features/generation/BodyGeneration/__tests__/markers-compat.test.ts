@@ -41,3 +41,33 @@ test("regex-markers: обновлённые biomarkers/emotional_markers/anti_ma
   const excluded = detectMarkers("Программист и айтишник обсуждали продакт-дизайн.", rules);
   assert.equal(excluded.bio.length, 0, "исключённые IT-профессии не должны срабатывать как bio-маркеры");
 });
+
+test("regex-markers: короткие маркеры (≤4) матчатся строго, 5-буквенные не режутся до 3 букв", () => {
+  const rules = buildMarkerRules({
+    bio: "",
+    emotional: "",
+    fear: "",
+    anti: [
+      "- «прод», «дроп», «урок», «YMYL»",
+      "- «домен», «вывод», «оффер», «релиз», «фронт»",
+    ].join("\n"),
+  });
+
+  const falsePositives = detectMarkers(
+    "Я долго продумывал план, построил дом и вышел домой, увидел вывоз мусора, зашёл в офлайн и вспомнил религию. Уроки прошли спокойно, ничего не дропнул.",
+    rules,
+  );
+  assert.deepEqual(falsePositives.anti, [], "не должно быть ложных префиксных срабатываний");
+
+  const realHits = detectMarkers(
+    "Выкатили на прод, купили дроп и домена, проверили ymyl-факторы, сделали выводы, релизы и офферы.",
+    rules,
+  );
+  assert.ok(realHits.anti.includes("прод"));
+  assert.ok(realHits.anti.includes("дроп"));
+  assert.ok(realHits.anti.includes("ymyl"));
+  assert.ok(realHits.anti.includes("домен"));
+  assert.ok(realHits.anti.includes("вывод"));
+  assert.ok(realHits.anti.includes("релиз"));
+  assert.ok(realHits.anti.includes("оффер"));
+});

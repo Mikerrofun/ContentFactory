@@ -17,6 +17,7 @@ import { JudgeBlock } from "../blocks/JudgeBlock";
 import { TitleBlock } from "../blocks/TitleBlock";
 import { ValidationBlock } from "../blocks/ValidationBlock";
 import { RegenerationBlock } from "../blocks/RegenerationBlock";
+import { PunctuationBlock } from "../blocks/PunctuationBlock";
 import { FinalBlock } from "../blocks/FinalBlock";
 import { CleanedFromDbBlock } from "./CleanedFromDbBlock";
 import { dbStatusMeta, formatRunDate } from "./db-status";
@@ -46,6 +47,10 @@ function renderBody(run: CompareRun, stepId: StepId) {
     case "regeneration":
       return state.steps.regeneration ? (
         <RegenerationBlock data={state.steps.regeneration} totalCost={state.costs?.regeneration} />
+      ) : null;
+    case "punctuation":
+      return state.steps.punctuation ? (
+        <PunctuationBlock data={state.steps.punctuation} totalCost={state.costs?.punctuation} />
       ) : null;
     case "final":
       return state.steps.final ? <FinalBlock data={state.steps.final} /> : null;

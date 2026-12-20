@@ -3,7 +3,10 @@ import { splitAnchorFromBundle } from "@/shared/lib/prompt-sections";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 import type { ValidationVerdict } from "@/features/validation/Validation/steps/checkers/verdict";
 import type { SynthesizedIssue } from "@/features/validation/Validation/steps/synthesizer/types";
-import { REGENERATOR_DEEP_ISSUES_THRESHOLD } from "../config/regeneration.config";
+import {
+  REGENERATOR_DEEP_ISSUES_THRESHOLD,
+  REGENERATOR_DEEP_TOTAL_ISSUES_THRESHOLD,
+} from "../config/regeneration.config";
 import type {
   BestExample,
   PreparedRegenerationInput,
@@ -22,19 +25,31 @@ export function selectRegenerationMode(
   if (verdict === "fail") return "deep";
 
   const seriousCount = issues.filter(
-    (i) => i.severity === "high" || i.severity === "medium" || i.agreedByBoth,
+    (i) => i.severity === "high" || i.severity === "medium",
   ).length;
   if (seriousCount >= REGENERATOR_DEEP_ISSUES_THRESHOLD) return "deep";
+
+  if (issues.length >= REGENERATOR_DEEP_TOTAL_ISSUES_THRESHOLD) return "deep";
 
   const hasMediumStructure = issues.some(
     (i) => i.checkers.includes("structure") && i.severity === "medium",
   );
   if (hasMediumStructure) return "deep";
 
-  const hasHighAiTells = issues.some(
-    (i) => i.checkers.includes("ai_tells") && i.severity === "high",
+  const hasMediumCompliance = issues.some(
+    (i) => i.checkers.includes("compliance") && i.severity === "medium",
   );
-  if (hasHighAiTells) return "deep";
+  if (hasMediumCompliance) return "deep";
+
+  const agreedSeriousCount = issues.filter(
+    (i) => i.agreedByBoth && i.severity !== "low",
+  ).length;
+  if (agreedSeriousCount >= 2) return "deep";
+
+  const agreedLowCount = issues.filter(
+    (i) => i.agreedByBoth && i.severity === "low",
+  ).length;
+  if (agreedLowCount >= 3) return "deep";
 
   return "surgical";
 }

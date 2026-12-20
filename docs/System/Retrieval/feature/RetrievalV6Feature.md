@@ -354,7 +354,7 @@ nearDupSurvived// сколько пар chunkEmbedding > DEDUP_TAU остало�
 1. гейт `EVAL_KIT_ENABLED` → `null` (тихий skip);
 2. `buildTrackerSnapshot` (composition/counters/truncated/trace/**proxy**);
 3. `judgeBundle` (4 шкалы 0–3 + reasoning, zod-валидация, fallback deepseek→glm, ключ `OPENROUTER_API_KEY_EVALKIT`);
-4. `writeReport` (файл `eval/report/<id>.<dt>.md`) + `saveEvalRun` (строка `EvalRun`);
+4. `saveEvalRun` (строка `EvalRun` в БД; запись `.md`-отчёта удалена 20.12.2026);
 5. сбой judge не роняет retrieve (tracker остаётся, `error=true`).
 
 ### 8.3 Judge (`eval/judge.ts`)

@@ -2,6 +2,7 @@
 // Запуск: npx tsx src/features/pipeline/scripts/run-batch.ts [--case 7] [--knowledge 3]
 import "dotenv/config";
 import { prisma } from "@/db/prisma";
+import { runWithPromptCache } from "@/shared/lib/prompt-cache";
 import { runPipeline } from "../index";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 
@@ -47,17 +48,19 @@ async function main() {
 
   const results: Array<{ i: number; anchorId: string; pillar: Pillar; ok: boolean; title?: string; error?: string }> = [];
 
-  for (const [i, t] of targets.entries()) {
-    const pillar = pickPillar(t.pillar);
-    try {
-      const out = await runPipeline(pillar, {}, t.id);
-      results.push({ i: i + 1, anchorId: t.id, pillar, ok: true, title: out.result.title });
-      console.log(`[batch] ${i + 1}/${targets.length} OK ${t.chunkType} ${t.id} pillar=${pillar} title="${out.result.title}"`);
-    } catch (e) {
-      results.push({ i: i + 1, anchorId: t.id, pillar, ok: false, error: (e as Error).message });
-      console.error(`[batch] ${i + 1}/${targets.length} FAIL ${t.chunkType} ${t.id} pillar=${pillar}: ${(e as Error).message}`);
+  await runWithPromptCache(async () => {
+    for (const [i, t] of targets.entries()) {
+      const pillar = pickPillar(t.pillar);
+      try {
+        const out = await runPipeline(pillar, {}, t.id);
+        results.push({ i: i + 1, anchorId: t.id, pillar, ok: true, title: out.result.title });
+        console.log(`[batch] ${i + 1}/${targets.length} OK ${t.chunkType} ${t.id} pillar=${pillar} title="${out.result.title}"`);
+      } catch (e) {
+        results.push({ i: i + 1, anchorId: t.id, pillar, ok: false, error: (e as Error).message });
+        console.error(`[batch] ${i + 1}/${targets.length} FAIL ${t.chunkType} ${t.id} pillar=${pillar}: ${(e as Error).message}`);
+      }
     }
-  }
+  });
 
   const ok = results.filter((r) => r.ok).length;
   console.log(`[batch] итого: ${ok}/${results.length} успешно`);

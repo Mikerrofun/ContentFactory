@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 20.12.2026): 190 `.md` в `docs/` (1 `PROJECT_MAP.md` + 38 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 151 индивидуальных файлов, перечисленных по точным путям в §2–§11).
+Покрытие (пересчёт 20.12.2026): 192 `.md` в `docs/` (1 `PROJECT_MAP.md` + 38 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 153 индивидуальных файлов, перечисленных по точным путям в §2–§11).
 
 ## 0. Легенда типов
 
@@ -44,9 +44,9 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (152 строки, без служебного `.gitkeep`):
-✅ Актуально 10 · ✅ Реализован 19 · ⚠️ Частично устарело 44 · ⚠️ Частично реализован 15 ·
-❌ Устарело 7 · 📋 Не реализован 4 · 🗄 Архив 17 · 📦 36.
+Сводка аудита по строкам таблиц §2–§11 (154 строки, без служебного `.gitkeep`):
+✅ Актуально 11 · ✅ Реализован 19 · ⚠️ Частично устарело 44 · ⚠️ Частично реализован 15 ·
+❌ Устарело 7 · 📋 Не реализован 4 · 🗄 Архив 17 · 📦 37.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
 
@@ -121,6 +121,7 @@ docs/
 - «Как генерируется пост (G1–G5, G7)» → `System/Generation/feature/GenerationFeature.md` + актуальный рефакторинг статики и G1–G5 `System/SystemFiles/plan/RefactoringSystemFilesFeature.md`.
 - «Валидация и калибровка» → `System/Validation/plan/ValidationPlan.md`, актуальный слой V4 — `System/Calibration/CalibrationV4/CalibrationSystemV4Feature.md`, схема — `System/Validation/schema.md`.
 - «Перегенерация поста» → `System/Peregeneration/feature/PeregenerationFeature.md`.
+- «Орфография и пунктуация» → `System/Punctuation/feature/PunctuationFeature.md`.
 - «Заголовки» → `System/Generation/feature/TitleGenerationFeature.md` (вынесен в `runPipeline` после `Regeneration`, см. `PipelineStepsFeature.md`), парсер — `System/Generation/feature/TitleParserFeature.md`.
 - «Модели и провайдеры» → `models.md` (`src/config/model-registry.ts`, профиль `Base | Gemini`).
 - «Цены прогона» → `System/Pipeline/feature/PipelineCostsFeature.md`.
@@ -223,11 +224,11 @@ docs/
 | `System/Generation/refactoring/GenerationImproveRefactoringPlan.md` | ✅ Реализован | — | План рефакторинга generation по блокам реализован: честные model/fallback, fallback с `withRetry`, title без body-fallback → throw, `loadRules` файлом целиком. |
 | `System/Generation/refactoring/GenerationImproveRefactoringFeature.md` | ⚠️ Частично устарело | сниппеты: backoff 1500→1000; `withRetry` вокруг `chatTemp` ≠ код; с 19.12 фолбэк больше не дописывает 2-е `user`-сообщение с контекстом ошибки | Отчёт о реализации тех блоков (+`#refactoring`) — ядро верно; сниппеты с `backoffMs: 1500`, обёрткой `withRetry` вокруг `chatTemp` и допиской user-сообщения при фолбэке не совпадают с текущим кодом (см. `RefactoringSystemFilesFeature.md`). |
 
-## 6. Eval (код — `src/features/retrieval/eval/index.ts:13` `evalRetrieve()`; отчёты пишет в `System/Retrieval/eval/report/`)
+## 6. Eval (код — `src/features/retrieval/eval/index.ts:11` `evalRetrieve()`; пишет только в БД `EvalRun`)
 
 | Файл | Тип | Актуальность/реализация | Что устарело | Назначение |
 |---|---|---|---|---|
-| `System/Eval/feature/EvalKitFeature.md` | Feature (канон) | ⚠️ Частично устарело | констант `JUDGE_ATTEMPTS/BACKOFF` нет (дефолты shared); в тексте «trace 5 стадий» (код: 8) | 1 прогон = 1 строка `EvalRun` + файл-отчёт; judge+zod, `evalChatJSONWithFallback`, `force`/`pipelineRunId`, trace 8 стадий, 4 шкалы 0–3 — верно. Расхождения: константы `JUDGE_ATTEMPTS/BACKOFF` удалены (дефолты shared 3/1000/3), в тексте встречается «trace по 5 стадиям». |
+| `System/Eval/feature/EvalKitFeature.md` | Feature (канон) | ⚠️ Частично устарело | констант `JUDGE_ATTEMPTS/BACKOFF` нет (дефолты shared); в тексте «trace 5 стадий» (код: 8) | 1 прогон = 1 строка `EvalRun` (файл-отчёт убран 20.12.2026); judge+zod, `evalChatJSONWithFallback`, `force`/`pipelineRunId`, trace 8 стадий, 4 шкалы 0–3 — верно. Расхождения: константы `JUDGE_ATTEMPTS/BACKOFF` удалены (дефолты shared 3/1000/3), в тексте встречается «trace по 5 стадиям». |
 | `System/Eval/plan/EvalKitPlan.md` | Plan (частично реализован) | ⚠️ Частично реализован | `tracker/final` отменены→единый `EvalRun`; trace 5→8; `RETRIEVE_TRACE` нет | План Retrieval Eval Kit реализован с изменениями: вместо отдельных `tracker/final` — единый отчёт + `EvalRun` всегда; trace 8 стадий (не 5), `RETRIEVE_TRACE` в `env.ts` отсутствует (trace — от `EVAL_KIT_ENABLED`). |
 
 ## 7. Pipeline (код — `src/features/pipeline/index.ts:17` `runPipeline()`)
@@ -294,6 +295,7 @@ docs/
 | `System/Calibration/CalibrationV4/ValidationAudit4.md` | ✅ Актуально | — | Контрольный аудит V4 + первый живой прогон с `synthesizer` и `computeFinalVerdict` (18.12.2026) на 5 `BEST` и 4 `SLOP` (19/19 = 100% Recall, 0 ERR, 0 деградаций, −48% шума, фиксация 404 на `relace/fp4`). |
 | `System/Peregeneration/plan/PeregenerationPlan.md` | ✅ Реализован | — (код `src/features/regeneration/`, миграция `20261219224500_add_regeneration_run`, `agreedByBoth`, встройка в пайплайн/API/UI/`/compare`, промпт `Regeneration_Prompt` v1 и unit-тесты реализованы; актуальный порядок шагов с `title` после `Regeneration` — `PipelineStepsFeature.md`) | План реализации отдельного этапа перегенерации (`src/features/regeneration/`, 19.12.2026): таблица `RegenerationRun`, удаление `editorText`/`editorDiff`/`decision` из `ValidationRun`, `agreedByBoth`, кейс `regenerator` (с поддержкой `Gemini`), `Regeneration_Prompt`, 3 `BEST`, режим `surgical`/`deep`, XML `<regenerated_post>`, 4 Pre-Flight Guards, поабзацный LCS-diff, `GET /api/regeneration`, `RegenerationBlock` и `/compare`. |
 | `System/Peregeneration/feature/PeregenerationFeature.md` | ⚠️ Частично устарело | в §4.9/§5 `regeneration` стоит сразу перед `final` и событие `regenerated` активирует `final` — с 20.12 между ними вставлен шаг `title` (`STEP_ORDER: … → regeneration → title → final`, `PipelineStepsFeature.md`) | Техническая заметка реализованного этапа перегенерации (`src/features/regeneration/`, 19.12.2026): контракты и DI, проброс `agreedByBoth`, загрузчики (`Regeneration_Prompt` v1 + `GUARDRAILS` + 3 `BEST`), `surgical`/`deep` и условная подача бандла/якоря, 128k лимит и профиль `Gemini`, парсер `<regenerated_post>`, 4 Pre-Flight гварда (`Number-Lock`), LCS-diff + дельта `antiCount`, таблица `RegenerationRun`, API `GET /api/regeneration`, `RegenerationBlock` и `/compare`. |
+| `System/Punctuation/feature/PunctuationFeature.md` | ✅ Актуально | — | Техническая заметка самостоятельного подстраховочного этапа орфографии, пунктуации и типографики (`src/features/punctuation/`, 20.12.2026): идемпотентный микро-проход пробелов, stateful-ретраи Span-Edit JSON (порог 30%), гварды (`dash-guard`, `word-guard`, `Number-Lock`, локальность Левенштейна), скоринг `clean`/`done`/`failed`, `PunctuationRun` без дублирования текста, `GET /api/punctuation`, SSE `punctuated`, `PunctuationBlock` и реконструкция в `/compare`. |
 | `System/SystemFiles/plan/RefactoringSystemFilesPlan.md` | ✅ Реализован | — (код, 14 промпт-файлов, пересид `PromptGenerationsFiles` и тесты выполнены; контрольные живые прогоны — за владельцем) | План рефакторинга системных файлов и этапа генерации G1–G5 (19.12.2026): SRP-чистка 14 промпт-файлов, отцепление 4 файлов из Body и `biomarkers` из Title, KV-кэш порядок `02..07 → 00 → 01 → 09` без `08`, `DRAFTS_MAX_TOKENS=164000`, `finish_reason==="length"`, `t=0.7/0.85/0.95`, строгий `resolveWinner`, фиксы `cleaner/guard.ts` и `llm.ts`, замена `relace/fp4`→`pareto-inference/nvfp4`. |
 | `System/SystemFiles/plan/RefactoringSystemFilesFeature.md` | ⚠️ Частично устарело | в §2/§3/§4.3/§5 `runGeneration` включает `G6: generateTitle` и `makeChat` (`case: "title"`) — с 20.12 шаг `title` вынесен из `runGeneration` в `runPipeline` после `Regeneration` (`PipelineStepsFeature.md`) | Техническая заметка рефакторинга системных промпт-файлов и этапа генерации G1–G5 (19.12.2026): отцепление 4 файлов из `SECTION_SOURCES` и `biomarkers` из Title, KV-кэш порядок `02..07 → 00 → 01 → 09` без `08`, вынос приоритета `GUARDRAILS` в `roleSection`, `DRAFTS_MAX_TOKENS=164000` + `PROVIDER_MAX_TOKENS_CAP`, `finish_reason==="length"`, `t=0.7/0.85/0.95` и правки `DRAFT_ANGLES`, строгий одноцифровой `resolveWinner`, фиксы `cleaner/guard.ts` и `llm.ts`, замена `relace/fp4` → `pareto-inference/nvfp4`, сокращение статики (Body −28.3%, Title −25.0%) и пересид 14 файлов в `PromptGenerationsFiles`. |
 
@@ -337,7 +339,7 @@ docs/
 
 ### Промпты/правила — `Info_ForGeneration/` (сидятся в БД; без изменений)
 
-Сид-списки: `src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts` (18 файлов → `PromptGenerationsFiles`, из них 14 в `Info_ForGeneration/` + 4 в `Facts:Case:Best/`) и `src/features/validation/scripts/seed-validation-files.ts` (8 файлов → `ValidationFiles`).
+Сид-списки: `src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts` (19 файлов → `PromptGenerationsFiles`, из них 15 в `Info_ForGeneration/` + 4 в `Facts:Case:Best/`) и `src/features/validation/scripts/seed-validation-files.ts` (8 файлов → `ValidationFiles`).
 
 | Файл | Тип | Актуальность/реализация | Что устарело | Сидится |
 |---|---|---|---|---|
@@ -349,6 +351,7 @@ docs/
 | `Info_ForGeneration/Generation_Judge_Rules.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`v3`, 19.12.2026: судья G5, 10 правил) |
 | `Info_ForGeneration/Generation_Cleaner_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles` v9: cleaner G2, SEARCH/REPLACE, read-only якорь) |
 | `Info_ForGeneration/Regeneration_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | правки 20.12 (удаление пустого финала + запрет дежурных SMM-вопросов) ещё не пересижены в БД | да (`PromptGenerationsFiles` v1, 19.12.2026: перегенератор после валидации, 1 проход, `surgical`/`deep`, `agreedByBoth`/`severity`, XML `<regenerated_post>`) |
+| `Info_ForGeneration/Punctuation_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles` v1, 20.12.2026: корректор орфографии, пунктуации и типографики; читается из БД через `loadPunctuationPrompt()` без вечного кэша) |
 | `Info_ForGeneration/Validation_Analyst_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`ValidationFiles` v6, 20.12.2026: главный аналитик валидации — только тело без заголовка, правила V3/V4 по `suspicious[]` и местоимениям; числа-метрики досчитывает код; сид — `seed-validation-files.ts`) |
 | `Info_ForGeneration/Validation_Groundedness_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`ValidationFiles`, пересид V4 18.12.2026: чекер `groundedness`, сверка `claims[]` с бандлом, без `suspicious[]` и `score`; base-промт прибавляется рантаймом; сид — `seed-validation-files.ts`) |
 | `Info_ForGeneration/Validation_Compliance_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`ValidationFiles`, пересид V4 18.12.2026: чекер `compliance`, красные линии `GUARDRAILS` §1, неявные обещания, расширенное окно контекста, условный `suspicious[]`; base-промт + полный `GUARDRAILS` прибавляются рантаймом; сид — `seed-validation-files.ts`) |
@@ -375,7 +378,7 @@ docs/
 
 | Группа | Актуальность/реализация | Что устарело | Что это |
 |---|---|---|---|
-| `System/Retrieval/eval/report/*.md` (38 файлов) | ✅ Актуально | — | Отчёты retrieval-eval судьи; формат совпадает с текущим `eval/report.ts`, путь захардкожен в `src/features/retrieval/eval/config.ts`. |
+| `System/Retrieval/eval/report/*.md` (39 файлов) | 🗄 Архив | запись в файлы отключена 20.12.2026 (`eval/report.ts` больше не пишет `.md`) | Исторические отчёты retrieval-eval судьи; новые прогоны пишутся только в `EvalRun` (БД). |
 | `System/Generation/runs/generation-path-3.md` | 🗄 Архив | модели в логе старше текущего реестра; углы без фильтра по пиллару | Полный снапшот шагов 3 прогонов (33 842 строки) — историческая выборка, не норматив (модели в логе старше текущего реестра). |
 | `System/Generation/runs/audit/audit.md` | 🗄 Архив | t=0.7/0.9/1.1 устарели; ссылки `old-cycle.md`/`new-cycle.md` отсутствуют | Ручной аудит 11 якорей (старый vs новый путь) — входной материал канона generation; температуры t=0.7/0.9/1.1 устарели. |
 | `System/Generation/run.md` | 🗄 Архив | модель прогона вне текущего реестра | Снапшот 4 постов со старой моделью вне реестра — историческая выборка. |
@@ -408,7 +411,7 @@ docs/
 - **17 метрик / 5 тактов:** старая спека Этапов 2–4 (plan-only, заменена валидацией V4 + перегенерацией; в коде — только retrieval-eval шкалы 0–3). Актуальный контур: аналитик (паспорт без заголовка) → 5 чекеров в x2-ансамбле со Span-Overlap и кодовыми `score`/`verdict` (`0.75`/`0.35`) → синтезатор (`ValidationRun.summary` + `agreedByBoth`) → `computeFinalVerdict` → 1-проходный `Regeneration` (`RegenerationRun`, `surgical`/`deep`, Pre-Flight Guards, LCS-diff). См. `System/Calibration/CalibrationV4/CalibrationSystemV4Feature.md` и `System/Peregeneration/feature/PeregenerationFeature.md`.
 - **Retrieval v6:** recall → rrf → depletion → mmr → rerank → assemble; бюджет 50k токенов.
 - **Generation (G1–G5, G7) + Pipeline:** `bundle → eval → assemble → cleaner(diff) → multi×3 → judge×2 → persist body → validation → regeneration → title (по finalBody) → final`; статусы `GeneratedPost`: `assembled→cleaned→drafted→judged→done/failed` (`titled` в enum не используется). См. `System/Pipeline/feature/PipelineStepsFeature.md`.
-- **Промпт:** 9 секций (`02..07` статика в начале под KV-кэш, затем `00`, `01`, `09`; пустая `08` удалена), 12 активных файлов Body и 5 файлов статики Title из БД `PromptGenerationsFiles` (`seed-prompt-files.ts`, 18 файлов); 8 промптов валидации — в `ValidationFiles` (`seed-validation-files.ts`).
+- **Промпт:** 9 секций (`02..07` статика в начале под KV-кэш, затем `00`, `01`, `09`; пустая `08` удалена), 12 активных файлов Body и 5 файлов статики Title из БД `PromptGenerationsFiles` (`seed-prompt-files.ts`, 19 файлов); 8 промптов валидации — в `ValidationFiles` (`seed-validation-files.ts`).
 - **Модели:** реестр `src/config/model-registry.ts` (16 кейсов, per-case primary/fallback/fallback2, прибитый провайдер) + профиль `Base | Gemini` (4 кейса `drafts`/`analyst`/`synthesizer`/`regenerator` через Google AI Studio, `model-profile-context.ts`).
 - **Стек:** Next.js 16, React 19, Prisma 7, Supabase/Neon + pgvector, grammY, прямой SSE-fetch (OpenRouter + Google AI Studio), Zod, tsx.
 - **БД/миграции:** Supabase через пулер 6543; приложение — `@prisma/adapter-pg` (`src/db/prisma.ts`), Prisma CLI по пулеру висит — миграции только ручным протоколом (SQL локально → `pg` → регистрация); см. `DB_MIGRATIONS.md`.

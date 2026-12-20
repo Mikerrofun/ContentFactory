@@ -8,6 +8,9 @@ export const MAX_RUNS = 3;
 export const REGEN_FETCH_ATTEMPTS = 3;
 export const REGEN_FETCH_RETRY_MS = 600;
 
+export const PUNCT_FETCH_ATTEMPTS = 3;
+export const PUNCT_FETCH_RETRY_MS = 600;
+
 
 export const STEP_ORDER: StepId[] = [
   "bundle",
@@ -18,6 +21,7 @@ export const STEP_ORDER: StepId[] = [
   "judge",
   "validation",
   "regeneration",
+  "punctuation",
   "title",
   "final",
 ];
@@ -31,6 +35,7 @@ export const STEP_LABELS: Record<StepId, string> = {
   judge: "Judge · G4/G5",
   validation: "Validation",
   regeneration: "Regeneration",
+  punctuation: "Punctuation",
   title: "Title",
   final: "Final",
 };
