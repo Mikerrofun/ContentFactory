@@ -2,7 +2,7 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Cpu, Crosshair, GitCompareArrows, Layers, Play, Rocket, Shuffle, Sparkles } from "lucide-react";
+import { Brain, Cpu, Crosshair, GitCompareArrows, Layers, Play, Rocket, Shuffle, Sparkles } from "lucide-react";
 import type { AnchorsByPillar, ModelProfile, Pillar, RunMode } from "../model/types";
 import { MAX_RUNS, PILLAR_LEGEND } from "../config";
 import { fetchAnchors } from "../api/anchors";
@@ -36,10 +36,16 @@ const MODEL_PROFILES: Array<{ id: ModelProfile; label: string; hint: string; ico
     hint: "Drafts · Validation (аналитик, синтезатор) · Regeneration · Title → Google AI Studio",
     icon: Sparkles,
   },
+  {
+    id: "claudehub",
+    label: "ClaudeHub",
+    hint: "Drafts · Judge · Validation · Regeneration · Punctuation · Title → ClaudeHub (Claude Opus 5 → GPT-6 Astra → Claude Sonnet 5.5)",
+    icon: Brain,
+  },
 ];
 
 // Этапы пайплайна (канон: bundle → eval → assembled → cleaned → drafts → judge →
-// validation → regeneration → title → final), которые профиль Gemini уводит в Google AI Studio.
+// validation → regeneration → punctuation → title → final), которые уводит выбранный профиль.
 const GEMINI_STAGES: Array<{ modelCase: string; stage: string }> = [
   { modelCase: "drafts", stage: "Drafts · G3 ×3" },
   { modelCase: "analyst", stage: "Validation · аналитик" },
@@ -49,6 +55,45 @@ const GEMINI_STAGES: Array<{ modelCase: string; stage: string }> = [
 ];
 
 const GEMINI_MODEL_CHAIN = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash"];
+
+const CLAUDEHUB_STAGES: Array<{ modelCase: string; stage: string }> = [
+  { modelCase: "drafts", stage: "Drafts · G3 ×3" },
+  { modelCase: "generation", stage: "Judge · G4/G5" },
+  { modelCase: "analyst", stage: "Validation · аналитик" },
+  { modelCase: "groundedness", stage: "Validation · 5 чекеров" },
+  { modelCase: "synthesizer", stage: "Validation · синтезатор" },
+  { modelCase: "regenerator", stage: "Regeneration" },
+  { modelCase: "punctuation", stage: "Punctuation" },
+  { modelCase: "title", stage: "Title" },
+];
+
+const CLAUDEHUB_MODEL_CHAIN = ["claude-opus-5", "gpt-6-astra", "claude-sonnet-5-5"];
+
+type ProfileCard = {
+  destination: string;
+  stages: Array<{ modelCase: string; stage: string }>;
+  chain: string[];
+  restStages: string;
+  priceNote?: string;
+};
+
+const PROFILE_CARDS: Partial<Record<ModelProfile, ProfileCard>> = {
+  gemini: {
+    destination: "в Google AI Studio уходят этапы",
+    stages: GEMINI_STAGES,
+    chain: GEMINI_MODEL_CHAIN,
+    restStages: "Остальные этапы (Bundle, Eval, Assembled, Cleaned, Judge, Final) — Base · OpenRouter.",
+  },
+  claudehub: {
+    destination: "в ClaudeHub уходят этапы",
+    stages: CLAUDEHUB_STAGES,
+    chain: CLAUDEHUB_MODEL_CHAIN,
+    restStages:
+      "Остальные этапы (Bundle, Eval · EvalKit, Cleaned · G2, Assembled · G1, Final) — Base · OpenRouter.",
+    priceNote:
+      "Тариф ClaudeHub: $0.40 / 1M токенов (вход и выход). Цена этапа считается по токенам из usage ответа; если прокси usage не вернул — cost = 0.",
+  },
+};
 
 export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void }) {
   const [tab, setTab] = useState<"run" | "compare">("run");
@@ -97,6 +142,7 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
   };
 
   const list = anchors[pillar] ?? [];
+  const profileCard = PROFILE_CARDS[modelProfile];
 
   const start = () => {
     const input =
@@ -210,13 +256,13 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
           />
         </div>
 
-        {modelProfile === "gemini" ? (
+        {profileCard ? (
           <div className="rounded-xl border border-primary/20 bg-primary-softer/70 px-3.5 py-3 text-[11px] leading-relaxed text-ink-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">
-                в Google AI Studio уходят этапы
+                {profileCard.destination}
               </span>
-              {GEMINI_STAGES.map((s) => (
+              {profileCard.stages.map((s) => (
                 <Badge key={s.modelCase} tone="blue">
                   {s.stage}
                 </Badge>
@@ -224,7 +270,7 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-ink-3">
               <span className="text-[10px] font-semibold uppercase tracking-[0.1em]">цепочка</span>
-              {GEMINI_MODEL_CHAIN.map((model, i) => (
+              {profileCard.chain.map((model, i) => (
                 <span key={model} className="inline-flex items-center gap-1.5">
                   {i > 0 ? <span aria-hidden="true">→</span> : null}
                   <span className="rounded-md bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink-2">
@@ -234,9 +280,8 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
               ))}
               <span className="ml-1">без отката на OpenRouter</span>
             </div>
-            <div className="mt-1.5 text-ink-3">
-              Остальные этапы (Bundle, Eval, Assembled, Cleaned, Judge, Final) — Base · OpenRouter.
-            </div>
+            <div className="mt-1.5 text-ink-3">{profileCard.restStages}</div>
+            {profileCard.priceNote ? <div className="mt-1.5 text-ink-3">{profileCard.priceNote}</div> : null}
           </div>
         ) : null}
 

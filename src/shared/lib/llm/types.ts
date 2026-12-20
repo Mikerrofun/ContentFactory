@@ -26,6 +26,8 @@ export interface ChatTextOptions {
   baseUrl?: string;
   // Уровень рассуждений (передаётся только там, где явно задан, напр. профиль Gemini).
   reasoningEffort?: "minimal" | "low" | "medium" | "high";
+  // Метка endpoint в логах (напр. "claudehub"); без неё — "gemini" для кастомного baseUrl.
+  providerLabel?: string;
 }
 
 // Результат LLM-вызова + фактически использованная модель.
@@ -35,6 +37,8 @@ export interface ChatResult {
   fallback: boolean;
   // Стоимость вызова (USD; free-модель → 0/undefined).
   cost?: number;
+  // Токены из usage ответа (если endpoint их вернул) — для оценки цены по токенам.
+  usage?: { promptTokens: number; completionTokens: number };
 }
 
 // DI-функция chat (мок для тестов).

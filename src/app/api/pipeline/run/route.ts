@@ -37,7 +37,8 @@ export async function POST(req: Request) {
   }
 
   const mode: RunMode = body.mode && ["exact", "random", "batch"].includes(body.mode) ? body.mode : "exact";
-  const modelProfile: ModelProfile = body.modelProfile === "gemini" ? "gemini" : "base";
+  const modelProfile: ModelProfile =
+    body.modelProfile === "gemini" || body.modelProfile === "claudehub" ? body.modelProfile : "base";
   const pillar = body.pillar as Pillar;
   if (!PILLARS.includes(pillar)) {
     return Response.json({ error: `pillar обязателен: ${PILLARS.join(" | ")}` }, { status: 400 });
