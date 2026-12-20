@@ -5,7 +5,7 @@
 // Сравнения (cf.compare.v1) встраиваются отдельной вкладкой: AI-разбор +
 // side-by-side карточки из БД; переключение — radio + CSS, без JS.
 import { expandAll, getSnapshot, setExpanded } from "../model/store";
-import { formatCost, sumStepCosts } from "../config";
+import { formatCost, pluralizeRu, runsWord, sumStepCosts } from "../config";
 import { DOWNLOAD_SCRIPT } from "./download-script";
 import { nextPaint } from "./download";
 import { renderComparesForSnapshot } from "./snapshot-compares";
@@ -89,6 +89,18 @@ function toBase64(buffer: ArrayBuffer): string {
     binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   }
   return btoa(binary);
+}
+
+// Motion-анимации раскрытия оставляют в DOM инлайновые opacity/transform/height,
+// которые в момент клонирования ещё не доиграли (контент выглядит пустым и
+// полупрозрачным). В статике убираем их — размеры и видимость задаёт CSS.
+function stripMotionStyles(root: HTMLElement): void {
+  root.querySelectorAll<HTMLElement>("[style]").forEach((el) => {
+    el.style.removeProperty("opacity");
+    el.style.removeProperty("transform");
+    el.style.removeProperty("height");
+    if (!el.getAttribute("style")) el.removeAttribute("style");
+  });
 }
 
 // Шаги в приложении — кнопка + React-состояние раскрытия. В статике переводим
@@ -188,6 +200,7 @@ export async function buildSnapshotHtml(): Promise<string> {
 
   clone.querySelectorAll(`[${HIDE_ATTR}]`).forEach((el) => el.remove());
   stepsToDetails(clone);
+  stripMotionStyles(clone);
 
   // Шапку дашборда заменяем общей шапкой снапшота (прогоны + сравнения).
   clone.querySelector("header")?.remove();
@@ -197,6 +210,7 @@ export async function buildSnapshotHtml(): Promise<string> {
   const comparesWrap = document.createElement("div");
   comparesWrap.innerHTML = compares.html;
   stepsToDetails(comparesWrap);
+  stripMotionStyles(comparesWrap);
   const comparesHtml = comparesWrap.innerHTML;
 
   const runs = Object.values(getSnapshot().runs);
@@ -216,7 +230,7 @@ export async function buildSnapshotHtml(): Promise<string> {
   const css = `${await inlineFonts(collectCss())}\n${EXTRA_CSS}\n${SNAP_CSS}\n${compares.css}`;
 
   return `<!doctype html>
-<html lang="${document.documentElement.lang || "ru"}" class="${document.documentElement.className}">
+<html lang="${document.documentElement.lang || "ru"}" class="${document.documentElement.className}"${document.documentElement.getAttribute("data-theme") === "white" ? ' data-theme="white"' : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -235,8 +249,8 @@ ${css}
       </div>
       <div class="snap-meta">
         <span class="snap-meta-item"><span class="snap-meta-label">итого</span><span class="snap-meta-value">${escapeHtml(formatCost(totalCost))}</span></span>
-        <span class="snap-meta-item"><span class="snap-meta-value">${runs.length}</span><span class="snap-meta-label">прогонов</span></span>
-        ${compares.count > 0 ? `<span class="snap-meta-item"><span class="snap-meta-value">${compares.count}</span><span class="snap-meta-label">сравнений</span></span>` : ""}
+        <span class="snap-meta-item"><span class="snap-meta-value">${runs.length}</span><span class="snap-meta-label">${escapeHtml(runsWord(runs.length))}</span></span>
+        ${compares.count > 0 ? `<span class="snap-meta-item"><span class="snap-meta-value">${compares.count}</span><span class="snap-meta-label">${escapeHtml(pluralizeRu(compares.count, ["сравнение", "сравнения", "сравнений"]))}</span></span>` : ""}
       </div>
     </div>
     <p class="snap-subtitle">статичный снапшот · только просмотр · ${escapeHtml(dateStr)}</p>

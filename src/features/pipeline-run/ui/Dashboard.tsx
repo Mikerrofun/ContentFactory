@@ -3,7 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { MotionConfig } from "motion/react";
 import { Download, Feather, Trash2 } from "lucide-react";
 import type { StepId } from "../model/types";
-import { formatCost, sumStepCosts } from "../config";
+import { formatCost, formatRunsCount, sumStepCosts } from "../config";
 import { downloadSnapshot } from "../lib/snapshot";
 import {
   clearAll,
@@ -25,6 +25,7 @@ import { deleteRunRequest } from "../api/delete";
 import { RunLauncher } from "./RunLauncher";
 import { RunGrid } from "./RunGrid";
 import { Badge } from "./common/Badge";
+import { ThemeToggle } from "./common/ThemeToggle";
 
 export function Dashboard() {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
@@ -66,38 +67,43 @@ export function Dashboard() {
     <MotionConfig reducedMotion="user">
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 border-b border-line bg-surface/85 backdrop-blur-md">
-        <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-3 px-4 py-3 md:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2.5 md:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <div
               aria-hidden="true"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-white shadow-sm"
             >
               <Feather size={18} strokeWidth={1.8} />
             </div>
-            <h1 className="truncate font-display text-base font-semibold leading-tight text-ink">
-              ContentFactory <span className="font-normal text-ink-3">· Pipeline Run</span>
+            <h1 className="min-w-0 truncate font-display text-base font-semibold leading-tight text-ink">
+              ContentFactory <span className="hidden font-normal text-ink-3 sm:inline">· Pipeline Run</span>
             </h1>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-2">
             <div className="flex items-baseline gap-1.5" title="Суммарная стоимость всех прогонов">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">итого</span>
-              <span className="text-base font-semibold tabular-nums leading-none text-primary">
+              <span className="hidden text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3 sm:inline">
+                итого
+              </span>
+              <span className="text-[15px] font-semibold tabular-nums leading-none text-primary">
                 {formatCost(totalCost)}
               </span>
             </div>
-            <Badge tone="neutral">{runs.length} прогонов</Badge>
+            <Badge tone="neutral" className="hidden sm:inline-flex">
+              {formatRunsCount(runs.length)}
+            </Badge>
+            <ThemeToggle />
             <button
               type="button"
               onClick={handleSnapshot}
               disabled={snapshotDisabled}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink-2 shadow-sm transition-all duration-200 hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-ink-2 shadow-sm transition-all duration-200 hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
               title="Скачать один HTML-файл со всеми прогонами и сохранёнными сравнениями (без JS, только просмотр)"
+              aria-label="Скачать снапшот"
               data-snapshot-hide
             >
               <Download size={13} strokeWidth={2} aria-hidden="true" />
               <span className="hidden sm:inline">{snapshotBusy ? "Собираю…" : "Скачать снапшот"}</span>
-              <span className="sm:hidden">{snapshotBusy ? "…" : "Снапшот"}</span>
             </button>
             {runs.length > 0 ? (
               <button

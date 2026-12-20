@@ -33,7 +33,13 @@ export function RunGrid({
     );
   }
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 2xl:grid-cols-3">
+    <div
+      className={
+        runs.length === 1
+          ? "grid grid-cols-1 gap-4"
+          : "grid grid-cols-1 gap-4 xl:grid-cols-2 2xl:grid-cols-3"
+      }
+    >
       <AnimatePresence mode="popLayout" initial={false}>
         {runs.map((run) => (
           <motion.div

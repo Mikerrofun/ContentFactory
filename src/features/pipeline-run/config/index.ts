@@ -92,3 +92,21 @@ export function formatPercent(ratio: number | null | undefined): string {
   if (ratio == null) return "—";
   return `${Math.round(ratio * 100)}%`;
 }
+
+// Русская форма числительного: 1 прогон / 2 прогона / 5 прогонов.
+export function pluralizeRu(n: number, forms: [string, string, string]): string {
+  const mod100 = Math.abs(n) % 100;
+  const mod10 = mod100 % 10;
+  if (mod100 > 10 && mod100 < 20) return forms[2];
+  if (mod10 === 1) return forms[0];
+  if (mod10 >= 2 && mod10 <= 4) return forms[1];
+  return forms[2];
+}
+
+export function runsWord(n: number): string {
+  return pluralizeRu(n, ["прогон", "прогона", "прогонов"]);
+}
+
+export function formatRunsCount(n: number): string {
+  return `${n} ${runsWord(n)}`;
+}
