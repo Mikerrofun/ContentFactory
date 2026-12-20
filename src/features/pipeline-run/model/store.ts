@@ -9,6 +9,7 @@ import {
 } from "./validation-steps";
 import type {
   ExpandedState,
+  PunctuationData,
   RegenerationData,
   RunState,
   SSEEvent,
@@ -31,6 +32,7 @@ const emptyStatuses = (): Record<StepId, StepStatus> => ({
   judge: "pending",
   validation: "pending",
   regeneration: "pending",
+  punctuation: "pending",
   title: "pending",
   final: "pending",
 });
@@ -248,9 +250,9 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
         fetchError: null,
         subSteps,
       };
-      // При ошибке валидации regeneration пропускается на бэкенде и сразу стартует title.
+      // При ошибке валидации regeneration пропускается, но punctuation запускается всегда.
       const nextStatuses = evt.error
-        ? { ...run.stepStatus, validation: "done" as StepStatus, title: "active" as StepStatus }
+        ? { ...run.stepStatus, validation: "done" as StepStatus, punctuation: "active" as StepStatus }
         : advance(run.stepStatus, "validation");
       return { ...run, steps: { ...run.steps, validation: data }, stepStatus: nextStatuses };
     }
@@ -280,11 +282,40 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
         stepStatus: nextStatuses,
       };
     }
+    case "punctuated": {
+      const data: PunctuationData = {
+        status: evt.status,
+        score: evt.score,
+        errorCount: evt.errorCount,
+        durationMs: evt.durationMs,
+        model: evt.model,
+        promptVersion: evt.promptVersion,
+        diff: evt.diff,
+        error: evt.error,
+        fetchState: "loading",
+        fetchError: null,
+      };
+      const base = { ...run.stepStatus };
+      // Редкий случай: валидация без error и без summary → regeneration не стартовала, но punctuation отработала.
+      if (base.regeneration === "active") {
+        base.regeneration = run.steps.regeneration ? "done" : "pending";
+      }
+      const nextStatuses = advance(base, "punctuation");
+      if (evt.status === "failed") nextStatuses.punctuation = "error";
+      return {
+        ...run,
+        steps: { ...run.steps, punctuation: data },
+        stepStatus: nextStatuses,
+      };
+    }
     case "title": {
       const base = { ...run.stepStatus };
       // Редкий случай: валидация без error, но без summary → regeneration не стартовала.
       if (base.regeneration === "active") {
         base.regeneration = run.steps.regeneration ? "done" : "pending";
+      }
+      if (base.punctuation === "active") {
+        base.punctuation = run.steps.punctuation ? "done" : "pending";
       }
       return { ...run, steps: { ...run.steps, title: evt }, stepStatus: advance(base, "title") };
     }
@@ -292,6 +323,9 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
       const statuses = advance(run.stepStatus, "final");
       if (statuses.regeneration === "active") {
         statuses.regeneration = run.steps.regeneration ? "done" : "pending";
+      }
+      if (statuses.punctuation === "active") {
+        statuses.punctuation = run.steps.punctuation ? "done" : "pending";
       }
       return {
         ...run,
@@ -404,6 +438,32 @@ export function setRegenerationData(
         fetchError,
       };
   commit({ ...state, runs: { ...state.runs, [runId]: { ...run, steps: { ...run.steps, regeneration: next } } } });
+}
+
+export function setPunctuationData(
+  runId: string,
+  data: PunctuationData | null,
+  fetchState: "loaded" | "error",
+  fetchError: string | null = null,
+): void {
+  const run = state.runs[runId];
+  if (!run) return;
+  const prev = run.steps.punctuation;
+  if (!data && !prev) return;
+  const next: PunctuationData = data
+    ? {
+        ...data,
+        // Ошибка шага не хранится в таблице PunctuationRun — сохраняем текст из SSE-события.
+        error: prev?.error ?? data.error,
+        fetchState,
+        fetchError,
+      }
+    : {
+        ...prev!,
+        fetchState,
+        fetchError,
+      };
+  commit({ ...state, runs: { ...state.runs, [runId]: { ...run, steps: { ...run.steps, punctuation: next } } } });
 }
 
 export function setRunCosts(runId: string, costs: StepCosts): void {

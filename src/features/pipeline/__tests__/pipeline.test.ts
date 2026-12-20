@@ -74,13 +74,28 @@ const deps = (): PipelineDeps => ({
       verdict: null,
     };
   },
+  runPunctuation: async () => ({
+    punctuationRunId: null,
+    status: "clean",
+    correctedText: null,
+    diff: null,
+    errorCount: 0,
+    score: 1,
+    durationMs: 1,
+    model: "punct-mock",
+    promptVersion: "1.0.0",
+    cost: 0,
+    attempts: 1,
+    error: null,
+  }),
   generateTitle: async () => titleOut("T", 0),
   ...runDeps(),
 });
 
-test("runPipeline: порядок pick → createRun → retrieve → saveBundle → eval → generation → validation → regeneration → title → savePostTitle", async () => {
+test("runPipeline: порядок pick → createRun → retrieve → saveBundle → eval → generation → validation → regeneration → punctuation → title → savePostTitle", async () => {
   const calls: string[] = [];
   const events: Array<{ type: string; [key: string]: unknown }> = [];
+  let seenPunctuationInput = "";
   let titleInputBody = "";
   const out = await runPipeline("PROOF", {
     pickAnchor: async (p) => { calls.push(`pick:${p}`); return "anc1"; },
@@ -134,6 +149,24 @@ test("runPipeline: порядок pick → createRun → retrieve → saveBundle
         error: null,
       };
     },
+    runPunctuation: async (input) => {
+      calls.push("punctuation");
+      seenPunctuationInput = input.text;
+      return {
+        punctuationRunId: null,
+        status: "done",
+        correctedText: "Вычитанное перегенерированное тело",
+        diff: null,
+        errorCount: 1,
+        score: 0.96,
+        durationMs: 5,
+        model: "punct-m",
+        promptVersion: "1.0.0",
+        cost: 0.005,
+        attempts: 1,
+        error: null,
+      };
+    },
     loadTitleFiles: async () => new Map<string, string>(),
     loadTitleRefs: async () => [{ name: "title-skill", version: "1" }],
     generateTitle: async (input) => {
@@ -156,6 +189,7 @@ test("runPipeline: порядок pick → createRun → retrieve → saveBundle
       "generation:PROOF",
       "validation",
       "regeneration",
+      "punctuation",
       "title",
       "savePostTitle:post1:Итоговый заголовок",
     ],
@@ -164,17 +198,19 @@ test("runPipeline: порядок pick → createRun → retrieve → saveBundle
     calls.indexOf("savePostTitle:post1:Итоговый заголовок") < calls.indexOf("updateRun:generated:run1"),
     "PipelineRun.status=generated должен ставиться только после savePostTitle",
   );
-  assert.equal(titleInputBody, "Перегенерированное тело");
+  assert.equal(seenPunctuationInput, "Перегенерированное тело");
+  assert.equal(titleInputBody, "Вычитанное перегенерированное тело");
   assert.equal(out.id, "post1");
   assert.equal(out.result.title, "Итоговый заголовок");
-  assert.equal(out.result.body, "Перегенерированное тело");
+  assert.equal(out.result.body, "Вычитанное перегенерированное тело");
 
   const types = events.map((e) => e.type);
-  assert.ok(types.indexOf("regenerated") < types.indexOf("title"));
+  assert.ok(types.indexOf("regenerated") < types.indexOf("punctuated"));
+  assert.ok(types.indexOf("punctuated") < types.indexOf("title"));
   assert.ok(types.indexOf("title") < types.indexOf("done"));
   const doneEvt = events.find((e) => e.type === "done");
   assert.equal(doneEvt?.title, "Итоговый заголовок");
-  assert.equal(doneEvt?.body, "Перегенерированное тело");
+  assert.equal(doneEvt?.body, "Вычитанное перегенерированное тело");
 });
 
 test("runPipeline: topic/format берутся из якоря, type = pillar lowercase", async () => {
@@ -227,8 +263,8 @@ test("runPipeline: цена eval пишется в систему (recordCost), 
     recordCost: async (runId, step, cost) => { recorded.push([runId, step, cost]); },
     onEvent: (evt) => { events.push(evt as unknown as Record<string, unknown>); },
   });
-  // validation-мок из фабрики deps пишет свою цену (0), title — в конце пайплайна.
-  assert.deepEqual(recorded, [["run1", "eval", 0.42], ["run1", "validation", 0], ["run1", "title", 0]]);
+  // validation-мок из фабрики deps пишет свою цену (0), punctuation и title — в конце пайплайна.
+  assert.deepEqual(recorded, [["run1", "eval", 0.42], ["run1", "validation", 0], ["run1", "punctuation", 0], ["run1", "title", 0]]);
   // В cleaner уходит только смысловая часть: metrics + reasoning, без judgeModel/cost/reportPath.
   assert.deepEqual(seenEvalContext, {
     metrics: { coherence: 2, coverage: 3, legibility: 2, noise: 1, composite: 2 },
@@ -254,8 +290,8 @@ test("runPipeline: recordCost пробрасывается в Generation (шаг
     },
   });
   assert.equal(seenRecordCost, "function");
-  // Eval пишется до генерации, validation и title — после; порядок не гарантирован.
-  assert.deepEqual([...recorded].sort(), [["drafts", 0.07], ["eval", 0], ["title", 0], ["validation", 0]].sort());
+  // Eval пишется до генерации, validation, punctuation и title — после; порядок не гарантирован.
+  assert.deepEqual([...recorded].sort(), [["drafts", 0.07], ["eval", 0], ["punctuation", 0], ["title", 0], ["validation", 0]].sort());
 });
 
 test("runPipeline: сбой eval → цена пишется, generation не вызвана, run=failed", async () => {
@@ -370,6 +406,30 @@ test("runPipeline: при skipped/failed перегенерации и паде�
   });
   assert.equal(bodyOnSkipped, "Тело поста");
   assert.equal(outSkipped.result.title, "Заголовок после skipped");
+
+  // 3. Перегенерация skipped, но punctuation упал → title и DoneEvent получают исходный gen.body.
+  let punctSeen = "";
+  let bodyOnPunctFail = "";
+  const events: Array<{ type: string; body?: string }> = [];
+  const outPunctFail = await runPipeline("PROOF", {
+    ...deps(),
+    runPunctuation: async (input) => {
+      punctSeen = input.text;
+      throw new Error("punctuation boom");
+    },
+    generateTitle: async (input) => {
+      bodyOnPunctFail = input.body;
+      return titleOut("Заголовок после punct fail", 0.01);
+    },
+    onEvent: (evt) => { events.push(evt as unknown as { type: string; body?: string }); },
+    recordCost: async () => {},
+  });
+  assert.equal(punctSeen, "Тело поста");
+  assert.equal(bodyOnPunctFail, "Тело поста");
+  assert.equal(outPunctFail.result.body, "Тело поста");
+  assert.equal(outPunctFail.punctuation?.status, "failed");
+  const doneEvt = events.find((e) => e.type === "done");
+  assert.equal(doneEvt?.body, "Тело поста");
 });
 
 test("runPipeline: сбой generateTitle → частичная цена title пишется, run=failed, error.step=title", async () => {

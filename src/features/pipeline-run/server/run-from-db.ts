@@ -2,6 +2,7 @@
 // Используется GET /api/runs/[id] (просмотр) и POST /api/compare (GLM 5.3).
 // Бэкенд-пайплайн не трогаем: только чтение PipelineRun + дочерних артефактов.
 import { prisma } from "@/db/prisma";
+import { applyPunctuationEdits, type ApplicablePunctuationDiff } from "@/shared/lib/punctuation/apply-edits";
 
 export interface RunFromDbPayload {
   id: string;
@@ -76,6 +77,17 @@ export interface RunFromDbPayload {
     promptVersion: string | null;
     cost: number | null;
   } | null;
+  punctuation: {
+    id: string;
+    status: string;
+    diff: unknown;
+    errorCount: number;
+    score: number | null;
+    durationMs: number | null;
+    model: string | null;
+    promptVersion: string | null;
+    cost: number | null;
+  } | null;
 }
 
 export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null> {
@@ -92,6 +104,7 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
       },
       validations: { orderBy: { createdAt: "desc" }, take: 1 },
       regenerations: { orderBy: { createdAt: "desc" }, take: 1 },
+      punctuations: { orderBy: { createdAt: "desc" }, take: 1 },
     },
   });
   if (!run) return null;
@@ -105,6 +118,7 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
 
   const validation = run.validations[0] ?? null;
   const regeneration = run.regenerations[0] ?? null;
+  const punctuation = run.punctuations[0] ?? null;
 
   return {
     id: run.id,
@@ -189,6 +203,19 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
           model: regeneration.model,
           promptVersion: regeneration.promptVersion,
           cost: regeneration.cost,
+        }
+      : null,
+    punctuation: punctuation
+      ? {
+          id: punctuation.id,
+          status: punctuation.status,
+          diff: punctuation.diff ?? null,
+          errorCount: punctuation.errorCount,
+          score: punctuation.score,
+          durationMs: punctuation.durationMs,
+          model: punctuation.model,
+          promptVersion: punctuation.promptVersion,
+          cost: punctuation.cost,
         }
       : null,
   };
@@ -331,15 +358,29 @@ export function serializeRunForCompare(run: RunFromDbPayload): string {
     push("(нет данных)");
   }
 
+  push("\n--- PUNCTUATION ---");
+  if (run.punctuation) {
+    push(
+      `Статус: ${run.punctuation.status} · Score: ${run.punctuation.score ?? "—"} · Ошибок: ${run.punctuation.errorCount} · Длительность: ${run.punctuation.durationMs ?? "—"} мс · Модель: ${run.punctuation.model ?? "—"}`,
+    );
+    if (run.punctuation.diff) push(`Diff: ${jsonBlock(run.punctuation.diff)}`);
+  } else {
+    push("(нет данных)");
+  }
+
   push("\n--- TITLE ---");
   push(run.post?.title?.trim() ? `Заголовок: ${run.post.title}` : "(нет данных)");
 
   push("\n--- FINAL ---");
   if (run.post) {
-    const finalBody =
+    const baseBody =
       run.regeneration?.status === "done" && run.regeneration.regeneratedText?.trim()
         ? run.regeneration.regeneratedText
         : run.post.body;
+    const finalBody =
+      run.punctuation?.status === "done" && run.punctuation.diff
+        ? applyPunctuationEdits(baseBody, run.punctuation.diff as ApplicablePunctuationDiff)
+        : baseBody;
     push(run.post.title?.trim() ? `${run.post.title}\n\n${finalBody}` : finalBody);
   } else {
     push("(нет данных)");

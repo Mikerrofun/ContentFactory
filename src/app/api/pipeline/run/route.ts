@@ -4,6 +4,7 @@ import { runPipeline } from "@/features/pipeline";
 import { normalizeStepCosts } from "@/features/pipeline/lib/pipeline-run";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
 import { runWithModelProfile, type ModelProfile } from "@/shared/lib/llm/model-profile-context";
+import { runWithPromptCache } from "@/shared/lib/prompt-cache";
 import type { PipelineEvent, RunMode } from "@/features/pipeline/events";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 
@@ -91,9 +92,11 @@ export async function POST(req: Request) {
 
 
       await Promise.race([
-        Promise.allSettled(
-          targets.map((anchorId) =>
-            runWithModelProfile(modelProfile, () => runPipeline(pillar, { mode, onEvent: forward }, anchorId)),
+        runWithPromptCache(() =>
+          Promise.allSettled(
+            targets.map((anchorId) =>
+              runWithModelProfile(modelProfile, () => runPipeline(pillar, { mode, onEvent: forward }, anchorId)),
+            ),
           ),
         ),
         new Promise<void>((r) => setTimeout(r, RUN_TIMEOUT_MS)),

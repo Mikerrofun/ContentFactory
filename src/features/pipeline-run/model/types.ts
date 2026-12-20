@@ -10,6 +10,7 @@ export type StepId =
   | "judge"
   | "validation"
   | "regeneration"
+  | "punctuation"
   | "title"
   | "final";
 
@@ -362,7 +363,54 @@ export interface RegenerationData {
   fetchError: string | null;
 }
 
-export type StepCosts = Partial<Record<"eval" | "cleaned" | "drafts" | "judge" | "validation" | "regeneration" | "title", number>>;
+export type PunctuationCategoryView = "punctuation" | "orthography" | "typography";
+export type PunctuationSourceView = "rule" | "llm";
+export type PunctuationEditStatusView = "applied" | "rejected";
+export type PunctuationStatus = "done" | "clean" | "failed";
+
+export interface PunctuationEditView {
+  paragraph: string;
+  source: PunctuationSourceView;
+  category: PunctuationCategoryView;
+  status: PunctuationEditStatusView;
+  find: string;
+  replace: string;
+  reason: string;
+  start?: number;
+  end?: number;
+  round?: number;
+  rejectReason?: string;
+}
+
+export interface PunctuationDiffSummaryView {
+  applied: number;
+  rejected: number;
+  byCategory: Record<PunctuationCategoryView, number>;
+  bySource: Record<PunctuationSourceView, number>;
+}
+
+export interface PunctuationDiffView {
+  edits: PunctuationEditView[];
+  summary: PunctuationDiffSummaryView;
+}
+
+export type PunctuationFetchState = "idle" | "loading" | "loaded" | "error";
+
+export interface PunctuationData {
+  status: PunctuationStatus;
+  score: number | null;
+  errorCount: number;
+  durationMs: number | null;
+  model: string | null;
+  promptVersion: string | null;
+  diff: PunctuationDiffView | null;
+  error: string | null;
+  cost?: number | null;
+  fetchState?: PunctuationFetchState;
+  fetchError?: string | null;
+}
+
+export type StepCosts = Partial<Record<"eval" | "cleaned" | "drafts" | "judge" | "validation" | "regeneration" | "punctuation" | "title", number>>;
 
 export type StepDataMap = {
   bundle: BundleData;
@@ -373,6 +421,7 @@ export type StepDataMap = {
   judge: JudgeData;
   validation: ValidationData;
   regeneration: RegenerationData;
+  punctuation: PunctuationData;
   title: TitleData;
   final: FinalData;
 };
@@ -429,6 +478,7 @@ export type SSEEvent =
       hasText: boolean;
       error: string | null;
     }
+  | ({ type: "punctuated"; runId: string } & PunctuationData)
   | ({ type: "title"; runId: string } & TitleData)
   | ({ type: "done"; runId: string } & FinalData)
   | { type: "error"; runId: string; step: string; message: string };

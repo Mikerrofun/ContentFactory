@@ -5,6 +5,7 @@ import type { SSEEvent, StartRunsInput } from "../model/types";
 import { fetchRunCosts } from "./costs";
 import { fetchValidationPassport, fetchValidationSnapshot } from "./validation";
 import { fetchRegeneration } from "./regeneration";
+import { fetchPunctuation } from "./punctuation";
 
 export interface RunHandle {
   abort: () => void;
@@ -77,6 +78,9 @@ export function startRuns(input: StartRunsInput, handlers: StartRunsHandlers): R
     }
     if (evt.type === "regenerated" && evt.runId && evt.runId !== "run") {
       void fetchRegeneration(evt.runId);
+    }
+    if (evt.type === "punctuated" && evt.runId && evt.runId !== "run") {
+      void fetchPunctuation(evt.runId);
     }
   };
 

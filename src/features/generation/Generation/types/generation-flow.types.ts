@@ -87,6 +87,7 @@ export interface GenerationDeps {
     chat: ChatFn,
     evalContext: EvalContext,
     anchorContext?: string,
+    assembledPrompt?: string,
   ) => Promise<CleanerResult>;
   generateDrafts?: (cleanPrompt: string, chatTemp: ChatTempFn, pillar: Pillar, seed?: string) => Promise<Draft[]>;
   judge?: (drafts: Draft[], chat: ChatFn) => Promise<{ winner: Draft; steps: JudgeStepRecord[]; promptFileVersion: string; cost: number }>;

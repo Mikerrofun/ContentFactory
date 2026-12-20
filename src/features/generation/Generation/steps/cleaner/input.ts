@@ -1,4 +1,5 @@
 import { prisma } from "@/db/prisma";
+import { getGenerationFile } from "@/shared/lib/prompt-cache";
 import { extractSectionBody, spliceSectionBody, splitAnchorFromBundle } from "@/shared/lib/prompt-sections";
 import { CLEANER_PROMPT_FILE } from "../../config/generation.config";
 import type { SplitBundleBody } from "./types";
@@ -27,10 +28,7 @@ export async function loadPromptDraft(generatedPostId: string): Promise<string> 
 }
 
 export async function loadCleanerPrompt(): Promise<{ text: string; version: string }> {
-  const row = await prisma.promptGenerationsFiles.findUnique({
-    where: { name: CLEANER_PROMPT_FILE },
-    select: { text: true, fileVersion: true },
-  });
+  const row = await getGenerationFile(CLEANER_PROMPT_FILE);
   if (!row) throw new Error(`Промпт-файл ${CLEANER_PROMPT_FILE} не найден в БД`);
   return { text: row.text, version: row.fileVersion };
 }

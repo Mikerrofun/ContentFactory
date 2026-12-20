@@ -1,7 +1,7 @@
 // G2. cleaner как агент с diff: input → diff → applicator → guard (с ретраями).
 // v3: cleaner видит только тело секции 01 (бандл) + EvalKit-контекст (метрики+reasoning);
-// статику 00/02–09 не трогает. Промпт НЕ собираем заново — читаем promptDraft из БД,
-// извлекаем тело 01, после правок сплайсим его обратно (вне 01 — байт-в-байт).
+// статику 00/02–09 не трогает. Из runGeneration получает assembledPrompt в памяти (без чтения из БД);
+// fallback loadPromptDraft оставлен для изолированных запусков и старых тестов.
 // chat уже = chatWithFallback (withRetry + fallback внутри); здесь без доп. ретрая.
 // При исчерпании попыток guard — откат: { text: assembled, ok: false } (prompt не пишем).
 // Возвращаем блоки правок + долю потери по 01 + версию промпт-файла + maxTokens (для UI).
@@ -34,7 +34,10 @@ export async function cleanPrompt(
   const loadDraft = deps.loadPromptDraft ?? loadPromptDraft;
   const loadMicro = deps.loadCleanerPrompt ?? loadCleanerPrompt;
 
-  const [assembled, micro] = await Promise.all([loadDraft(generatedPostId), loadMicro()]);
+  const [assembled, micro] = await Promise.all([
+    deps.assembledPrompt !== undefined ? Promise.resolve(deps.assembledPrompt) : loadDraft(generatedPostId),
+    loadMicro(),
+  ]);
   const cleanerPrompt = micro.text;
   const version = micro.version;
   const bundleBody = extractBundleSectionBody(assembled);

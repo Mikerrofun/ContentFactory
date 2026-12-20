@@ -1,4 +1,4 @@
-// Оркестратор прогона: PipelineRun → retrieve → eval → Generation → Validation → Regeneration → title.
+// Оркестратор прогона: PipelineRun → retrieve → eval → Generation → Validation → Regeneration → Punctuation → title.
 import "dotenv/config";
 import { prisma } from "@/features/retrieval/lib/prisma";
 import { retrieveBundle } from "@/features/retrieval";
@@ -9,7 +9,9 @@ import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
 import { savePostTitle } from "@/features/generation/BodyGeneration/lib/persist-generation";
 import { runValidation } from "@/features/validation/Validation";
 import { runRegeneration } from "@/features/regeneration";
+import { runPunctuation } from "@/features/punctuation";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
+import { runWithPromptCache } from "@/shared/lib/prompt-cache";
 import { createPipelineRun, recordPipelineRunCost, updatePipelineRun } from "./lib/pipeline-run";
 import { saveRetrievalBundle } from "./lib/persist-bundle";
 import { toEvalContext } from "./types";
@@ -38,7 +40,11 @@ async function withStepDeadline<T>(
   }
 }
 
-export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, anchorOverride?: string): Promise<PipelineOutput> {
+export function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, anchorOverride?: string): Promise<PipelineOutput> {
+  return runWithPromptCache(() => executePipeline(pillar, deps, anchorOverride));
+}
+
+async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverride?: string): Promise<PipelineOutput> {
   const pickAnchor = deps.pickAnchor ?? pickAnchorByPillar;
   const retrieve = deps.retrieve ?? retrieveBundle;
   const makeGeneration = deps.runGeneration ?? runGeneration;
@@ -47,6 +53,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
   const saveBundle = deps.saveBundle ?? saveRetrievalBundle;
   const doValidation = deps.runValidation ?? runValidation;
   const doRegeneration = deps.runRegeneration ?? runRegeneration;
+  const doPunctuation = deps.runPunctuation ?? runPunctuation;
   const makeTitle = deps.generateTitle ?? generateTitle;
   const loadTitle = deps.loadTitleFiles ?? loadTitleFiles;
   const loadTitleRefs = deps.loadTitleRefs ?? loadTitleFileRefs;
@@ -224,14 +231,79 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       }
     }
 
-    // GeneratedPost.body в БД остаётся неизменным артефактом G7; в финальный блок и выход
-    // пайплайна отдаём перегенерированный текст, если шаг завершился успешно.
-    const finalBody =
+    // Передача текста строго в памяти (без повторного чтения из БД):
+    // если перегенерация отработала успешно, берём её текст, иначе остаёмся на артефакте G7.
+    const textBeforePunctuation =
       regeneration?.status === "done" && regeneration.regeneratedText?.trim()
         ? regeneration.regeneratedText
         : gen.body;
 
-    // Заголовок генерируется один раз по итоговому тексту (после Validation и Regeneration).
+    // Этап орфографии и пунктуации запускается всегда (независимо от исхода validation/regeneration).
+    // Подстраховочный шаг: при любом сбое пайплайн не падает и идёт дальше с textBeforePunctuation.
+    let punctuation: import("@/features/punctuation/types/punctuation.types").RunPunctuationOutput;
+    try {
+      punctuation = await doPunctuation(
+        {
+          pipelineRunId: runId,
+          pillar,
+          text: textBeforePunctuation,
+        },
+        { chat: deps.chat },
+      );
+      await recordCost(runId, "punctuation", punctuation.cost);
+      emit({
+        type: "punctuated",
+        runId,
+        status: punctuation.status,
+        score: punctuation.score,
+        errorCount: punctuation.errorCount,
+        durationMs: punctuation.durationMs,
+        model: punctuation.model,
+        promptVersion: punctuation.promptVersion,
+        diff: punctuation.diff,
+        error: punctuation.error,
+      });
+      if (punctuation.error) {
+        console.warn(`[pipeline] пунктуация завершилась с ошибкой: ${punctuation.error}`);
+      }
+    } catch (pe) {
+      const message = (pe as Error).message;
+      console.error(`[pipeline] пунктуация упала (используем входной текст): ${message}`);
+      punctuation = {
+        punctuationRunId: null,
+        status: "failed",
+        correctedText: null,
+        diff: null,
+        errorCount: 0,
+        score: null,
+        durationMs: 0,
+        model: null,
+        promptVersion: null,
+        cost: 0,
+        attempts: 0,
+        error: message,
+      };
+      emit({
+        type: "punctuated",
+        runId,
+        status: "failed",
+        score: null,
+        errorCount: 0,
+        durationMs: 0,
+        model: null,
+        promptVersion: punctuation.promptVersion,
+        diff: null,
+        error: message,
+      });
+    }
+
+    // Итоговый текст идёт напрямую в памяти в title, DoneEvent и выход пайплайна (в БД не дублируется).
+    const finalBody =
+      punctuation.status === "done" && punctuation.correctedText?.trim()
+        ? punctuation.correctedText
+        : textBeforePunctuation;
+
+    // Заголовок генерируется один раз по итоговому тексту (после Validation, Regeneration и Punctuation).
     lastStep = "title";
     let trackedTitleCost = 0;
     let titleOut: TitleOutput;
@@ -299,7 +371,7 @@ export async function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, ancho
       status: "done",
     });
 
-    return { id: gen.generatedPostId, anchorId, pillar, topic, format, result, validation, regeneration };
+    return { id: gen.generatedPostId, anchorId, pillar, topic, format, result, validation, regeneration, punctuation };
   } catch (e) {
     const message = (e as Error).message;
     emit({ type: "error", runId, step: lastStep, message });

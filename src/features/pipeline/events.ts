@@ -12,6 +12,7 @@ import type { Pillar } from "@/features/generation/BodyGeneration/types/generati
 import type { Draft } from "@/features/generation/Generation/types/generation-flow.types";
 import type { JudgeStepRecord } from "@/features/generation/Generation/steps/judge/types";
 import type { DiffBlock } from "@/features/generation/Generation/steps/cleaner/types";
+import type { PunctuationDiff, PunctuationStatus } from "@/features/punctuation/types/punctuation.types";
 
 export type RunMode = "exact" | "random" | "batch";
 
@@ -24,10 +25,11 @@ export type RunStep =
   | "judge"
   | "validation"
   | "regeneration"
+  | "punctuation"
   | "title"
   | "final";
 
-export type CostStep = "eval" | "cleaned" | "drafts" | "judge" | "validation" | "regeneration" | "title";
+export type CostStep = "eval" | "cleaned" | "drafts" | "judge" | "validation" | "regeneration" | "punctuation" | "title";
 
 export interface RunStartEvent {
   type: "run_start";
@@ -142,6 +144,21 @@ export interface RegeneratedEvent {
   error: string | null;
 }
 
+// Этап орфографии и пунктуации (без цены, по контракту SSE: costs читаются GET'ом).
+// Пока таблица PunctuationRun не подключена, diff и promptVersion едут напрямую в событии для живого UI.
+export interface PunctuatedEvent {
+  type: "punctuated";
+  runId: string;
+  status: PunctuationStatus;
+  score: number | null;
+  errorCount: number;
+  durationMs: number;
+  model: string | null;
+  promptVersion: string | null;
+  diff: PunctuationDiff | null;
+  error: string | null;
+}
+
 export interface DoneEvent {
   type: "done";
   runId: string;
@@ -170,6 +187,7 @@ export type PipelineEvent =
   | ValidatedEvent
   | ValidationStepEvent
   | RegeneratedEvent
+  | PunctuatedEvent
   | TitleEvent
   | DoneEvent
   | ErrorEvent;

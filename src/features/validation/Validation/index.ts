@@ -5,6 +5,7 @@
 // после дедлайна/ретраев, чтобы пайплайн мог залогировать и продолжить с неизменным G7.
 import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
 import { loadMarkerDictsFromDb } from "@/shared/lib/marker-dicts";
+import { getCachedMarkerRules } from "@/shared/lib/prompt-cache";
 import {
   saveValidationRun,
   startValidationRun,
@@ -46,8 +47,10 @@ import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types
 
 // Дефолт: четыре словаря из БД PromptGenerationsFiles (единственный источник истины).
 async function defaultLoadMarkerRules(): Promise<MarkerRule[]> {
-  const dicts = await loadMarkerDictsFromDb();
-  return buildMarkerRules(dicts);
+  return getCachedMarkerRules(async () => {
+    const dicts = await loadMarkerDictsFromDb();
+    return buildMarkerRules(dicts);
+  });
 }
 
 // Дедлайн шага в стиле Generation.withStepDeadline; label — для текста ошибки (аналитик/чекер).

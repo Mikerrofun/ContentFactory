@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 20.12.2026): 190 `.md` в `docs/` (1 `PROJECT_MAP.md` + 38 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 151 индивидуальных файлов, перечисленных по точным путям в §2–§11).
+Покрытие (пересчёт 20.12.2026): 191 `.md` в `docs/` (1 `PROJECT_MAP.md` + 38 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 152 индивидуальных файлов, перечисленных по точным путям в §2–§11).
 
 ## 0. Легенда типов
 
@@ -44,9 +44,9 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (152 строки, без служебного `.gitkeep`):
+Сводка аудита по строкам таблиц §2–§11 (153 строки, без служебного `.gitkeep`):
 ✅ Актуально 10 · ✅ Реализован 19 · ⚠️ Частично устарело 44 · ⚠️ Частично реализован 15 ·
-❌ Устарело 7 · 📋 Не реализован 4 · 🗄 Архив 17 · 📦 36.
+❌ Устарело 7 · 📋 Не реализован 4 · 🗄 Архив 17 · 📦 37.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
 
@@ -337,7 +337,7 @@ docs/
 
 ### Промпты/правила — `Info_ForGeneration/` (сидятся в БД; без изменений)
 
-Сид-списки: `src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts` (18 файлов → `PromptGenerationsFiles`, из них 14 в `Info_ForGeneration/` + 4 в `Facts:Case:Best/`) и `src/features/validation/scripts/seed-validation-files.ts` (8 файлов → `ValidationFiles`).
+Сид-списки: `src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts` (19 файлов → `PromptGenerationsFiles`, из них 15 в `Info_ForGeneration/` + 4 в `Facts:Case:Best/`) и `src/features/validation/scripts/seed-validation-files.ts` (8 файлов → `ValidationFiles`).
 
 | Файл | Тип | Актуальность/реализация | Что устарело | Сидится |
 |---|---|---|---|---|
@@ -349,6 +349,7 @@ docs/
 | `Info_ForGeneration/Generation_Judge_Rules.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`v3`, 19.12.2026: судья G5, 10 правил) |
 | `Info_ForGeneration/Generation_Cleaner_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles` v9: cleaner G2, SEARCH/REPLACE, read-only якорь) |
 | `Info_ForGeneration/Regeneration_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | правки 20.12 (удаление пустого финала + запрет дежурных SMM-вопросов) ещё не пересижены в БД | да (`PromptGenerationsFiles` v1, 19.12.2026: перегенератор после валидации, 1 проход, `surgical`/`deep`, `agreedByBoth`/`severity`, XML `<regenerated_post>`) |
+| `Info_ForGeneration/Punctuation_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles` v1, 20.12.2026: корректор орфографии, пунктуации и типографики; читается из БД через `loadPunctuationPrompt()` без вечного кэша) |
 | `Info_ForGeneration/Validation_Analyst_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`ValidationFiles` v6, 20.12.2026: главный аналитик валидации — только тело без заголовка, правила V3/V4 по `suspicious[]` и местоимениям; числа-метрики досчитывает код; сид — `seed-validation-files.ts`) |
 | `Info_ForGeneration/Validation_Groundedness_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`ValidationFiles`, пересид V4 18.12.2026: чекер `groundedness`, сверка `claims[]` с бандлом, без `suspicious[]` и `score`; base-промт прибавляется рантаймом; сид — `seed-validation-files.ts`) |
 | `Info_ForGeneration/Validation_Compliance_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`ValidationFiles`, пересид V4 18.12.2026: чекер `compliance`, красные линии `GUARDRAILS` §1, неявные обещания, расширенное окно контекста, условный `suspicious[]`; base-промт + полный `GUARDRAILS` прибавляются рантаймом; сид — `seed-validation-files.ts`) |
@@ -408,7 +409,7 @@ docs/
 - **17 метрик / 5 тактов:** старая спека Этапов 2–4 (plan-only, заменена валидацией V4 + перегенерацией; в коде — только retrieval-eval шкалы 0–3). Актуальный контур: аналитик (паспорт без заголовка) → 5 чекеров в x2-ансамбле со Span-Overlap и кодовыми `score`/`verdict` (`0.75`/`0.35`) → синтезатор (`ValidationRun.summary` + `agreedByBoth`) → `computeFinalVerdict` → 1-проходный `Regeneration` (`RegenerationRun`, `surgical`/`deep`, Pre-Flight Guards, LCS-diff). См. `System/Calibration/CalibrationV4/CalibrationSystemV4Feature.md` и `System/Peregeneration/feature/PeregenerationFeature.md`.
 - **Retrieval v6:** recall → rrf → depletion → mmr → rerank → assemble; бюджет 50k токенов.
 - **Generation (G1–G5, G7) + Pipeline:** `bundle → eval → assemble → cleaner(diff) → multi×3 → judge×2 → persist body → validation → regeneration → title (по finalBody) → final`; статусы `GeneratedPost`: `assembled→cleaned→drafted→judged→done/failed` (`titled` в enum не используется). См. `System/Pipeline/feature/PipelineStepsFeature.md`.
-- **Промпт:** 9 секций (`02..07` статика в начале под KV-кэш, затем `00`, `01`, `09`; пустая `08` удалена), 12 активных файлов Body и 5 файлов статики Title из БД `PromptGenerationsFiles` (`seed-prompt-files.ts`, 18 файлов); 8 промптов валидации — в `ValidationFiles` (`seed-validation-files.ts`).
+- **Промпт:** 9 секций (`02..07` статика в начале под KV-кэш, затем `00`, `01`, `09`; пустая `08` удалена), 12 активных файлов Body и 5 файлов статики Title из БД `PromptGenerationsFiles` (`seed-prompt-files.ts`, 19 файлов); 8 промптов валидации — в `ValidationFiles` (`seed-validation-files.ts`).
 - **Модели:** реестр `src/config/model-registry.ts` (16 кейсов, per-case primary/fallback/fallback2, прибитый провайдер) + профиль `Base | Gemini` (4 кейса `drafts`/`analyst`/`synthesizer`/`regenerator` через Google AI Studio, `model-profile-context.ts`).
 - **Стек:** Next.js 16, React 19, Prisma 7, Supabase/Neon + pgvector, grammY, прямой SSE-fetch (OpenRouter + Google AI Studio), Zod, tsx.
 - **БД/миграции:** Supabase через пулер 6543; приложение — `@prisma/adapter-pg` (`src/db/prisma.ts`), Prisma CLI по пулеру висит — миграции только ручным протоколом (SQL локально → `pg` → регистрация); см. `DB_MIGRATIONS.md`.

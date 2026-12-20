@@ -19,6 +19,8 @@ import type {
 import { STEP_ORDER } from "../config";
 import { normalizeEntry } from "../api/validation";
 import { normalizeRegeneration } from "../api/regeneration";
+import { normalizePunctuation } from "../api/punctuation";
+import { applyPunctuationEdits } from "@/shared/lib/punctuation/apply-edits";
 import { emptySubSteps, mergeEntryIntoSubSteps } from "./validation-steps";
 
 // Зеркало RunFromDbPayload из server/run-from-db.ts (фронт бэкенд не импортирует).
@@ -91,6 +93,17 @@ export interface RunFromDb {
     diff: unknown;
     inputIssues: unknown;
     bestExampleIds: unknown;
+    model: string | null;
+    promptVersion: string | null;
+    cost: number | null;
+  } | null;
+  punctuation?: {
+    id: string;
+    status: string;
+    diff: unknown;
+    errorCount: number;
+    score: number | null;
+    durationMs: number | null;
     model: string | null;
     promptVersion: string | null;
     cost: number | null;
@@ -207,7 +220,7 @@ function deriveLegend(drafts: DraftView[]): Record<string, string[]> {
 function normalizeCosts(v: unknown): StepCosts {
   const rec = isRecord(v) ? v : {};
   const out: StepCosts = {};
-  for (const key of ["eval", "cleaned", "drafts", "judge", "validation", "regeneration", "title"] as const) {
+  for (const key of ["eval", "cleaned", "drafts", "judge", "validation", "regeneration", "punctuation", "title"] as const) {
     const n = asNumber(rec[key]);
     if (n !== null) out[key] = n;
   }
@@ -315,6 +328,14 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
       : "done"
     : "pending";
 
+  const punctuation = raw.punctuation ? normalizePunctuation(raw.punctuation) : null;
+  if (punctuation) steps.punctuation = punctuation;
+  stepStatus.punctuation = punctuation
+    ? punctuation.status === "failed"
+      ? "error"
+      : "done"
+    : "pending";
+
   // Заголовок пишется в GeneratedPost.title после Regeneration; пустой title означает, что шаг не завершён.
   // Модель и файлы шага title отдельно в БД не хранятся — не подмешиваем сюда модель/файлы тела.
   const hasTitle = Boolean(raw.post?.title?.trim());
@@ -325,10 +346,14 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
 
   // Final считаем завершённым только при наличии заголовка и без падения прогона.
   if (raw.post && hasTitle && !failed) {
-    const finalBody =
+    const baseBody =
       regeneration?.status === "done" && regeneration.regeneratedText?.trim()
         ? regeneration.regeneratedText
         : raw.post.body;
+    const finalBody =
+      punctuation?.status === "done" && punctuation.diff
+        ? applyPunctuationEdits(baseBody, punctuation.diff)
+        : baseBody;
     steps.final = {
       title: raw.post.title,
       body: finalBody,

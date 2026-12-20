@@ -626,3 +626,25 @@ test("cleanPrompt: stateful-ретрай + NO_CHANGES на 2-й попытке �
   assert.equal(res.text.includes("Повтор раз."), false);
   assert.equal(res.text.includes("Повтор два."), false);
 });
+
+test("cleanPrompt: при переданном assembledPrompt в памяти не вызывает loadPromptDraft", async () => {
+  let draftLoaded = false;
+  const cleanCtx: EvalContext = {
+    ...evalContext,
+    metrics: { ...evalContext.metrics, noise: 3, coherence: 3 },
+  };
+  const chat: ChatFn = async () => ({ text: "NO_CHANGES", model: "m", fallback: false });
+
+  const res = await cleanPrompt("id", chat, cleanCtx, {
+    assembledPrompt: assembled,
+    loadPromptDraft: async () => {
+      draftLoaded = true;
+      throw new Error("loadPromptDraft не должен вызываться");
+    },
+    loadCleanerPrompt: async () => ({ text: "micro", version: "v9" }),
+  });
+
+  assert.equal(draftLoaded, false);
+  assert.equal(res.ok, true);
+  assert.equal(res.text, assembled);
+});

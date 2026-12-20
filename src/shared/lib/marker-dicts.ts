@@ -1,6 +1,6 @@
 // Загрузка словарей маркеров из БД (PromptGenerationsFiles — единственный источник истины).
 // Используется в рантайме (regeneration) и в офлайн-скриптах чанкинга/валидации.
-import { prisma } from "../../db/prisma";
+import { getGenerationFile, getGenerationFilesByNames } from "./prompt-cache";
 
 export const MARKER_DB_NAMES = {
   fear: "fear_markers",
@@ -13,10 +13,7 @@ export type MarkerDictKey = keyof typeof MARKER_DB_NAMES;
 export type LoadedMarkerDicts = Record<MarkerDictKey, string>;
 
 export async function loadPromptFileTextFromDb(name: string): Promise<string> {
-  const row = await prisma.promptGenerationsFiles.findUnique({
-    where: { name },
-    select: { text: true },
-  });
+  const row = await getGenerationFile(name);
   if (!row) {
     throw new Error(`Промпт-файл ${name} не найден в БД (PromptGenerationsFiles)`);
   }
@@ -25,10 +22,7 @@ export async function loadPromptFileTextFromDb(name: string): Promise<string> {
 
 export async function loadMarkerDictsFromDb(): Promise<LoadedMarkerDicts> {
   const names = Object.values(MARKER_DB_NAMES);
-  const rows = await prisma.promptGenerationsFiles.findMany({
-    where: { name: { in: names } },
-    select: { name: true, text: true },
-  });
+  const rows = await getGenerationFilesByNames(names);
   const byName = new Map(rows.map((r) => [r.name, r.text]));
   const missing = names.filter((n) => !byName.has(n));
   if (missing.length > 0) {
