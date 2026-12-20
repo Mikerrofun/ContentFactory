@@ -9,6 +9,7 @@ import { fetchRunFromDb } from "../../api/runs";
 import { runFromDbToCompare, type CompareRun } from "../../model/from-db";
 import { CompareRunCard } from "./CompareRunCard";
 import { AiCompareBlock } from "./AiCompareBlock";
+import { ThemeToggle } from "../common/ThemeToggle";
 
 type LoadState =
   | { phase: "loading" }
@@ -54,8 +55,8 @@ export function CompareView() {
     <MotionConfig reducedMotion="user">
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 border-b border-line bg-surface/85 backdrop-blur-md">
-        <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 md:px-6">
-          <div className="flex min-w-0 items-center gap-3">
+        <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-3 px-4 py-2.5 md:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <Link
               href="/"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
@@ -65,17 +66,22 @@ export function CompareView() {
               <ArrowLeft size={17} strokeWidth={2} aria-hidden="true" />
             </Link>
             <div className="min-w-0">
-              <h1 className="font-display text-lg font-semibold leading-tight text-ink">
-                Сравнение прогонов <span className="font-normal text-ink-3">· /compare</span>
+              <h1 className="truncate font-display text-base font-semibold leading-tight text-ink sm:text-lg">
+                Сравнение прогонов <span className="hidden font-normal text-ink-3 sm:inline">· /compare</span>
               </h1>
-              <p className="text-[11px] leading-tight text-ink-3">Side-by-side из БД · AI-разбор GLM 5.3</p>
+              <p className="hidden truncate text-[11px] leading-tight text-ink-3 sm:block">
+                Side-by-side из БД · AI-разбор GLM 5.3
+              </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 text-[11px] text-ink-3">
-            <GitCompareArrows size={14} strokeWidth={2} aria-hidden="true" />
-            <span className="font-mono">{aId || "?"}</span>
-            <span aria-hidden="true">↔</span>
-            <span className="font-mono">{bId || "?"}</span>
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="hidden items-center gap-2 text-[11px] text-ink-3 lg:flex">
+              <GitCompareArrows size={14} strokeWidth={2} aria-hidden="true" />
+              <span className="max-w-[180px] truncate font-mono">{aId || "?"}</span>
+              <span aria-hidden="true">↔</span>
+              <span className="max-w-[180px] truncate font-mono">{bId || "?"}</span>
+            </div>
+            <ThemeToggle />
           </div>
         </div>
       </header>
@@ -103,7 +109,7 @@ export function CompareView() {
               <button
                 type="button"
                 onClick={reload}
-                className="rounded-lg border border-error/30 bg-error-soft px-3 py-1.5 text-xs font-medium text-error transition-colors hover:bg-error hover:text-white"
+                className="rounded-lg border border-error/30 bg-error-soft px-3 py-1.5 text-xs font-medium text-error transition-colors hover:bg-error hover:text-on-error"
               >
                 Повторить
               </button>

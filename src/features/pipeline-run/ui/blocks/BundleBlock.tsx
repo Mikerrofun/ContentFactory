@@ -50,7 +50,7 @@ export function BundleBlock({ data }: { data: BundleData }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 px-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 px-4 @lg:grid-cols-2">
         <div className="overflow-hidden rounded-xl border border-line">
           <div className="border-b border-line bg-surface-2/60 px-4 py-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">
             composition

@@ -10,6 +10,7 @@ import { startRuns, type RunHandle } from "../api/sse";
 import { upsert } from "../model/store";
 import { ComparePicker } from "./compare/ComparePicker";
 import { SegmentedControl } from "./common/SegmentedControl";
+import { Badge } from "./common/Badge";
 import { cn } from "@/shared/lib/utils";
 
 const PILLARS: Pillar[] = ["PROOF", "METHOD", "TRUST", "HUMAN"];
@@ -28,9 +29,26 @@ const MODES: Array<{ id: RunMode; label: string; hint: string; icon: typeof Cros
 ];
 
 const MODEL_PROFILES: Array<{ id: ModelProfile; label: string; hint: string; icon: typeof Cpu }> = [
-  { id: "base", label: "Base", hint: "штатный OpenRouter (MODEL_REGISTRY)", icon: Cpu },
-  { id: "gemini", label: "Gemini", hint: "drafts · analyst · synthesizer · regenerator · title → Google AI Studio", icon: Sparkles },
+  { id: "base", label: "Base", hint: "штатный OpenRouter (MODEL_REGISTRY) — все этапы", icon: Cpu },
+  {
+    id: "gemini",
+    label: "Gemini",
+    hint: "Drafts · Validation (аналитик, синтезатор) · Regeneration · Title → Google AI Studio",
+    icon: Sparkles,
+  },
 ];
+
+// Этапы пайплайна (канон: bundle → eval → assembled → cleaned → drafts → judge →
+// validation → regeneration → title → final), которые профиль Gemini уводит в Google AI Studio.
+const GEMINI_STAGES: Array<{ modelCase: string; stage: string }> = [
+  { modelCase: "drafts", stage: "Drafts · G3 ×3" },
+  { modelCase: "analyst", stage: "Validation · аналитик" },
+  { modelCase: "synthesizer", stage: "Validation · синтезатор" },
+  { modelCase: "regenerator", stage: "Regeneration" },
+  { modelCase: "title", stage: "Title" },
+];
+
+const GEMINI_MODEL_CHAIN = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash"];
 
 export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void }) {
   const [tab, setTab] = useState<"run" | "compare">("run");
@@ -104,7 +122,7 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
       data-snapshot-hide
       aria-label="Запуск нового прогона"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 md:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5 md:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <div
             aria-hidden="true"
@@ -143,14 +161,12 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
             </p>
           </div>
         </div>
-      </div>
 
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 pb-3 pt-3 md:px-6">
         <SegmentedControl
           role="tablist"
           ariaLabel="Раздел лаунчера"
           options={[
-            { id: "run", label: "Новый прогон", icon: Rocket },
+            { id: "run", label: "Прогон", icon: Rocket },
             { id: "compare", label: "Сравнение", icon: GitCompareArrows },
           ]}
           value={tab}
@@ -192,12 +208,37 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
             value={modelProfile}
             onChange={setModelProfile}
           />
-          {modelProfile === "gemini" ? (
-            <span className="text-[11px] text-ink-3">
-              drafts · analyst · synthesizer · regenerator · title → gemini-helium → gemini-4-hydrogen → gemini-3.8-flash (без OpenRouter)
-            </span>
-          ) : null}
         </div>
+
+        {modelProfile === "gemini" ? (
+          <div className="rounded-xl border border-primary/20 bg-primary-softer/70 px-3.5 py-3 text-[11px] leading-relaxed text-ink-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">
+                в Google AI Studio уходят этапы
+              </span>
+              {GEMINI_STAGES.map((s) => (
+                <Badge key={s.modelCase} tone="blue">
+                  {s.stage}
+                </Badge>
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-ink-3">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.1em]">цепочка</span>
+              {GEMINI_MODEL_CHAIN.map((model, i) => (
+                <span key={model} className="inline-flex items-center gap-1.5">
+                  {i > 0 ? <span aria-hidden="true">→</span> : null}
+                  <span className="rounded-md bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink-2">
+                    {model}
+                  </span>
+                </span>
+              ))}
+              <span className="ml-1">без отката на OpenRouter</span>
+            </div>
+            <div className="mt-1.5 text-ink-3">
+              Остальные этапы (Bundle, Eval, Assembled, Cleaned, Judge, Final) — Base · OpenRouter.
+            </div>
+          </div>
+        ) : null}
 
         <div className="flex flex-wrap items-center gap-3">
           <span className="w-16 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">пиллар</span>
@@ -253,7 +294,7 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
                   <button
                     type="button"
                     onClick={retryAnchors}
-                    className="rounded-md border border-error/30 bg-error-soft px-2 py-1 text-[11px] font-medium text-error transition-colors hover:bg-error hover:text-white"
+                    className="rounded-md border border-error/30 bg-error-soft px-2 py-1 text-[11px] font-medium text-error transition-colors hover:bg-error hover:text-on-error"
                   >
                     Повторить
                   </button>
@@ -346,7 +387,7 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
           disabled={mode === "exact" && (anchorsStatus !== "ready" || !anchorId)}
           whileTap={{ scale: 0.97, y: 1 }}
           transition={{ type: "spring", stiffness: 500, damping: 32 }}
-          className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors duration-200 hover:bg-primary-strong hover:shadow-md disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary shadow-sm transition-colors duration-200 hover:bg-primary-strong hover:shadow-md disabled:cursor-not-allowed disabled:opacity-40"
           title={mode === "exact" && anchorsStatus === "error" ? "Сначала загрузи якоря (Повторить)" : undefined}
         >
           <Play size={15} strokeWidth={2.2} fill="currentColor" aria-hidden="true" />

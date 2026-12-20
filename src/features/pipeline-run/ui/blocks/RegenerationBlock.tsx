@@ -125,7 +125,7 @@ export function RegenerationBlock({
 
       {/* Основная часть: исходный (oldText) и перегенерированный (regeneratedText) тексты */}
       {data.oldText || data.regeneratedText ? (
-        <div className="grid gap-3 px-4 md:grid-cols-2">
+        <div className="grid gap-3 px-4 @xl:grid-cols-2">
           <div className="overflow-hidden rounded-xl border border-line bg-surface">
             <div className="border-b border-line bg-surface-2/60 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">
               Исходный текст (G7)

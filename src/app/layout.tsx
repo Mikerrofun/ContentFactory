@@ -23,13 +23,20 @@ export const viewport: Viewport = {
   themeColor: "#f4f3ee",
 };
 
+// Тема применяется до первой отрисовки, чтобы выбранная «тёмная» не мигала светлой.
+const THEME_INIT_SCRIPT = `(function(){try{var t=window.localStorage.getItem("cf.theme");if(t==="dark"){document.documentElement.setAttribute("data-theme","dark");var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute("content","#111412");}}}catch(e){}})();`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="ru"
-      className={`${inter.variable} ${spectral.variable} h-full antialiased`}
+      suppressHydrationWarning
+      className={`${inter.variable} ${spectral.variable} h-full bg-background antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        {children}
+      </body>
     </html>
   );
 }

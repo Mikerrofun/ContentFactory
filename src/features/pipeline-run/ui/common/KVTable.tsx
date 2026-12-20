@@ -8,7 +8,7 @@ export interface KVRow {
 
 export function KVTable({ rows, columns = 2 }: { rows: KVRow[]; columns?: 1 | 2 }) {
   return (
-    <div className={columns === 2 ? "grid grid-cols-1 gap-x-6 px-4 py-3 sm:grid-cols-2" : "px-4 py-3"}>
+    <div className={columns === 2 ? "grid grid-cols-1 gap-x-6 px-4 py-3 @2xl:grid-cols-2" : "px-4 py-3"}>
       {rows.map((r) => (
         <div
           key={r.key}

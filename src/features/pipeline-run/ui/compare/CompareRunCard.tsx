@@ -94,7 +94,7 @@ export function CompareRunCard({
             <div className="flex items-center gap-2">
               <span
                 aria-hidden="true"
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary text-[10px] font-bold text-white"
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary text-[10px] font-bold text-on-primary"
               >
                 {label}
               </span>

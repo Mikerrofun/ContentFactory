@@ -21,11 +21,11 @@ const STATUS_DOT: Record<StepStatus, string> = {
   pending: "bg-line-strong",
 };
 
-const STATUS_TEXT: Record<StepStatus, string> = {
-  active: "выполняется",
-  done: "готово",
-  error: "ошибка",
-  pending: "ожидание",
+const STATUS_TEXT: Record<StepStatus, { label: string; tone: string }> = {
+  active: { label: "выполняется", tone: "text-primary" },
+  done: { label: "готово", tone: "text-ink-3" },
+  error: { label: "ошибка", tone: "text-error" },
+  pending: { label: "ожидание", tone: "text-ink-3" },
 };
 
 export function StepBlock({
@@ -48,23 +48,28 @@ export function StepBlock({
 }) {
   const clickable =
     status === "done" || status === "error" || (expandableWhileActive && status === "active");
+  const statusText = STATUS_TEXT[status];
+  const hasCost = typeof cost === "number" && Number.isFinite(cost);
+  const isExpanded = expanded && clickable;
+
   return (
     <div
       className={cn(
         "overflow-hidden rounded-xl border transition-all duration-300",
         STATUS_RING[status],
-        clickable && "hover:border-line-strong hover:shadow-sm",
+        clickable && "hover:border-line-strong",
       )}
       data-step={stepId}
       data-clickable={clickable ? "true" : "false"}
+      data-expanded={isExpanded ? "true" : "false"}
     >
       <button
         type="button"
         onClick={clickable ? onToggle : undefined}
         aria-expanded={clickable ? expanded : undefined}
         className={cn(
-          "flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left",
-          clickable ? "cursor-pointer" : "cursor-default",
+          "flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors duration-200",
+          clickable ? "cursor-pointer hover:bg-primary-softer/40" : "cursor-default",
         )}
       >
         <span className="flex min-w-0 items-center gap-2.5">
@@ -77,18 +82,22 @@ export function StepBlock({
           >
             {STEP_LABELS[stepId]}
           </span>
-          <span className="text-[10px] font-medium uppercase tracking-[0.08em] text-ink-3">
-            {STATUS_TEXT[status]}
+          <span
+            className={cn(
+              "shrink-0 text-[10px] font-semibold uppercase tracking-[0.08em]",
+              statusText.tone,
+            )}
+          >
+            {statusText.label}
           </span>
         </span>
-        <span className="flex shrink-0 items-center gap-3">
-          <span className="text-[11px] tabular-nums text-ink-2">{formatCost(cost)}</span>
+        <span className="flex shrink-0 items-center gap-2.5">
+          {hasCost ? (
+            <span className="text-[11px] tabular-nums text-ink-2">{formatCost(cost)}</span>
+          ) : null}
           {clickable ? (
             <span
-              className={cn(
-                "text-ink-3 transition-transform duration-300",
-                expanded && "rotate-90",
-              )}
+              className="step-chev flex h-6 w-6 items-center justify-center rounded-md border border-line/70 bg-surface text-ink-3"
               data-copy-skip
             >
               <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
@@ -97,7 +106,7 @@ export function StepBlock({
         </span>
       </button>
       <AnimatePresence initial={false}>
-        {expanded && clickable ? (
+        {isExpanded ? (
           <motion.div
             key="step-body"
             initial={{ height: 0, opacity: 0 }}
@@ -106,13 +115,20 @@ export function StepBlock({
             transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
             className="overflow-hidden"
           >
-            <div className="border-t border-line">
+            <div className="border-t border-line/80">
               <motion.div
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.3, delay: 0.09, ease: "easeOut" }}
+                className="@container"
               >
-                <div className="flex items-center justify-end px-4 pt-3" data-copy-skip>
+                <div
+                  className="flex items-center justify-between gap-3 px-4 pt-3"
+                  data-copy-skip
+                >
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">
+                    детали шага
+                  </span>
                   <DownloadButton />
                 </div>
                 {children}

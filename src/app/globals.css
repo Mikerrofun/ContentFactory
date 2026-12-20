@@ -2,11 +2,13 @@
 
 /*
  * ContentFactory · дизайн-система «Editorial Studio»
- * Тёплая бумага + глубокий сосновый зелёный + латунь.
- * Два шрифта: Spectral (display/заголовки/цитаты) и Inter (UI/данные).
+ * Светлая тема — тёплая бумага, тёмная — ночная типография.
+ * Сосновый зелёный + тёплая бумага + латунь; два шрифта: Spectral (display) и Inter (UI).
  */
 
 :root {
+  color-scheme: light;
+
   --background: #f4f3ee;
   --surface: #ffffff;
   --surface-2: #edebe4;
@@ -39,10 +41,71 @@
   --plum: #6d4a7a;
   --plum-soft: #efe9f2;
 
+  --on-primary: #ffffff;
+  --on-error: #ffffff;
+
   --ring: rgba(23, 94, 76, 0.32);
+
+  --dot: rgba(35, 34, 32, 0.055);
+  --selection-bg: #d5e4dc;
+  --selection-ink: #10493a;
 
   --shadow-card: 0 1px 2px rgba(35, 34, 32, 0.05), 0 12px 32px -16px rgba(35, 34, 32, 0.22);
   --shadow-lift: 0 2px 4px rgba(35, 34, 32, 0.06), 0 18px 44px -18px rgba(35, 34, 32, 0.3);
+}
+
+/*
+ * Тёмная тема: ночная типография — глубокий хвойный уголь, тёплая бумажная
+ * типографика и высветленный сосновый primary. Переключается атрибутом
+ * data-theme="dark" на <html>. --on-primary меняется вместе с ним: на светлом
+ * зелёном primary текст тёмный, а не белый.
+ */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --background: #111412;
+  --surface: #181c1a;
+  --surface-2: #1f2422;
+  --surface-3: #282e2b;
+
+  --ink: #eae8e1;
+  --ink-2: #b3b7af;
+  --ink-3: #868d85;
+
+  --line: #2a302d;
+  --line-strong: #3b433f;
+
+  --primary: #5cbfa1;
+  --primary-strong: #7ed2b6;
+  --primary-soft: #1a2f28;
+  --primary-softer: #152420;
+
+  --on-primary: #0a1512;
+
+  --success: #58c889;
+  --success-soft: #14281e;
+
+  --warning: #e3ad55;
+  --warning-soft: #2b2113;
+
+  --error: #f07c6d;
+  --error-soft: #2c1916;
+  --on-error: #1d0b08;
+
+  --info: #74b3e4;
+  --info-soft: #142330;
+
+  --plum: #bd97cc;
+  --plum-soft: #241c29;
+
+  --ring: rgba(92, 191, 161, 0.4);
+
+  --dot: rgba(234, 232, 225, 0.05);
+  --selection-bg: #234b3f;
+  --selection-ink: #eaf6f1;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 14px 34px -18px rgba(0, 0, 0, 0.65);
+  --shadow-lift: 0 2px 4px rgba(0, 0, 0, 0.45), 0 20px 48px -20px rgba(0, 0, 0, 0.75);
 }
 
 @theme inline {
@@ -78,6 +141,9 @@
   --color-plum: var(--plum);
   --color-plum-soft: var(--plum-soft);
 
+  --color-on-primary: var(--on-primary);
+  --color-on-error: var(--on-error);
+
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-spectral), Georgia, serif;
   --font-mono: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
@@ -92,7 +158,7 @@ html {
 
 body {
   background:
-    radial-gradient(circle at 1px 1px, rgba(35, 34, 32, 0.055) 1px, transparent 0) 0 0 / 22px 22px,
+    radial-gradient(circle at 1px 1px, var(--dot) 1px, transparent 0) 0 0 / 22px 22px,
     var(--background);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -101,8 +167,8 @@ body {
 }
 
 ::selection {
-  background: #d5e4dc;
-  color: var(--primary-strong);
+  background: var(--selection-bg);
+  color: var(--selection-ink);
 }
 
 :focus-visible {
@@ -140,6 +206,32 @@ details .chev {
 }
 details[open] .chev {
   transform: rotate(90deg);
+}
+
+/* StepBlock: шеврон и мягкая подложка шапки в раскрытом состоянии.
+   Работает и в живом дашборде (data-expanded на контейнере шага),
+   и в статичном снапшоте, где шаг превращается в <details>. */
+.step-chev {
+  transition:
+    transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+[data-step][data-expanded="true"],
+details[data-step][open] {
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+}
+[data-step][data-expanded="true"] > button,
+details[data-step][open] > summary {
+  background: color-mix(in oklab, var(--surface-2) 62%, transparent);
+}
+[data-step][data-expanded="true"] .step-chev,
+details[data-step][open] .step-chev {
+  transform: rotate(90deg);
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-color: color-mix(in oklab, var(--primary) 22%, transparent);
 }
 
 /* Появление карточек прогонов */

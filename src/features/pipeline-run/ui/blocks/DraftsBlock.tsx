@@ -8,7 +8,7 @@ export function DraftsBlock({ data }: { data: DraftsData }) {
   return (
     <div className="space-y-3 py-3">
       <Legend legend={data.legend} />
-      <div className="grid grid-cols-1 gap-3 px-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 px-4 @xl:grid-cols-2 @3xl:grid-cols-3">
         {data.drafts.map((d) => (
           <div
             key={d.label}

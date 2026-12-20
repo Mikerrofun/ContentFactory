@@ -39,7 +39,7 @@ export function EvalBlock({ data }: { data: EvalData }) {
       )}
 
       {data.reasoning ? (
-        <div className="grid grid-cols-1 gap-2 px-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 px-4 @lg:grid-cols-2">
           {SCALES.map((s) => (
             <div key={s.key} className="rounded-xl border border-line bg-surface-2/40 p-2.5">
               <div className="mb-1 flex items-center justify-between gap-2">

@@ -5,7 +5,7 @@
 // Сравнения (cf.compare.v1) встраиваются отдельной вкладкой: AI-разбор +
 // side-by-side карточки из БД; переключение — radio + CSS, без JS.
 import { expandAll, getSnapshot, setExpanded } from "../model/store";
-import { formatCost, sumStepCosts } from "../config";
+import { formatCost, pluralizeRu, runsWord, sumStepCosts } from "../config";
 import { DOWNLOAD_SCRIPT } from "./download-script";
 import { nextPaint } from "./download";
 import { renderComparesForSnapshot } from "./snapshot-compares";
@@ -34,7 +34,7 @@ const SNAP_CSS = `.snap-shell { min-height: 100vh; }
 .snap-header { border-bottom: 1px solid var(--line); background: var(--surface); }
 .snap-header-inner { max-width: 1600px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 16px 0; }
 .snap-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.snap-logo { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 12px; background: var(--primary); color: #fff; flex-shrink: 0; }
+.snap-logo { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 12px; background: var(--primary); color: var(--on-primary); flex-shrink: 0; }
 .snap-title { font-family: var(--font-display); font-size: 16px; font-weight: 600; color: var(--ink); white-space: nowrap; }
 .snap-title-dim { font-weight: 400; color: var(--ink-3); }
 .snap-meta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
@@ -63,7 +63,7 @@ const SNAP_CSS = `.snap-shell { min-height: 100vh; }
 .snap-compare-panel { display: none; }
 .snap-compare-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
 .snap-compare-ids { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.snap-compare-badge { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; background: var(--primary); color: #fff; font-size: 10px; font-weight: 700; }
+.snap-compare-badge { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; background: var(--primary); color: var(--on-primary); font-size: 10px; font-weight: 700; }
 .snap-compare-id { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--ink); }
 .snap-compare-arrow { color: var(--ink-3); }
 .snap-compare-meta { font-size: 11px; color: var(--ink-3); }
@@ -89,6 +89,18 @@ function toBase64(buffer: ArrayBuffer): string {
     binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   }
   return btoa(binary);
+}
+
+// Motion-анимации раскрытия оставляют в DOM инлайновые opacity/transform/height,
+// которые в момент клонирования ещё не доиграли (контент выглядит пустым и
+// полупрозрачным). В статике убираем их — размеры и видимость задаёт CSS.
+function stripMotionStyles(root: HTMLElement): void {
+  root.querySelectorAll<HTMLElement>("[style]").forEach((el) => {
+    el.style.removeProperty("opacity");
+    el.style.removeProperty("transform");
+    el.style.removeProperty("height");
+    if (!el.getAttribute("style")) el.removeAttribute("style");
+  });
 }
 
 // Шаги в приложении — кнопка + React-состояние раскрытия. В статике переводим
@@ -188,6 +200,7 @@ export async function buildSnapshotHtml(): Promise<string> {
 
   clone.querySelectorAll(`[${HIDE_ATTR}]`).forEach((el) => el.remove());
   stepsToDetails(clone);
+  stripMotionStyles(clone);
 
   // Шапку дашборда заменяем общей шапкой снапшота (прогоны + сравнения).
   clone.querySelector("header")?.remove();
@@ -197,6 +210,7 @@ export async function buildSnapshotHtml(): Promise<string> {
   const comparesWrap = document.createElement("div");
   comparesWrap.innerHTML = compares.html;
   stepsToDetails(comparesWrap);
+  stripMotionStyles(comparesWrap);
   const comparesHtml = comparesWrap.innerHTML;
 
   const runs = Object.values(getSnapshot().runs);
@@ -216,7 +230,7 @@ export async function buildSnapshotHtml(): Promise<string> {
   const css = `${await inlineFonts(collectCss())}\n${EXTRA_CSS}\n${SNAP_CSS}\n${compares.css}`;
 
   return `<!doctype html>
-<html lang="${document.documentElement.lang || "ru"}" class="${document.documentElement.className}">
+<html lang="${document.documentElement.lang || "ru"}" class="${document.documentElement.className}"${document.documentElement.getAttribute("data-theme") === "dark" ? ' data-theme="dark"' : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -235,8 +249,8 @@ ${css}
       </div>
       <div class="snap-meta">
         <span class="snap-meta-item"><span class="snap-meta-label">итого</span><span class="snap-meta-value">${escapeHtml(formatCost(totalCost))}</span></span>
-        <span class="snap-meta-item"><span class="snap-meta-value">${runs.length}</span><span class="snap-meta-label">прогонов</span></span>
-        ${compares.count > 0 ? `<span class="snap-meta-item"><span class="snap-meta-value">${compares.count}</span><span class="snap-meta-label">сравнений</span></span>` : ""}
+        <span class="snap-meta-item"><span class="snap-meta-value">${runs.length}</span><span class="snap-meta-label">${escapeHtml(runsWord(runs.length))}</span></span>
+        ${compares.count > 0 ? `<span class="snap-meta-item"><span class="snap-meta-value">${compares.count}</span><span class="snap-meta-label">${escapeHtml(pluralizeRu(compares.count, ["сравнение", "сравнения", "сравнений"]))}</span></span>` : ""}
       </div>
     </div>
     <p class="snap-subtitle">статичный снапшот · только просмотр · ${escapeHtml(dateStr)}</p>

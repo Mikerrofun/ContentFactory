@@ -153,7 +153,7 @@ export function RunCard({
               <button
                 type="button"
                 onClick={onRemove}
-                className="rounded-lg border border-transparent p-1.5 text-ink-3 transition-all duration-200 hover:border-error/30 hover:bg-error-soft hover:text-error"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-surface text-ink-3 shadow-sm transition-colors duration-200 hover:border-error/40 hover:bg-error-soft hover:text-error"
                 title="Убрать карточку"
                 aria-label="Убрать карточку"
                 data-snapshot-hide
