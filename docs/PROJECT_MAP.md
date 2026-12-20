@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 20.12.2026): 191 `.md` в `docs/` (1 `PROJECT_MAP.md` + 38 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 152 индивидуальных файлов, перечисленных по точным путям в §2–§11).
+Покрытие (пересчёт 20.12.2026): 192 `.md` в `docs/` (1 `PROJECT_MAP.md` + 38 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 153 индивидуальных файлов, перечисленных по точным путям в §2–§11).
 
 ## 0. Легенда типов
 
@@ -44,8 +44,8 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (153 строки, без служебного `.gitkeep`):
-✅ Актуально 10 · ✅ Реализован 19 · ⚠️ Частично устарело 44 · ⚠️ Частично реализован 15 ·
+Сводка аудита по строкам таблиц §2–§11 (154 строки, без служебного `.gitkeep`):
+✅ Актуально 11 · ✅ Реализован 19 · ⚠️ Частично устарело 44 · ⚠️ Частично реализован 15 ·
 ❌ Устарело 7 · 📋 Не реализован 4 · 🗄 Архив 17 · 📦 37.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
@@ -121,6 +121,7 @@ docs/
 - «Как генерируется пост (G1–G5, G7)» → `System/Generation/feature/GenerationFeature.md` + актуальный рефакторинг статики и G1–G5 `System/SystemFiles/plan/RefactoringSystemFilesFeature.md`.
 - «Валидация и калибровка» → `System/Validation/plan/ValidationPlan.md`, актуальный слой V4 — `System/Calibration/CalibrationV4/CalibrationSystemV4Feature.md`, схема — `System/Validation/schema.md`.
 - «Перегенерация поста» → `System/Peregeneration/feature/PeregenerationFeature.md`.
+- «Орфография и пунктуация» → `System/Punctuation/feature/PunctuationFeature.md`.
 - «Заголовки» → `System/Generation/feature/TitleGenerationFeature.md` (вынесен в `runPipeline` после `Regeneration`, см. `PipelineStepsFeature.md`), парсер — `System/Generation/feature/TitleParserFeature.md`.
 - «Модели и провайдеры» → `models.md` (`src/config/model-registry.ts`, профиль `Base | Gemini`).
 - «Цены прогона» → `System/Pipeline/feature/PipelineCostsFeature.md`.
@@ -294,6 +295,7 @@ docs/
 | `System/Calibration/CalibrationV4/ValidationAudit4.md` | ✅ Актуально | — | Контрольный аудит V4 + первый живой прогон с `synthesizer` и `computeFinalVerdict` (18.12.2026) на 5 `BEST` и 4 `SLOP` (19/19 = 100% Recall, 0 ERR, 0 деградаций, −48% шума, фиксация 404 на `relace/fp4`). |
 | `System/Peregeneration/plan/PeregenerationPlan.md` | ✅ Реализован | — (код `src/features/regeneration/`, миграция `20261219224500_add_regeneration_run`, `agreedByBoth`, встройка в пайплайн/API/UI/`/compare`, промпт `Regeneration_Prompt` v1 и unit-тесты реализованы; актуальный порядок шагов с `title` после `Regeneration` — `PipelineStepsFeature.md`) | План реализации отдельного этапа перегенерации (`src/features/regeneration/`, 19.12.2026): таблица `RegenerationRun`, удаление `editorText`/`editorDiff`/`decision` из `ValidationRun`, `agreedByBoth`, кейс `regenerator` (с поддержкой `Gemini`), `Regeneration_Prompt`, 3 `BEST`, режим `surgical`/`deep`, XML `<regenerated_post>`, 4 Pre-Flight Guards, поабзацный LCS-diff, `GET /api/regeneration`, `RegenerationBlock` и `/compare`. |
 | `System/Peregeneration/feature/PeregenerationFeature.md` | ⚠️ Частично устарело | в §4.9/§5 `regeneration` стоит сразу перед `final` и событие `regenerated` активирует `final` — с 20.12 между ними вставлен шаг `title` (`STEP_ORDER: … → regeneration → title → final`, `PipelineStepsFeature.md`) | Техническая заметка реализованного этапа перегенерации (`src/features/regeneration/`, 19.12.2026): контракты и DI, проброс `agreedByBoth`, загрузчики (`Regeneration_Prompt` v1 + `GUARDRAILS` + 3 `BEST`), `surgical`/`deep` и условная подача бандла/якоря, 128k лимит и профиль `Gemini`, парсер `<regenerated_post>`, 4 Pre-Flight гварда (`Number-Lock`), LCS-diff + дельта `antiCount`, таблица `RegenerationRun`, API `GET /api/regeneration`, `RegenerationBlock` и `/compare`. |
+| `System/Punctuation/feature/PunctuationFeature.md` | ✅ Актуально | — | Техническая заметка самостоятельного подстраховочного этапа орфографии, пунктуации и типографики (`src/features/punctuation/`, 20.12.2026): идемпотентный микро-проход пробелов, stateful-ретраи Span-Edit JSON (порог 30%), гварды (`dash-guard`, `word-guard`, `Number-Lock`, локальность Левенштейна), скоринг `clean`/`done`/`failed`, `PunctuationRun` без дублирования текста, `GET /api/punctuation`, SSE `punctuated`, `PunctuationBlock` и реконструкция в `/compare`. |
 | `System/SystemFiles/plan/RefactoringSystemFilesPlan.md` | ✅ Реализован | — (код, 14 промпт-файлов, пересид `PromptGenerationsFiles` и тесты выполнены; контрольные живые прогоны — за владельцем) | План рефакторинга системных файлов и этапа генерации G1–G5 (19.12.2026): SRP-чистка 14 промпт-файлов, отцепление 4 файлов из Body и `biomarkers` из Title, KV-кэш порядок `02..07 → 00 → 01 → 09` без `08`, `DRAFTS_MAX_TOKENS=164000`, `finish_reason==="length"`, `t=0.7/0.85/0.95`, строгий `resolveWinner`, фиксы `cleaner/guard.ts` и `llm.ts`, замена `relace/fp4`→`pareto-inference/nvfp4`. |
 | `System/SystemFiles/plan/RefactoringSystemFilesFeature.md` | ⚠️ Частично устарело | в §2/§3/§4.3/§5 `runGeneration` включает `G6: generateTitle` и `makeChat` (`case: "title"`) — с 20.12 шаг `title` вынесен из `runGeneration` в `runPipeline` после `Regeneration` (`PipelineStepsFeature.md`) | Техническая заметка рефакторинга системных промпт-файлов и этапа генерации G1–G5 (19.12.2026): отцепление 4 файлов из `SECTION_SOURCES` и `biomarkers` из Title, KV-кэш порядок `02..07 → 00 → 01 → 09` без `08`, вынос приоритета `GUARDRAILS` в `roleSection`, `DRAFTS_MAX_TOKENS=164000` + `PROVIDER_MAX_TOKENS_CAP`, `finish_reason==="length"`, `t=0.7/0.85/0.95` и правки `DRAFT_ANGLES`, строгий одноцифровой `resolveWinner`, фиксы `cleaner/guard.ts` и `llm.ts`, замена `relace/fp4` → `pareto-inference/nvfp4`, сокращение статики (Body −28.3%, Title −25.0%) и пересид 14 файлов в `PromptGenerationsFiles`. |
 
