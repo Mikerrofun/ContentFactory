@@ -5,7 +5,7 @@
 import { RETRY_DEFAULTS, withRetry } from "@/shared/lib/net/with-retry";
 import { extractJsonObject } from "@/shared/lib/extract-json";
 import { getCase, type ModelCase, type ProviderRoute } from "@/config/model-registry";
-import { MODEL_PROVIDER_MAX_ATTEMPTS, PROVIDER_MAX_TOKENS_CAP } from "./config";
+import { DEFAULT_MAX_TOKENS, MODEL_PROVIDER_MAX_ATTEMPTS, PROVIDER_MAX_TOKENS_CAP } from "./config";
 import { getModelProfile } from "./model-profile-context";
 import type { ChatDeps, ChatFn, ChatMessage, ChatResult } from "./types";
 import { chatText } from "./openrouter";
@@ -19,6 +19,23 @@ const GEMINI_PROFILE_MODELS = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8
 // и не стримятся в delta.reasoning, поэтому держим минимум 64k и увеличенный TTFT (только ветка gemini).
 const GEMINI_MIN_MAX_TOKENS = 64_000;
 const GEMINI_STREAM_TTFT_MS = 120_000;
+
+// Профиль "claudehub" с фронта (тестовый): туда уходят все кейсы, кроме cleaned (cleaner) и EvalKit (retrieve).
+// Цепочка строго по ClaudeHub-моделям, без отката на OpenRouter.
+const CLAUDEHUB_EXCLUDED_CASES = new Set<ModelCase>(["cleaner", "retrieve"]);
+const CLAUDEHUB_PROFILE_MODELS = ["claude-opus-5", "gpt-6-astra", "claude-sonnet-5-5"] as const;
+const CLAUDEHUB_MAX_OUTPUT_TOKENS = 128_000;
+const CLAUDEHUB_STREAM_TTFT_MS = 120_000;
+// Тариф ClaudeHub: $0.40 / 1M токенов (вход и выход) у всех трёх моделей.
+const CLAUDEHUB_PRICE_PER_MTOK = 0.4;
+
+// Если прокси не вернул usage.cost — оцениваем цену по токенам usage; нет usage → undefined (цена не считается).
+function claudehubCostFromUsage(usage: ChatResult["usage"]): number | undefined {
+  if (!usage) return undefined;
+  const total = usage.promptTokens + usage.completionTokens;
+  if (!Number.isFinite(total) || total <= 0) return undefined;
+  return (total / 1_000_000) * CLAUDEHUB_PRICE_PER_MTOK;
+}
 
 function defaultTemperature(): number {
   const n = Number(process.env.LLM_TEMPERATURE);
@@ -37,6 +54,7 @@ function buildChat(
   apiKey?: string,
   baseUrl?: string,
   reasoningEffort?: "minimal" | "low" | "medium" | "high",
+  providerLabel?: string,
 ): ChatFn {
   return (messages) =>
     chatText(messages, {
@@ -51,6 +69,7 @@ function buildChat(
       apiKey,
       baseUrl,
       reasoningEffort,
+      providerLabel,
     });
 }
 
@@ -128,6 +147,59 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
       }
     }
     throw lastError ?? new Error(`профиль gemini (кейс ${modelCase}): все модели Google недоступны`);
+  }
+
+  // Профиль "claudehub" с фронта: все кейсы, кроме cleaned (cleaner) и EvalKit (retrieve), идут в ClaudeHub
+  // по цепочке claude-opus-5 → gpt-6-astra → claude-sonnet-5-5 без отката на OpenRouter.
+  if (getModelProfile() === "claudehub" && !CLAUDEHUB_EXCLUDED_CASES.has(modelCase) && !deps.primary) {
+    const claudehubApiKey = process.env.CLAUDEHUB_API_KEY?.trim();
+    if (!claudehubApiKey) {
+      throw new Error(`CLAUDEHUB_API_KEY не задан (профиль claudehub, кейс ${modelCase})`);
+    }
+    const claudehubBaseUrl = process.env.CLAUDEHUB_BASE_URL?.trim() || "https://api.claudehub.fun/v1";
+    const claudehubMaxTokens = Math.min(maxTokens ?? DEFAULT_MAX_TOKENS, CLAUDEHUB_MAX_OUTPUT_TOKENS);
+    const claudehubTtftMs = ttftTimeoutMs ?? CLAUDEHUB_STREAM_TTFT_MS;
+    let lastError: Error | null = null;
+    for (let i = 0; i < CLAUDEHUB_PROFILE_MODELS.length; i += 1) {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      const targetModel = CLAUDEHUB_PROFILE_MODELS[i];
+      const isFallback = i > 0;
+      try {
+        const r = await withRetry(
+          () =>
+            buildChat(
+              targetModel,
+              temperature,
+              claudehubMaxTokens,
+              undefined,
+              signal,
+              responseFormat,
+              claudehubTtftMs,
+              idleTimeoutMs,
+              claudehubApiKey,
+              claudehubBaseUrl,
+              undefined,
+              "claudehub",
+            )(messages),
+          { attempts, signal },
+        );
+        if (!isUsableChatResult(r, responseFormat)) {
+          throw new Error(`ответ модели ${targetModel} пуст или не является валидным JSON`);
+        }
+        const cost = typeof r.cost === "number" && r.cost > 0 ? r.cost : claudehubCostFromUsage(r.usage);
+        console.log(
+          `[llm/claudehub] ${targetModel} ответил (кейс ${modelCase}, fallback=${isFallback}, cost=${cost ?? 0})`,
+        );
+        return { text: r.text, model: targetModel, fallback: isFallback, cost };
+      } catch (err) {
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        lastError = err instanceof Error ? err : new Error(String(err));
+        console.warn(
+          `[llm/claudehub] ${targetModel} недоступна (кейс ${modelCase}): ${lastError.message.slice(0, 200)}`,
+        );
+      }
+    }
+    throw lastError ?? new Error(`профиль claudehub (кейс ${modelCase}): все модели ClaudeHub недоступны`);
   }
 
   const spec = getCase(modelCase);

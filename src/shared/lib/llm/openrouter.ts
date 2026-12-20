@@ -28,6 +28,7 @@ interface OpenRouterStreamChunk {
   error?: { message?: string };
   usage?: {
     cost?: number;
+    prompt_tokens?: number;
     completion_tokens?: number;
     completion_tokens_details?: { reasoning_tokens?: number };
   };
@@ -46,7 +47,8 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
   const idleTimeoutMs = opts.idleTimeoutMs ?? DEFAULT_STREAM_IDLE_MS;
   const started = Date.now();
   const secs = () => `${((Date.now() - started) / 1000).toFixed(1)}s`;
-  const tag = `[${isCustomBase ? "gemini" : "openrouter"}] ${model} provider=${opts.provider?.order.join(",") || "—"}`;
+  const label = opts.providerLabel ?? (isCustomBase ? "gemini" : "openrouter");
+  const tag = `[${label}] ${model} provider=${opts.provider?.order.join(",") || "—"}`;
   console.log(`${tag} → stream max_tokens=${maxTokens} ttft=${Math.round(ttftTimeoutMs / 1000)}s idle=${Math.round(idleTimeoutMs / 1000)}s base=${baseUrl}`);
 
   const localCtrl = new AbortController();
@@ -63,6 +65,7 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
   let content = "";
   let cost = 0;
   let lastFinishReason = "";
+  let promptTokens = 0;
   let completionTokens = 0;
   let reasoningTokens = 0;
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
@@ -232,6 +235,9 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
       if (typeof chunk.usage?.cost === "number") {
         cost = chunk.usage.cost;
       }
+      if (typeof chunk.usage?.prompt_tokens === "number") {
+        promptTokens = chunk.usage.prompt_tokens;
+      }
       if (typeof chunk.usage?.completion_tokens === "number") {
         completionTokens = chunk.usage.completion_tokens;
       }
@@ -307,5 +313,13 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
 
   console.log(`${tag} ← 200 ${secs()} out=${content.length} chars reasoning=${reasoningChunks} cost=${cost}`);
 
-  return { text: content, model, fallback: false, cost };
+  return {
+    text: content,
+    model,
+    fallback: false,
+    cost,
+    ...(promptTokens > 0 || completionTokens > 0
+      ? { usage: { promptTokens, completionTokens } }
+      : {}),
+  };
 }
