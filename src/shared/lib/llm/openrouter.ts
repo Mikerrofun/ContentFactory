@@ -300,6 +300,7 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
   if (!content) {
     const details = `reasoningChunks=${reasoningChunks} finish=${lastFinishReason || "—"} completionTok=${completionTokens} reasoningTok=${reasoningTokens}`;
     console.log(`${tag} ← пустой ответ ${secs()} (${details})`);
+    if (cost > 0) opts.onCost?.(cost);
     throw new Error(`OpenRouter: пустой ответ модели (${details})`);
   }
 
@@ -308,6 +309,7 @@ export async function chatText(messages: ChatMessage[], opts: ChatTextOptions = 
   if (lastFinishReason === "length") {
     const details = `chars=${content.length} reasoningChunks=${reasoningChunks} completionTok=${completionTokens} reasoningTok=${reasoningTokens} maxTokens=${maxTokens}`;
     console.log(`${tag} ← обрезан по max_tokens ${secs()} (${details})`);
+    if (cost > 0) opts.onCost?.(cost);
     throw new Error(`OpenRouter: ответ обрезан по лимиту токенов (finish_reason=length; ${details})`);
   }
 

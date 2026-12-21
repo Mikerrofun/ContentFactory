@@ -1,5 +1,5 @@
-// Профиль "claudehub": все кейсы, кроме cleaner/retrieve, идут в ClaudeHub-цепочку
-// claude-opus-5 → gpt-6-astra → claude-sonnet-5-5 без отката на OpenRouter; цена — по токенам usage.
+// Профиль "claudehub": все кейсы, кроме retrieve (EvalKit), идут в ClaudeHub по per-case цепочке
+// (src/config/claudehub-registry.ts) без отката на OpenRouter; цена — по usage.cost или per-model тарифу.
 import "dotenv/config";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -92,7 +92,7 @@ test("claudehub drafts: opus недоступен → gpt-6-astra, max_tokens≤
   );
 });
 
-test("claudehub: cleaner и retrieve остаются на Base (OpenRouter), title и generation — в ClaudeHub", async (t) => {
+test("claudehub: retrieve остаётся на OpenRouter, cleaner/title/generation идут в ClaudeHub per-case цепочкой", async (t) => {
   withEnv(t, {
     CLAUDEHUB_API_KEY: "test-claudehub-key",
     CLAUDEHUB_BASE_URL: undefined,
@@ -119,12 +119,13 @@ test("claudehub: cleaner и retrieve остаются на Base (OpenRouter), ti
     await chatWithFallback([{ role: "user", content: "4" }], { case: "generation" });
   });
 
-  assert.ok(urls[0].startsWith("https://openrouter.test/api/v1"), "cleaner → OpenRouter");
+  assert.equal(urls[0], "https://api.claudehub.fun/v1/chat/completions", "cleaner → ClaudeHub");
   assert.ok(urls[1].startsWith("https://openrouter.test/api/v1"), "retrieve (EvalKit) → OpenRouter");
   assert.equal(urls[2], "https://api.claudehub.fun/v1/chat/completions", "title → ClaudeHub");
   assert.equal(urls[3], "https://api.claudehub.fun/v1/chat/completions", "Judge (generation) → ClaudeHub");
-  assert.equal(models[2], "claude-opus-5");
-  assert.equal(models[3], "claude-opus-5");
+  assert.equal(models[0], "qwen3-8-flash");
+  assert.equal(models[2], "minimax-m4");
+  assert.equal(models[3], "kimi-k3.1-pro");
 });
 
 test("claudehub: без usage cost не считается; usage.cost прокси проходит как есть; без ключа — понятная ошибка", async (t) => {

@@ -2,8 +2,8 @@
 // - "base" (дефолт для CLI/бэкенда без фронта): штатный MODEL_REGISTRY (OpenRouter).
 // - "gemini" (переключатель на фронте): drafts/analyst/synthesizer/regenerator/title идут в Google AI Studio
 //   с fallback строго по Google-моделям (без отката на OpenRouter).
-// - "claudehub" (переключатель на фронте, тестовый): все кейсы, кроме cleaner (Cleaned) и retrieve (EvalKit),
-//   идут в ClaudeHub по цепочке claude-opus-5 → gpt-6-astra → claude-sonnet-5-5 (без отката на OpenRouter).
+// - "claudehub" (переключатель на фронте, тестовый): все кейсы, кроме retrieve (EvalKit),
+//   идут в ClaudeHub по per-case цепочке из src/config/claudehub-registry.ts (без отката на OpenRouter).
 import { AsyncLocalStorage } from "node:async_hooks";
 
 export type ModelProfile = "base" | "gemini" | "claudehub";

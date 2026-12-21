@@ -135,7 +135,18 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
         trace,
         evalContext,
       },
-      { chat: deps.chat, onEvent: emit, recordCost: (step, cost) => recordCost(runId, step, cost) },
+      {
+        chat: deps.chat,
+        // Generation эмитит событие по завершении шага — переводим lastStep на СЛЕДУЮЩИЙ шаг,
+        // чтобы падение внутри Generation писалось в error с реальным шагом, а не с "assembled".
+        onEvent: (evt) => {
+          if (evt.type === "assembled") lastStep = "cleaned";
+          else if (evt.type === "cleaned") lastStep = "drafts";
+          else if (evt.type === "drafts") lastStep = "judge";
+          emit(evt);
+        },
+        recordCost: (step, cost) => recordCost(runId, step, cost),
+      },
     );
 
     // Shadow-валидация после G7: аддитивно, в собственном try/catch — падение аналитика
@@ -375,7 +386,9 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
   } catch (e) {
     const message = (e as Error).message;
     emit({ type: "error", runId, step: lastStep, message });
-    await updateRun(runId, { status: "failed", error: message });
+    const stepPrefix = `[${lastStep}]`;
+    const error = message.startsWith(stepPrefix) ? message : `${stepPrefix} ${message}`;
+    await updateRun(runId, { status: "failed", error });
     throw e;
   }
 }

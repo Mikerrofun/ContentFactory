@@ -61,11 +61,20 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
 
   const makeChatTemp = (sig: AbortSignal): NonNullable<GenerationDeps["chatTemp"]> =>
     deps.chatTemp ??
-    ((m, t) => chatWithFallback(m, { case: "drafts", temperature: t, maxTokens: DRAFTS_MAX_TOKENS, signal: sig }));
+    ((m, t, slotLabel) =>
+      chatWithFallback(m, { case: "drafts", temperature: t, maxTokens: DRAFTS_MAX_TOKENS, signal: sig, slotLabel }));
   // Cleaner: свой кейс, детерминированный temperature: 0 и увеличенный вывод под большие диффы.
+  // onCost копит цену каждой попытки (включая упавшие с пустым ответом), а не только успешного возврата.
   const makeChatCleaner = (sig: AbortSignal): ChatFn =>
     deps.chatCleaner ??
-    ((m) => chatWithFallback(m, { case: "cleaner", temperature: 0, maxTokens: CLEANER_MAX_TOKENS, signal: sig }));
+    ((m) =>
+      chatWithFallback(m, {
+        case: "cleaner",
+        temperature: 0,
+        maxTokens: CLEANER_MAX_TOKENS,
+        signal: sig,
+        onCost: trackCost("cleaned"),
+      }));
   // Judge: детерминированный temperature: 0, ретраи — дефолт shared.
   const makeChatJudge = (sig: AbortSignal): ChatFn =>
     deps.chat ??
@@ -138,11 +147,14 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
   try {
     const cleaned = await withStepDeadline("cleaner", STEP_TIMEOUTS.cleaner, signal, async (sig) => {
       const chatCleaner = makeChatCleaner(sig);
-      const tracked: ChatFn = async (m) => {
-        const r = await chatCleaner(m);
-        trackCost("cleaned")(r.cost ?? 0);
-        return r;
-      };
+      // Дефолтный chatWithFallback уже отдаёт цену через onCost — DI-мок (тесты) учитываем по результату.
+      const tracked: ChatFn = deps.chatCleaner
+        ? async (m) => {
+            const r = await chatCleaner(m);
+            trackCost("cleaned")(r.cost ?? 0);
+            return r;
+          }
+        : chatCleaner;
       const anchorProfile = input.bundle.anchor.profile;
       const anchorContext = [anchorProfile.topic ? `Тема: ${anchorProfile.topic}` : "", anchorProfile.text]
         .filter(Boolean)
@@ -170,8 +182,8 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
 
     flow.drafts = await withStepDeadline("drafts", STEP_TIMEOUTS.drafts, signal, async (sig) => {
       const chatTemp = makeChatTemp(sig);
-      const tracked: ChatTempFn = async (m, t) => {
-        const r = await chatTemp(m, t);
+      const tracked: ChatTempFn = async (m, t, slotLabel) => {
+        const r = await chatTemp(m, t, slotLabel);
         trackCost("drafts")(r.cost ?? 0);
         return r;
       };

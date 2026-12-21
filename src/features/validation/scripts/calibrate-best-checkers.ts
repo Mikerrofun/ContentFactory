@@ -40,6 +40,15 @@ const DEFAULT_LIMIT = 10;
 const DEFAULT_CONCURRENCY = 2;
 const OUT_DIR = resolve(process.cwd(), "data/calibration/best-runs");
 
+// Слот B (Прогон 2) у каждого чекера — свой кейс реестра.
+const ENSEMBLE_B_CASE: Partial<Record<ModelCase, ModelCase>> = {
+  groundedness: "groundedness_ensemble_b",
+  compliance: "compliance_ensemble_b",
+  voice_tone: "voice_tone_ensemble_b",
+  ai_tells: "ai_tells_ensemble_b",
+  structure: "structure_ensemble_b",
+};
+
 interface CliOptions {
   limit: number;
   ids: string[] | null;
@@ -276,7 +285,7 @@ async function runPostCheckers(target: BestTarget): Promise<CalibrationPostResul
     try {
       const entry = await withStepDeadline(checkerId, timeoutMs, async (sig) => {
         const chatA = makeChat(modelCase, sig);
-        const chatB = makeChat("validation_ensemble_b", sig);
+        const chatB = makeChat(ENSEMBLE_B_CASE[modelCase] ?? modelCase, sig);
         return invoke(chatA, chatB);
       });
       return { entry, trackedCost };

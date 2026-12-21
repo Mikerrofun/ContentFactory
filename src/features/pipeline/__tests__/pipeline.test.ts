@@ -235,7 +235,7 @@ test("runPipeline: ошибка retrieval → падаем, run=failed", async (
     /retrieval boom/,
   );
   assert.equal(reachedGeneration, false);
-  assert.equal(failed, "retrieval boom");
+  assert.equal(failed, "[bundle] retrieval boom");
 });
 
 test("runPipeline: пустой topic → description пустая строка", async () => {
