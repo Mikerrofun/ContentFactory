@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 20.12.2026): 192 `.md` в `docs/` (1 `PROJECT_MAP.md` + 38 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 153 индивидуальных файлов, перечисленных по точным путям в §2–§11).
+Покрытие (пересчёт 21.12.2026): 194 `.md` в `docs/` (1 `PROJECT_MAP.md` + 38 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 155 индивидуальных файлов, перечисленных по точным путям в §2–§11).
 
 ## 0. Легенда типов
 
@@ -44,9 +44,9 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (154 строки, без служебного `.gitkeep`):
-✅ Актуально 11 · ✅ Реализован 19 · ⚠️ Частично устарело 44 · ⚠️ Частично реализован 15 ·
-❌ Устарело 7 · 📋 Не реализован 4 · 🗄 Архив 17 · 📦 37.
+Сводка аудита по строкам таблиц §2–§11 (156 строк, без служебного `.gitkeep`):
+✅ Актуально 12 · ✅ Реализован 19 · ⚠️ Частично устарело 44 · ⚠️ Частично реализован 15 ·
+❌ Устарело 7 · 📋 Не реализован 5 · 🗄 Архив 17 · 📦 37.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
 
@@ -242,6 +242,8 @@ docs/
 | `System/Pipeline/feature/RefactoringPipelineFeature.md` | Feature | ⚠️ Частично устарело | в `cleaner/guard.ts` 19.12 удалён `digDrop`, `numberTokens` вынесен в `shared/lib/number-tokens.ts` и закрыт баг 100% `rejected` (`RefactoringSystemFilesFeature.md`) | Техническая заметка рефакторинга pipeline (п.5 якорь одним главным источником с маркерами и нормализацией, п.6 rerank-вето 0.25 без backfill, п.7 мягкий модификатор схемы best ±0.05 < fresh, п.12 proxy perType+paragraphDup; factCoverage удалён). Код — retrieval шаги assemble/rerank/spices/eval-proxy, generation `bundleSection`, cleaner. |
 | `System/Pipeline/PipelineImprovementPlan.md` | Plan | ✅ Реализован | — | План улучшений пайплайна по итогам аудита прогонов — выполнен полностью (включая доработку CleanerAgent G2 12.12.2026: read-only якорь, фильтр URL/`[ID]` и `BLOCK_HEADER` по `[ID]` в `guard.ts`). См. `System/Pipeline/feature/RefactoringPipelineFeature.md`. |
 | `System/Pipeline/PipelineImprovePresentation.md` | Презентация | ✅ Актуально | — | Короткая версия того же плана для собственника: что починили простыми словами и что это даёт финальному посту. Детали и основания — в `PipelineImprovementPlan.md` и `feature/RefactoringPipelineFeature.md`. |
+| `System/Pipeline/ModelProfilesAudit21.12.26.md` | Аудит прогонов | ✅ Актуально | — | Сравнительный аудит живых прогонов 21.12.2026 (`CASE_0001` + `KNOW-0003` × `base` / `claudehub` / `gemini`): зафиксированные P0–P2 баги (`cleaner` 25k, односемейный ансамбль `claudehub`, `punctuation` 0/4, `inkling` 32k, `pg.Pool`, мета-утечки, ложное «личное знакомство»), полные финальные/G7 тексты и заголовки, и ссылка на принятую раскладку моделей. |
+| `System/Pipeline/ModelRoutingPlan21.12.26.md` | Plan (не реализован) | 📋 План не реализован | код `model-registry.ts` / `llm.ts` / `Validation/index.ts` / `sections.ts` / `pipeline/index.ts` ещё не менялся | Итоговый план реализации (#1 `cleaner` 64k+`onCost`, #2 per-case `claudehub`+`opus/astra/opus`+`minimax-m4`, #4 промпты+`anti_markers`, #5–#6 запрет техпометок и полный groundedness, #7 `base` Mistral 5 + 5 отдельных слотов B + `glm` в `cleaner`, #11 `lastStep`+префикс в `PipelineRun.error`). Все slug'и OpenRouter/ClaudeHub проверены 21.12; `Regeneration_Prompt` пересижен. |
 
 ### Shared
 
@@ -350,7 +352,7 @@ docs/
 | `Info_ForGeneration/title-examples.md` | Контент | 📦 Сырьё/промпт в коде | парсер пишет в `Skills/title-examples.md` (файла нет), сид читает эту версию | да (⚠️ парсер по умолчанию пишет в `Skills/title-examples.md` — копирование вручную) |
 | `Info_ForGeneration/Generation_Judge_Rules.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`v4`, 20.12.2026: судья G5, 10 правил — анти-стерильность, живость/анти-хроника, исключения AI-паттернов) |
 | `Info_ForGeneration/Generation_Cleaner_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles` v9: cleaner G2, SEARCH/REPLACE, read-only якорь) |
-| `Info_ForGeneration/Regeneration_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | правки 20.12 (удаление пустого финала + запрет дежурных SMM-вопросов) ещё не пересижены в БД | да (`PromptGenerationsFiles` v1, 19.12.2026: перегенератор после валидации, 1 проход, `surgical`/`deep`, `agreedByBoth`/`severity`, XML `<regenerated_post>`) |
+| `Info_ForGeneration/Regeneration_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles`, пересижен 21.12.2026: перегенератор после валидации, 1 проход, `surgical`/`deep`, `agreedByBoth`/`severity`, XML `<regenerated_post>`, удаление пустого финала и запрет дежурных SMM-вопросов) |
 | `Info_ForGeneration/Punctuation_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles` v1, 20.12.2026: корректор орфографии, пунктуации и типографики; читается из БД через `loadPunctuationPrompt()` без вечного кэша) |
 | `Info_ForGeneration/Validation_Analyst_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`ValidationFiles` v6, 20.12.2026: главный аналитик валидации — только тело без заголовка, правила V3/V4 по `suspicious[]` и местоимениям; числа-метрики досчитывает код; сид — `seed-validation-files.ts`) |
 | `Info_ForGeneration/Validation_Groundedness_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`ValidationFiles`, пересид V4 18.12.2026: чекер `groundedness`, сверка `claims[]` с бандлом, без `suspicious[]` и `score`; base-промт прибавляется рантаймом; сид — `seed-validation-files.ts`) |
