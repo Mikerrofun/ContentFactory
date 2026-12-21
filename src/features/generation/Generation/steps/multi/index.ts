@@ -74,7 +74,7 @@ export async function generateDrafts(
   return Promise.all(
     DRAFT_SLOTS.map(async (slot, i) => {
       const angle = angles[i];
-      const llm = await chatTemp(messages(cleanPrompt, angle.instruction), slot.temperature);
+      const llm = await chatTemp(messages(cleanPrompt, angle.instruction), slot.temperature, slot.label);
       return {
         label: slot.label,
         text: llm.text.trim(),

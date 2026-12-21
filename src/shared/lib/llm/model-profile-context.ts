@@ -1,12 +1,11 @@
 // Контекст профиля моделей на один прогон (AsyncLocalStorage):
-// - "base" (дефолт для CLI/бэкенда без фронта): штатный MODEL_REGISTRY (OpenRouter).
-// - "gemini" (переключатель на фронте): drafts/analyst/synthesizer/regenerator/title идут в Google AI Studio
-//   с fallback строго по Google-моделям (без отката на OpenRouter).
-// - "claudehub" (переключатель на фронте, тестовый): все кейсы, кроме cleaner (Cleaned) и retrieve (EvalKit),
-//   идут в ClaudeHub по цепочке claude-opus-5 → gpt-6-astra → claude-sonnet-5-5 (без отката на OpenRouter).
+// - "base" (дефолт для CLI/бэкенда без фронта): штатный OpenRouter (модели/маршруты base из src/config/model-profiles.ts).
+// - "gemini": кейсы из профиля gemini идут в Google AI Studio своей цепочкой без отката на OpenRouter.
+// - "claudehub": кейсы из профиля claudehub идут в ClaudeHub своей per-case цепочкой без отката на OpenRouter.
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { ModelProfileId } from "@/config/model-profiles";
 
-export type ModelProfile = "base" | "gemini" | "claudehub";
+export type ModelProfile = ModelProfileId;
 
 const storage = new AsyncLocalStorage<ModelProfile>();
 

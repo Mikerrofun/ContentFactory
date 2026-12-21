@@ -56,7 +56,7 @@ export const JUDGE_RULES_FILE = "Generation_Judge_Rules";
 export const CLEANER_PROMPT_FILE = "Generation_Cleaner_Prompt";
 
 // Вывод cleaner под SEARCH/REPLACE диффы только по секции 01 (G2 v3).
-export const CLEANER_MAX_TOKENS = 25000;
+export const CLEANER_MAX_TOKENS = 64_000;
 
 // Доля потери длины при чистке (0..1), округлённая ВНИЗ до целого процента (G2 v3).
 // Floor — здесь, чтобы UI-formatPercent (round) не двоил округление.

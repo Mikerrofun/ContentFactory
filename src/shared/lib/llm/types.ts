@@ -1,5 +1,5 @@
 // Общие типы чат-сообщений и параметров OpenRouter для всего проекта.
-import type { ModelCase, ProviderRoute } from "@/config/model-registry";
+import type { ModelCase, ProviderRoute } from "@/config/model-profiles";
 
 export type ChatRole = "system" | "user" | "assistant";
 
@@ -28,6 +28,9 @@ export interface ChatTextOptions {
   reasoningEffort?: "minimal" | "low" | "medium" | "high";
   // Метка endpoint в логах (напр. "claudehub"); без неё — "gemini" для кастомного baseUrl.
   providerLabel?: string;
+  // Цена попытки, которая не дошла до результата (пустой ответ / обрезка по max_tokens):
+  // вызывается до throw, чтобы шаг учитывал потраченные на неудачу токены.
+  onCost?: (cost: number) => void;
 }
 
 // Результат LLM-вызова + фактически использованная модель.
@@ -64,4 +67,8 @@ export interface ChatDeps {
   idleTimeoutMs?: number;
   // Override API-ключа (пробрасывается в chatText).
   apiKey?: string;
+  // Слот multi-gen (G3: "1" | "2" | "3") — нужен только профилю claudehub для выбора цепочки drafts.
+  slotLabel?: "1" | "2" | "3";
+  // Учёт цены каждой попытки (и успешной, и отбракованной/упавшей) — вызывается ровно один раз на попытку.
+  onCost?: (cost: number) => void;
 }

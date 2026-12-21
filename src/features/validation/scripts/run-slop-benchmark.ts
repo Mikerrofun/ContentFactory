@@ -349,7 +349,7 @@ async function runSinglePost(
     runOne(
       COMPLIANCE_CHECKER_ID,
       "compliance",
-      "validation_ensemble_b",
+      "compliance_ensemble_b",
       COMPLIANCE_MAX_TOKENS,
       COMPLIANCE_STEP_TIMEOUT_MS,
       async (chatA, chatB) => {
@@ -370,7 +370,7 @@ async function runSinglePost(
     runOne(
       VOICE_TONE_CHECKER_ID,
       "voice_tone",
-      "validation_ensemble_b",
+      "voice_tone_ensemble_b",
       VOICE_TONE_MAX_TOKENS,
       VOICE_TONE_STEP_TIMEOUT_MS,
       async (chatA, chatB) => {
@@ -390,7 +390,7 @@ async function runSinglePost(
     runOne(
       AI_TELLS_CHECKER_ID,
       "ai_tells",
-      "validation_ensemble_b",
+      "ai_tells_ensemble_b",
       AI_TELLS_MAX_TOKENS,
       AI_TELLS_STEP_TIMEOUT_MS,
       async (chatA, chatB) => {
@@ -410,7 +410,7 @@ async function runSinglePost(
     runOne(
       STRUCTURE_CHECKER_ID,
       "structure",
-      "validation_ensemble_b",
+      "structure_ensemble_b",
       STRUCTURE_MAX_TOKENS,
       STRUCTURE_STEP_TIMEOUT_MS,
       async (chatA, chatB) => {

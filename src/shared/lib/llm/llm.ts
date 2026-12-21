@@ -4,37 +4,54 @@
 // ответа сразу переводят запрос на следующего провайдера той же модели.
 import { RETRY_DEFAULTS, withRetry } from "@/shared/lib/net/with-retry";
 import { extractJsonObject } from "@/shared/lib/extract-json";
-import { getCase, type ModelCase, type ProviderRoute } from "@/config/model-registry";
-import { DEFAULT_MAX_TOKENS, MODEL_PROVIDER_MAX_ATTEMPTS, PROVIDER_MAX_TOKENS_CAP } from "./config";
+import {
+  getCase,
+  getProfileModel,
+  resolveProfileRoute,
+  PROVIDER_MAX_TOKENS_CAP,
+  type ModelCase,
+  type ModelDefinition,
+  type ProfileTransport,
+  type ProviderRoute,
+  type ReasoningEffort,
+} from "@/config/model-profiles";
+import { DEFAULT_MAX_TOKENS, MODEL_PROVIDER_MAX_ATTEMPTS } from "./config";
 import { getModelProfile } from "./model-profile-context";
 import type { ChatDeps, ChatFn, ChatMessage, ChatResult } from "./types";
 import { chatText } from "./openrouter";
 import { ReasoningLoopError } from "./reasoning-loop";
 
-// Этапы, которые переключаются на Google AI Studio при профиле прогона "gemini".
-// Все остальные этапы (и любые запуски без фронта) всегда работают на штатном OpenRouter.
-const GEMINI_PROFILE_CASES = new Set<ModelCase>(["drafts", "analyst", "synthesizer", "regenerator", "punctuation", "title"]);
-const GEMINI_PROFILE_MODELS = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash"] as const;
-// Для Google thinking-моделей: thinking-токены делят общий лимит max_tokens с текстом ответа
-// и не стримятся в delta.reasoning, поэтому держим минимум 64k и увеличенный TTFT (только ветка gemini).
-const GEMINI_MIN_MAX_TOKENS = 64_000;
-const GEMINI_STREAM_TTFT_MS = 120_000;
-
-// Профиль "claudehub" с фронта (тестовый): туда уходят все кейсы, кроме cleaned (cleaner) и EvalKit (retrieve).
-// Цепочка строго по ClaudeHub-моделям, без отката на OpenRouter.
-const CLAUDEHUB_EXCLUDED_CASES = new Set<ModelCase>(["cleaner", "retrieve"]);
-const CLAUDEHUB_PROFILE_MODELS = ["claude-opus-5", "gpt-6-astra", "claude-sonnet-5-5"] as const;
-const CLAUDEHUB_MAX_OUTPUT_TOKENS = 128_000;
-const CLAUDEHUB_STREAM_TTFT_MS = 120_000;
-// Тариф ClaudeHub: $0.40 / 1M токенов (вход и выход) у всех трёх моделей.
-const CLAUDEHUB_PRICE_PER_MTOK = 0.4;
-
-// Если прокси не вернул usage.cost — оцениваем цену по токенам usage; нет usage → undefined (цена не считается).
-function claudehubCostFromUsage(usage: ChatResult["usage"]): number | undefined {
+// Цена вызова: usage.cost endpoint'а приоритетнее; если его нет — считаем по тарифу модели
+// и токенам usage (нет usage/тарифа → цена не считается).
+function resolveProfileCost(
+  spec: ModelDefinition | undefined,
+  rawCost: number | undefined,
+  usage: ChatResult["usage"],
+): number | undefined {
+  if (typeof rawCost === "number" && rawCost > 0) return rawCost;
+  if (!spec?.pricing) return rawCost;
   if (!usage) return undefined;
   const total = usage.promptTokens + usage.completionTokens;
   if (!Number.isFinite(total) || total <= 0) return undefined;
-  return (total / 1_000_000) * CLAUDEHUB_PRICE_PER_MTOK;
+  const cost =
+    (usage.promptTokens / 1_000_000) * spec.pricing.inputPricePerMTok +
+    (usage.completionTokens / 1_000_000) * spec.pricing.outputPricePerMTok;
+  return Number.isFinite(cost) && cost > 0 ? cost : undefined;
+}
+
+// max_tokens для модели профиля: нижний порог транспорта (Gemini), затем потолок модели.
+function clampProfileMaxTokens(
+  transport: ProfileTransport,
+  spec: ModelDefinition | undefined,
+  requested: number | undefined,
+): number {
+  let limit = Math.max(requested ?? DEFAULT_MAX_TOKENS, transport.minMaxTokens ?? 0);
+  if (spec?.maxOutputTokens !== undefined) limit = Math.min(limit, spec.maxOutputTokens);
+  return limit;
+}
+
+function resolveReasoningEffort(transport: ProfileTransport, modelCase: ModelCase): ReasoningEffort | undefined {
+  return transport.reasoningEffort?.byCase?.[modelCase] ?? transport.reasoningEffort?.default;
 }
 
 function defaultTemperature(): number {
@@ -55,6 +72,7 @@ function buildChat(
   baseUrl?: string,
   reasoningEffort?: "minimal" | "low" | "medium" | "high",
   providerLabel?: string,
+  onCost?: (cost: number) => void,
 ): ChatFn {
   return (messages) =>
     chatText(messages, {
@@ -70,6 +88,7 @@ function buildChat(
       baseUrl,
       reasoningEffort,
       providerLabel,
+      onCost,
     });
 }
 
@@ -99,21 +118,24 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
   const attempts = deps.retryAttempts ?? RETRY_DEFAULTS.attempts;
   const modelCase = deps.case ?? "generation";
 
-  // Профиль "gemini" с фронта: drafts/analyst/synthesizer/regenerator/punctuation/title идут в Google-цепочку
-  // с дефолтными ретраями withRetry и без отката на OpenRouter.
-  if (getModelProfile() === "gemini" && GEMINI_PROFILE_CASES.has(modelCase) && !deps.primary) {
-    const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!geminiApiKey) {
-      throw new Error(`GEMINI_API_KEY не задан (профиль gemini, кейс ${modelCase})`);
+  // Профиль-маршрутизатор из src/config/model-profiles.ts (gemini/claudehub): per-case (и per-slot
+  // для drafts) цепочка без отката на OpenRouter. Кейсы, которых нет в профиле, идут в base.
+  const profileRoute = deps.primary ? null : resolveProfileRoute(getModelProfile(), modelCase, deps.slotLabel);
+  if (profileRoute) {
+    const { profileId, profile, transport, chain } = profileRoute;
+    const apiKey = process.env[transport.apiKeyEnv]?.trim();
+    if (!apiKey) {
+      throw new Error(`${transport.apiKeyEnv} не задан (профиль ${profileId}, кейс ${modelCase})`);
     }
-    const geminiBaseUrl = process.env.GEMINI_BASE_URL?.trim() || "https://generativelanguage.googleapis.com/v1beta/openai";
-    const geminiMaxTokens = Math.max(maxTokens ?? 0, GEMINI_MIN_MAX_TOKENS);
-    const geminiTtftMs = ttftTimeoutMs ?? GEMINI_STREAM_TTFT_MS;
-    const geminiReasoningEffort = modelCase === "drafts" ? "medium" : "high";
+    const baseUrl = process.env[transport.baseUrlEnv]?.trim() || transport.defaultBaseUrl;
+    const profileTtftMs = ttftTimeoutMs ?? transport.streamTtftMs;
+    const reasoningEffort = resolveReasoningEffort(transport, modelCase);
     let lastError: Error | null = null;
-    for (let i = 0; i < GEMINI_PROFILE_MODELS.length; i += 1) {
+    for (let i = 0; i < chain.length; i += 1) {
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      const targetModel = GEMINI_PROFILE_MODELS[i];
+      const targetModel = chain[i];
+      const modelSpec = getProfileModel(profile, targetModel);
+      const targetMaxTokens = clampProfileMaxTokens(transport, modelSpec, maxTokens);
       const isFallback = i > 0;
       try {
         const r = await withRetry(
@@ -121,85 +143,38 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
             buildChat(
               targetModel,
               temperature,
-              geminiMaxTokens,
-              undefined,
+              targetMaxTokens,
+              modelSpec?.provider,
               signal,
               responseFormat,
-              geminiTtftMs,
+              profileTtftMs,
               idleTimeoutMs,
-              geminiApiKey,
-              geminiBaseUrl,
-              geminiReasoningEffort,
+              apiKey,
+              baseUrl,
+              reasoningEffort,
+              transport.logLabel,
+              deps.onCost,
             )(messages),
           { attempts, signal },
         );
+        const cost = resolveProfileCost(modelSpec, r.cost, r.usage);
+        if (typeof cost === "number" && cost > 0) deps.onCost?.(cost);
         if (!isUsableChatResult(r, responseFormat)) {
           throw new Error(`ответ модели ${targetModel} пуст или не является валидным JSON`);
         }
-        console.log(`[llm/gemini] ${targetModel} ответил (кейс ${modelCase}, fallback=${isFallback})`);
-        return { text: r.text, model: targetModel, fallback: isFallback, cost: r.cost };
-      } catch (err) {
-        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-        lastError = err instanceof Error ? err : new Error(String(err));
-        console.warn(
-          `[llm/gemini] ${targetModel} недоступна (кейс ${modelCase}): ${lastError.message.slice(0, 200)}`,
-        );
-      }
-    }
-    throw lastError ?? new Error(`профиль gemini (кейс ${modelCase}): все модели Google недоступны`);
-  }
-
-  // Профиль "claudehub" с фронта: все кейсы, кроме cleaned (cleaner) и EvalKit (retrieve), идут в ClaudeHub
-  // по цепочке claude-opus-5 → gpt-6-astra → claude-sonnet-5-5 без отката на OpenRouter.
-  if (getModelProfile() === "claudehub" && !CLAUDEHUB_EXCLUDED_CASES.has(modelCase) && !deps.primary) {
-    const claudehubApiKey = process.env.CLAUDEHUB_API_KEY?.trim();
-    if (!claudehubApiKey) {
-      throw new Error(`CLAUDEHUB_API_KEY не задан (профиль claudehub, кейс ${modelCase})`);
-    }
-    const claudehubBaseUrl = process.env.CLAUDEHUB_BASE_URL?.trim() || "https://api.claudehub.fun/v1";
-    const claudehubMaxTokens = Math.min(maxTokens ?? DEFAULT_MAX_TOKENS, CLAUDEHUB_MAX_OUTPUT_TOKENS);
-    const claudehubTtftMs = ttftTimeoutMs ?? CLAUDEHUB_STREAM_TTFT_MS;
-    let lastError: Error | null = null;
-    for (let i = 0; i < CLAUDEHUB_PROFILE_MODELS.length; i += 1) {
-      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      const targetModel = CLAUDEHUB_PROFILE_MODELS[i];
-      const isFallback = i > 0;
-      try {
-        const r = await withRetry(
-          () =>
-            buildChat(
-              targetModel,
-              temperature,
-              claudehubMaxTokens,
-              undefined,
-              signal,
-              responseFormat,
-              claudehubTtftMs,
-              idleTimeoutMs,
-              claudehubApiKey,
-              claudehubBaseUrl,
-              undefined,
-              "claudehub",
-            )(messages),
-          { attempts, signal },
-        );
-        if (!isUsableChatResult(r, responseFormat)) {
-          throw new Error(`ответ модели ${targetModel} пуст или не является валидным JSON`);
-        }
-        const cost = typeof r.cost === "number" && r.cost > 0 ? r.cost : claudehubCostFromUsage(r.usage);
         console.log(
-          `[llm/claudehub] ${targetModel} ответил (кейс ${modelCase}, fallback=${isFallback}, cost=${cost ?? 0})`,
+          `[llm/${profileId}] ${targetModel} ответил (кейс ${modelCase}, fallback=${isFallback}, cost=${cost ?? 0})`,
         );
         return { text: r.text, model: targetModel, fallback: isFallback, cost };
       } catch (err) {
         if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
         lastError = err instanceof Error ? err : new Error(String(err));
         console.warn(
-          `[llm/claudehub] ${targetModel} недоступна (кейс ${modelCase}): ${lastError.message.slice(0, 200)}`,
+          `[llm/${profileId}] ${targetModel} недоступна (кейс ${modelCase}): ${lastError.message.slice(0, 200)}`,
         );
       }
     }
-    throw lastError ?? new Error(`профиль claudehub (кейс ${modelCase}): все модели ClaudeHub недоступны`);
+    throw lastError ?? new Error(`профиль ${profileId} (кейс ${modelCase}): все модели ${transport.providerName} недоступны`);
   }
 
   const spec = getCase(modelCase);
@@ -214,6 +189,7 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
   ): Promise<ChatResult> => {
     if (chatFn) {
       const r = await withRetry(() => chatFn(msgs), { attempts, signal });
+      if (typeof r.cost === "number" && r.cost > 0) deps.onCost?.(r.cost);
       if (!isUsableChatResult(r, responseFormat)) throw new Error(`ответ модели ${specModel} пуст или не является валидным JSON`);
       return r;
     }
@@ -253,9 +229,16 @@ export async function chatWithFallback(messages: ChatMessage[], deps: ChatDeps =
               ttftTimeoutMs,
               idleTimeoutMs,
               apiKey,
+              undefined,
+              undefined,
+              undefined,
+              deps.onCost,
             )(msgs),
           { attempts, signal },
         );
+        // Упавшая попытка (пустой ответ/обрезка) уже отдала cost через onCost внутри chatText — здесь
+        // учитываем только вернувшийся результат, чтобы не сложить цену одной попытки дважды.
+        if (typeof r.cost === "number" && r.cost > 0) deps.onCost?.(r.cost);
         if (!isUsableChatResult(r, responseFormat)) {
           throw new Error(`ответ модели ${specModel} у провайдера ${provider || "—"} пуст или не является валидным JSON`);
         }

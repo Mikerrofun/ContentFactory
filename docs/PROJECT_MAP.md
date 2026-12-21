@@ -123,7 +123,7 @@ docs/
 - «Перегенерация поста» → `System/Peregeneration/feature/PeregenerationFeature.md`.
 - «Орфография и пунктуация» → `System/Punctuation/feature/PunctuationFeature.md`.
 - «Заголовки» → `System/Generation/feature/TitleGenerationFeature.md` (вынесен в `runPipeline` после `Regeneration`, см. `PipelineStepsFeature.md`), парсер — `System/Generation/feature/TitleParserFeature.md`.
-- «Модели и провайдеры» → `models.md` (`src/config/model-registry.ts`, профиль `Base | Gemini`).
+- «Модели и провайдеры» → `models.md` (`src/config/model-profiles.ts`, профили `Base | Gemini | ClaudeHub`, UI-манифест — `model-profiles-manifest.ts`); устройство конфига профилей → `System/Pipeline/feature/ModelProfilesFeature.md`.
 - «Цены прогона» → `System/Pipeline/feature/PipelineCostsFeature.md`.
 - «Фронт/SSE» → `System/frontend/feature/FrontendPipelineFeature.md`; сравнение прогонов → `System/frontend/feature/CompareRunsFeature.md`; визуальная система «Editorial Studio» → `System/frontend/refactoring/FrontendRedesignRefactoring.md`.
 - «Качество/стиль/правила» → `System/Metrics/plan/MetricsPlan.md` (план), тексты — `Info_ForGeneration/` + `Facts:Case:Best/{PILLARS,VOICE,STANDARD,GUARDRAILS}.md`.
@@ -244,6 +244,7 @@ docs/
 | `System/Pipeline/PipelineImprovePresentation.md` | Презентация | ✅ Актуально | — | Короткая версия того же плана для собственника: что починили простыми словами и что это даёт финальному посту. Детали и основания — в `PipelineImprovementPlan.md` и `feature/RefactoringPipelineFeature.md`. |
 | `System/Pipeline/ModelProfilesAudit21.12.26.md` | Аудит прогонов | ✅ Актуально | — | Сравнительный аудит живых прогонов 21.12.2026 (`CASE_0001` + `KNOW-0003` × `base` / `claudehub` / `gemini`): зафиксированные P0–P2 баги (`cleaner` 25k, односемейный ансамбль `claudehub`, `punctuation` 0/4, `inkling` 32k, `pg.Pool`, мета-утечки, ложное «личное знакомство»), полные финальные/G7 тексты и заголовки, и ссылка на принятую раскладку моделей. |
 | `System/Pipeline/ModelRoutingPlan21.12.26.md` | Plan (не реализован) | 📋 План не реализован | код `model-registry.ts` / `llm.ts` / `Validation/index.ts` / `sections.ts` / `pipeline/index.ts` ещё не менялся | Итоговый план реализации (#1 `cleaner` 64k+`onCost`, #2 per-case `claudehub`+`opus/astra/opus`+`minimax-m4`, #4 промпты+`anti_markers`, #5–#6 запрет техпометок и полный groundedness, #7 `base` Mistral 5 + 5 отдельных слотов B + `glm` в `cleaner`, #11 `lastStep`+префикс в `PipelineRun.error`). Все slug'и OpenRouter/ClaudeHub проверены 21.12; `Regeneration_Prompt` пересижен. |
+| `System/Pipeline/feature/ModelProfilesFeature.md` | Feature | ✅ Актуально | — | Единый конфиг профилей `src/config/model-profiles.ts` (`base`/`gemini`/`claudehub`: модели, провайдеры, per-case и per-slot цепочки, `max_tokens`, тарифы, транспорт) и производный UI-манифест `model-profiles-manifest.ts` для карточки в `RunLauncher.tsx`; `llm.ts` только читает конфиг. Короткая заметка по устройству + правки промптов по живым прогонам 21.12.2026. |
 
 ### Shared
 

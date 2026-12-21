@@ -4,6 +4,7 @@ import { runPipeline } from "@/features/pipeline";
 import { normalizeStepCosts } from "@/features/pipeline/lib/pipeline-run";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
 import { runWithModelProfile, type ModelProfile } from "@/shared/lib/llm/model-profile-context";
+import { isModelProfile } from "@/config/model-profiles";
 import { runWithPromptCache } from "@/shared/lib/prompt-cache";
 import type { PipelineEvent, RunMode } from "@/features/pipeline/events";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
@@ -37,8 +38,7 @@ export async function POST(req: Request) {
   }
 
   const mode: RunMode = body.mode && ["exact", "random", "batch"].includes(body.mode) ? body.mode : "exact";
-  const modelProfile: ModelProfile =
-    body.modelProfile === "gemini" || body.modelProfile === "claudehub" ? body.modelProfile : "base";
+  const modelProfile: ModelProfile = isModelProfile(body.modelProfile) ? body.modelProfile : "base";
   const pillar = body.pillar as Pillar;
   if (!PILLARS.includes(pillar)) {
     return Response.json({ error: `pillar обязателен: ${PILLARS.join(" | ")}` }, { status: 400 });
