@@ -1,5 +1,5 @@
 // Общие типы чат-сообщений и параметров OpenRouter для всего проекта.
-import type { ModelCase, ProviderRoute } from "@/config/model-registry";
+import type { ModelCase, ProviderRoute } from "@/config/model-profiles";
 
 export type ChatRole = "system" | "user" | "assistant";
 
