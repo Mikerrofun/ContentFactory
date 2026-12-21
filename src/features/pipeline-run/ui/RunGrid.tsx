@@ -1,7 +1,7 @@
 // Сетка карточек прогонов (до 3).
 "use client";
 import { AnimatePresence, motion } from "motion/react";
-import { Inbox } from "lucide-react";
+import { Database, Inbox } from "lucide-react";
 import type { ExpandedState, RunState, StepId } from "../model/types";
 import { RunCard } from "./RunCard";
 
@@ -10,11 +10,13 @@ export function RunGrid({
   expanded,
   onToggle,
   onRemove,
+  onLoadRuns,
 }: {
   runs: RunState[];
   expanded: ExpandedState;
   onToggle: (runId: string, stepId: StepId) => void;
   onRemove: (runId: string) => void;
+  onLoadRuns?: () => void;
 }) {
   if (runs.length === 0) {
     return (
@@ -27,8 +29,19 @@ export function RunGrid({
         </div>
         <div className="font-display text-lg font-semibold text-ink">Прогонов пока нет</div>
         <p className="max-w-md text-balance text-sm leading-relaxed text-ink-3">
-          Запусти прогон — карточки появятся здесь и будут наполняться в реальном времени.
+          Запусти новый прогон или загрузи уже существующие из БД — карточки появятся здесь.
         </p>
+        {onLoadRuns ? (
+          <button
+            type="button"
+            onClick={onLoadRuns}
+            className="mt-1 inline-flex items-center gap-2 rounded-xl border border-primary/30 bg-primary-soft px-4 py-2 text-sm font-semibold text-primary-strong shadow-sm transition-colors hover:border-primary/50 hover:bg-primary-soft/70"
+            data-snapshot-hide
+          >
+            <Database size={15} strokeWidth={2} aria-hidden="true" />
+            Загрузить существующие прогоны
+          </button>
+        ) : null}
       </div>
     );
   }

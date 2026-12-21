@@ -427,6 +427,15 @@ export type StepDataMap = {
   final: FinalData;
 };
 
+// Метаданные прогона, подгруженного из БД (кнопка «Загрузить из БД»):
+// дата и статус для шапки карточки + промпты G1/G2 (дифф-блоки cleaner в БД не хранятся).
+export interface LoadedRunMeta {
+  createdAt: string;
+  dbStatus: string;
+  promptDraft: string | null;
+  prompt: string | null;
+}
+
 export interface RunState {
   runId: string;
   mode: RunMode;
@@ -437,6 +446,7 @@ export interface RunState {
   costs: StepCosts;
   steps: Partial<StepDataMap>;
   stepStatus: Record<StepId, StepStatus>;
+  loadedFromDb?: LoadedRunMeta;
 }
 
 export type ExpandedState = Record<string, Record<string, boolean>>;

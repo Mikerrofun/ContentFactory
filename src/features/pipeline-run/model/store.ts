@@ -122,7 +122,16 @@ function persist(): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
-    /* quota/недоступно — игнорируем */
+    // Квота: загруженные из БД прогоны могут не влезть целиком — сохраняем хотя бы живые
+    // карточки, чтобы перезагрузка их не теряла (загруженные всегда можно подтянуть из БД снова).
+    try {
+      const liveRuns = Object.fromEntries(
+        Object.entries(state.runs).filter(([, run]) => !run.loadedFromDb),
+      );
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, runs: liveRuns }));
+    } catch {
+      /* localStorage недоступен — живём в памяти */
+    }
   }
 }
 
@@ -513,6 +522,15 @@ export function removeRun(runId: string): void {
   const expanded = { ...state.expanded };
   delete expanded[runId];
   commit({ ...state, runs, expanded });
+}
+
+// Прогоны из БД (кнопка «Загрузить из БД»): карточка по runId заменяется свежим
+// снимком из БД; раскрытие шагов сохраняется.
+export function addLoadedRuns(runs: RunState[]): void {
+  if (runs.length === 0) return;
+  const nextRuns = { ...state.runs };
+  for (const run of runs) nextRuns[run.runId] = run;
+  commit({ ...state, runs: nextRuns });
 }
 
 export function clearAll(): void {

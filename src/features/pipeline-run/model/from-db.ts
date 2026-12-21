@@ -388,3 +388,130 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
     prompt: raw.post?.prompt ?? null,
   };
 }
+
+// Прогон из БД для дашборда (кнопка «Загрузить из БД»): те же шаги, что у /compare,
+// но отсутствующие шаги остаются pending, а не краснеют у упавшего прогона — показываем
+// ровно то, что реально сохранилось в БД. Готовые и упавшие прогоны грузятся одинаково.
+export function runFromDbToLoaded(raw: RunFromDb): RunState {
+  const steps: RunState["steps"] = {};
+  const stepStatus = {} as Record<StepId, StepStatus>;
+  const mark = (stepId: StepId, present: boolean) => {
+    stepStatus[stepId] = present ? "done" : "pending";
+  };
+
+  if (raw.bundle) {
+    steps.bundle = {
+      context: raw.bundle.context,
+      chunks: normalizeChunks(raw.bundle.chunks),
+      composition: asNumberRecord(raw.bundle.composition),
+      counters: asNumberRecord(raw.bundle.counters),
+      proxy: normalizeProxy(raw.bundle.proxy),
+      truncated: raw.bundle.truncated,
+      trace: normalizeTrace(raw.bundle.trace),
+    };
+  }
+  mark("bundle", !!steps.bundle);
+
+  if (raw.eval) {
+    steps.eval = {
+      coherence: raw.eval.coherence,
+      coverage: raw.eval.coverage,
+      legibility: raw.eval.legibility,
+      noise: raw.eval.noise,
+      composite: raw.eval.composite,
+      reasoning: asStringRecord(raw.eval.reasoning),
+      judgeModel: raw.eval.judgeModel,
+      error: raw.eval.error ? (raw.eval.errorMsg ?? "eval judge упал") : null,
+    };
+  }
+  mark("eval", !!steps.eval);
+
+  if (raw.post) {
+    steps.assembled = { promptFiles: raw.post.promptFiles };
+  }
+  mark("assembled", !!steps.assembled);
+
+  // Cleaned: дифф-блоки cleaner в БД не хранятся — тело рисует CleanedFromDbBlock
+  // из run.loadedFromDb.promptDraft/prompt, статус шага зависит от их наличия.
+  mark("cleaned", !!(raw.post?.prompt || raw.post?.promptDraft));
+
+  if (raw.post?.draftJudge) {
+    const drafts = normalizeDrafts(raw.post.draftJudge.drafts);
+    steps.drafts = { legend: deriveLegend(drafts), drafts } satisfies DraftsData;
+    steps.judge = {
+      winnerLabel: raw.post.draftJudge.winnerLabel,
+      promptFileVersion: raw.post.draftJudge.promptFileVersion,
+      steps: raw.post.draftJudge.steps,
+    } satisfies JudgeData;
+  }
+  mark("drafts", !!steps.drafts);
+  mark("judge", !!steps.judge);
+
+  const validation = normalizeValidation(raw.validation);
+  if (validation) steps.validation = validation;
+  mark("validation", !!steps.validation);
+
+  const regeneration = raw.regeneration ? normalizeRegeneration(raw.regeneration) : null;
+  if (regeneration) steps.regeneration = regeneration;
+  stepStatus.regeneration = regeneration
+    ? regeneration.status === "failed"
+      ? "error"
+      : "done"
+    : "pending";
+
+  const punctuation = raw.punctuation ? normalizePunctuation(raw.punctuation) : null;
+  if (punctuation) steps.punctuation = punctuation;
+  stepStatus.punctuation = punctuation
+    ? punctuation.status === "failed"
+      ? "error"
+      : "done"
+    : "pending";
+
+  const hasTitle = Boolean(raw.post?.title?.trim());
+  if (raw.post && hasTitle) {
+    steps.title = { title: raw.post.title, model: "", files: [] } satisfies TitleData;
+  }
+  mark("title", !!steps.title);
+
+  // Текст поста показываем всегда, когда он есть в БД — даже у упавшего прогона.
+  if (raw.post && hasTitle && raw.post.body.trim()) {
+    const baseBody =
+      regeneration?.status === "done" && regeneration.regeneratedText?.trim()
+        ? regeneration.regeneratedText
+        : raw.post.body;
+    const finalBody =
+      punctuation?.status === "done" && punctuation.diff
+        ? applyPunctuationEdits(baseBody, punctuation.diff)
+        : baseBody;
+    steps.final = {
+      title: raw.post.title,
+      body: finalBody,
+      model: raw.post.model,
+      fallback: raw.post.fallback,
+      status: "done",
+    } satisfies FinalData;
+  }
+  mark("final", !!steps.final);
+
+  for (const stepId of STEP_ORDER) {
+    if (!stepStatus[stepId]) stepStatus[stepId] = "pending";
+  }
+
+  return {
+    runId: raw.id,
+    mode: "exact", // в БД режим не хранится; для загруженной карточки не показывается
+    pillar: normalizePillar(raw.type),
+    anchorId: raw.anchorId,
+    status: raw.status === "generated" ? "done" : raw.status === "failed" ? "error" : "running",
+    error: raw.error,
+    costs: normalizeCosts(raw.costs),
+    steps,
+    stepStatus,
+    loadedFromDb: {
+      createdAt: raw.createdAt,
+      dbStatus: raw.status,
+      promptDraft: raw.post?.promptDraft ?? null,
+      prompt: raw.post?.prompt ?? null,
+    },
+  };
+}
