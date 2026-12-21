@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { MotionConfig } from "motion/react";
-import { Download, Feather, Trash2 } from "lucide-react";
+import { Database, Download, Feather, Trash2 } from "lucide-react";
 import type { StepId } from "../model/types";
 import { formatCost, formatRunsCount, sumStepCosts } from "../config";
 import { downloadSnapshot } from "../lib/snapshot";
@@ -21,9 +21,9 @@ import {
   subscribe as subscribeCompares,
 } from "../model/compare-store";
 import { abortRun } from "../api/sse";
-import { deleteRunRequest } from "../api/delete";
 import { RunLauncher } from "./RunLauncher";
 import { RunGrid } from "./RunGrid";
+import { LoadRunsDialog } from "./LoadRunsDialog";
 import { Badge } from "./common/Badge";
 import { ThemeToggle } from "./common/ThemeToggle";
 
@@ -41,6 +41,7 @@ export function Dashboard() {
   }, []);
 
   const [snapshotBusy, setSnapshotBusy] = useState(false);
+  const [loadOpen, setLoadOpen] = useState(false);
 
   // Статичный HTML-снапшот: DOM + инлайн CSS, без JS.
   const handleSnapshot = async () => {
@@ -54,11 +55,19 @@ export function Dashboard() {
     }
   };
 
+  // Закрытие карточки — только фронт: убираем из стора/localStorage, в БД прогон остаётся
+  // (его всегда можно снова подгрузить кнопкой «Загрузить из БД»). У живого — рвём SSE.
   const handleRemove = (runId: string) => {
     const run = snapshot.runs[runId];
     if (run?.status === "running") abortRun(runId);
-    void deleteRunRequest(runId);
     removeRun(runId);
+  };
+
+  const handleClearAll = () => {
+    for (const run of Object.values(snapshot.runs)) {
+      if (run.status === "running") abortRun(run.runId);
+    }
+    clearAll();
   };
 
   const snapshotDisabled = snapshotBusy || (runs.length === 0 && compareCount === 0);
@@ -95,6 +104,17 @@ export function Dashboard() {
             <ThemeToggle />
             <button
               type="button"
+              onClick={() => setLoadOpen(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-ink-2 shadow-sm transition-all duration-200 hover:border-primary/40 hover:text-primary"
+              title="Загрузить существующие прогоны из БД в карточки на экране"
+              aria-label="Загрузить прогоны из БД"
+              data-snapshot-hide
+            >
+              <Database size={13} strokeWidth={2} aria-hidden="true" />
+              <span className="hidden sm:inline">Загрузить из БД</span>
+            </button>
+            <button
+              type="button"
               onClick={handleSnapshot}
               disabled={snapshotDisabled}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-ink-2 shadow-sm transition-all duration-200 hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
@@ -108,10 +128,10 @@ export function Dashboard() {
             {runs.length > 0 ? (
               <button
                 type="button"
-                onClick={clearAll}
+                onClick={handleClearAll}
                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface text-ink-3 shadow-sm transition-all duration-200 hover:border-error/40 hover:text-error"
-                title="Очистить все прогоны"
-                aria-label="Очистить все прогоны"
+                title="Убрать все карточки с экрана (в БД прогоны останутся)"
+                aria-label="Убрать все карточки с экрана"
                 data-snapshot-hide
               >
                 <Trash2 size={14} strokeWidth={2} aria-hidden="true" />
@@ -129,8 +149,11 @@ export function Dashboard() {
           expanded={snapshot.expanded}
           onToggle={(runId: string, stepId: StepId) => toggleExpanded(runId, stepId)}
           onRemove={handleRemove}
+          onLoadRuns={() => setLoadOpen(true)}
         />
       </div>
+
+      {loadOpen ? <LoadRunsDialog onClose={() => setLoadOpen(false)} /> : null}
     </div>
     </MotionConfig>
   );

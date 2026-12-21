@@ -21,6 +21,8 @@ import { ValidationBlock } from "./blocks/ValidationBlock";
 import { RegenerationBlock } from "./blocks/RegenerationBlock";
 import { PunctuationBlock } from "./blocks/PunctuationBlock";
 import { FinalBlock } from "./blocks/FinalBlock";
+import { CleanedFromDbBlock } from "./compare/CleanedFromDbBlock";
+import { dbStatusMeta, formatRunDate } from "./compare/db-status";
 
 function renderBody(run: RunState, stepId: StepId) {
   switch (stepId) {
@@ -31,6 +33,15 @@ function renderBody(run: RunState, stepId: StepId) {
     case "assembled":
       return run.steps.assembled ? <AssembledBlock data={run.steps.assembled} /> : null;
     case "cleaned":
+      // У прогона из БД дифф-блоков cleaner нет — рисуем промпты G1/G2 из loadedFromDb.
+      if (run.loadedFromDb) {
+        return (
+          <CleanedFromDbBlock
+            promptDraft={run.loadedFromDb.promptDraft}
+            prompt={run.loadedFromDb.prompt}
+          />
+        );
+      }
       return run.steps.cleaned ? <CleanedBlock data={run.steps.cleaned} /> : null;
     case "drafts":
       return run.steps.drafts ? <DraftsBlock data={run.steps.drafts} /> : null;
@@ -111,7 +122,9 @@ export function RunCard({
   onRemove: () => void;
 }) {
   const runExp = expanded[run.runId] ?? {};
-  const st = RUN_STATUS[run.status];
+  const loaded = run.loadedFromDb;
+  // У карточки из БД статус берём из PipelineRun.status (generated/failed/…), а не из live-стора.
+  const st = loaded ? dbStatusMeta(loaded.dbStatus) : RUN_STATUS[run.status];
 
   // Скачивание карточки: раскрыть всё → перерисовка → restore.
   const prepareCardCopy = async () => {
@@ -134,9 +147,21 @@ export function RunCard({
               <Badge tone={st.tone}>{st.label}</Badge>
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <Badge tone="neutral">{MODE_LABELS[run.mode] ?? run.mode}</Badge>
-              <Badge tone="blue">{run.pillar}</Badge>
-              <Badge tone="neutral">{run.anchorId ?? "—"}</Badge>
+              {loaded ? (
+                <>
+                  <Badge tone="blue">{run.pillar}</Badge>
+                  <Badge tone="neutral">{run.anchorId ?? "—"}</Badge>
+                  <span className="text-[10px] tabular-nums text-ink-3">
+                    из БД · {formatRunDate(loaded.createdAt)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Badge tone="neutral">{MODE_LABELS[run.mode] ?? run.mode}</Badge>
+                  <Badge tone="blue">{run.pillar}</Badge>
+                  <Badge tone="neutral">{run.anchorId ?? "—"}</Badge>
+                </>
+              )}
             </div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -159,8 +184,8 @@ export function RunCard({
                 type="button"
                 onClick={onRemove}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-surface text-ink-3 shadow-sm transition-colors duration-200 hover:border-error/40 hover:bg-error-soft hover:text-error"
-                title="Убрать карточку"
-                aria-label="Убрать карточку"
+                title="Убрать карточку с экрана (в БД прогон останется)"
+                aria-label="Убрать карточку с экрана"
                 data-snapshot-hide
               >
                 <X size={14} strokeWidth={2} aria-hidden="true" />
