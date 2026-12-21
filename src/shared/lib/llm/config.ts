@@ -10,13 +10,8 @@ export const DEFAULT_STREAM_IDLE_MS = 30_000;
 // один проход по паре провайдеров (A → B) без повторного захода на упавший.
 export const MODEL_PROVIDER_MAX_ATTEMPTS = 2;
 
-// Потолки max_completion_tokens отдельных провайдеров OpenRouter:
-// клампим maxTokens перед отправкой, чтобы запасной провайдер не отдавал HTTP 400
-// при большом лимите (например, DRAFTS_MAX_TOKENS = 164_000).
-export const PROVIDER_MAX_TOKENS_CAP: Record<string, number> = {
-  "modelrun/fp4": 131_072,
-  "pareto-inference/nvfp4": 131_072,
-};
+// Потолки max_completion_tokens провайдеров OpenRouter живут в едином конфиге профилей.
+export { PROVIDER_MAX_TOKENS_CAP } from "@/config/model-profiles";
 
 // Консервативные параметры детектора точного зацикливания в фазе reasoning (только точный периодический суффикс).
 export const REASONING_LOOP_WINDOW_CHARS = 6_000;
