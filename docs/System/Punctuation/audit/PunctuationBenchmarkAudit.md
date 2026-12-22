@@ -193,6 +193,8 @@
 
 При этом этап — корректор, его `score` логично отражать либо **качество/безопасность прохода** (доля применённых правок, отсутствие отказов гвардов), либо явно отделять `errorDensity` (число найденных ошибок исходного текста) от `passScore`.
 
+> **Решение:** семантика «насколько грязным был входной текст» осознанная и продуктово правильная для этого этапа — формулу не меняем (см. раздел 8). Остаётся только опциональная косметика подписи/цвета бейджа в UI.
+
 ### 5.2. Префиксный баг `oldPresent` в `run-punctuation-benchmark.ts` (P1)
 
 Строки 140–148:
@@ -213,7 +215,7 @@ const status = fixPresent && !oldPresent ? "fixed" : oldPresent ? "missed" : "ch
 
 1. **`PUNCT-14` P2 (`#3`):** ожидаемая запятая в *«В прошлый раз дождь лил все три дня, и мы просто гуляли под зонтом.»* противоречит правилу об общем второстепенном члене в ССП (и разделу 3.3 `Punctuation_Prompt.md`). Нужно убрать правку #3 из `expected.edits`.
 2. **`PUNCT-15` P2 (`#2`):** в `replace` `"Казалось бы ничего сложного"` пропущена обязательная запятая после вводного сочетания `"Казалось бы,"`. Нужно обновить `replace` на `"Казалось бы, ничего сложного"`.
-3. **`PUNCT-16` P1 (`#2`):** стоит решить, должна ли политика `е/ё` требовать замены `все равно → всё равно`. Если да — добавить явный пример *«всё равно»* в раздел 4 `Punctuation_Prompt.md`. Если нет — убрать правку из `PUNCT-16`.
+3. **`PUNCT-16` P1 (`#2`):** решено — политика `е/ё` в промпте не меняется, «е» в устойчивом обороте «все равно» допустима (пропуск модели приемлем). При следующей ревизии бенчмарка правку `все равно → всё равно` можно убрать из `PUNCT-16` или оставить как известный допустимый пропуск.
 4. **Плоская разметка категорий:** только `punctuation` и `orthography`. Не покрыты `typography`, тире, кавычки, двоеточия и многоточия как отдельные подтипы метрик.
 
 ---
@@ -228,112 +230,20 @@ const status = fixPresent && !oldPresent ? "fixed" : oldPresent ? "missed" : "ch
 
 ---
 
-## 8. Детальные рекомендации по системе (что менять и где)
+## 8. Итоговые решения по промпту и скорингу
 
-### 8.1. Сводная таблица приоритетов
+Оба пункта исходной редакции раздела 8 по итогам решения закрыты **без изменений кода и промпта**:
 
-| Приоритет | Подсистема | Файлы | Суть правки |
+- **Промпт не трогаем.** Единственный реальный пропуск модели (`все равно → всё равно`, `PUNCT-16` P1) признан приемлемым: продуктовый стандарт — «е» в устойчивом обороте «все равно» допустима (решение зафиксировано в п. 3 раздела 6). Никаких правок в `Punctuation_Prompt.md` и пересеивания БД не требуется.
+- **Формула `score` в `score.ts` остаётся как есть — это не дефект, а задуманная семантика.** Задача этапа — оценить, насколько грязным был входной текст: `score = 1 − (ortho·0.1 + punct·0.06 + typo·0.02)`, каждая найденная агентом правка снимает очки; плотность ошибок живёт в соседнем поле `errorCount`. `PUNCT-15` со `score = 0.00` при 14 верно применённых правках — корректный результат по этой семантике (текст был очень грязным), а не «ноль качества прохода».
+
+### 8.1. Единственный опциональный пункт (косметика UI)
+
+| Приоритет | Подсистема | Файлы | Суть |
 |---|---|---|---|
-| **P1** | Калибровочный скрипт | `src/features/punctuation/scripts/run-punctuation-benchmark.ts` | Починить префиксный баг `oldPresent` и заменить литеральный `sameEdit` на сравнение по минимальному diff. |
-| **P1** | Бенчмарк v2 | `data/calibration/punctuation-benchmark/benckmark/punctuation-benchmarkv2.json` | Убрать ошибочную запятую в `PUNCT-14` #3 и добавить запятую после «Казалось бы» в `PUNCT-15` #2. |
-| **P1** | Скоринг этапа | `src/features/punctuation/steps/score.ts`, `src/features/punctuation/config/punctuation.config.ts`, `src/features/punctuation/__tests__/punctuation.test.ts` | Разделить «плотность найденных ошибок» (`errorCount`) и оценку качества прохода (`score`), не меняя схему БД. |
-| **P2** | Промпт и сидирование БД | `docs/Info_ForGeneration/Punctuation_Prompt.md`, `src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts` | Зафиксировать политику для устойчивого «все равно / всё равно» и обязательно пересидеть `Punctuation_Prompt` в БД. |
-| **P2** | UI-блок (опционально) | `src/features/pipeline-run/ui/blocks/PunctuationBlock.tsx` | Починить мёртвую секцию `rejectedEdits` или убрать её, а также согласовать подпись бейджа `score`. |
-| **P2** | Бенчмарк v3 | `data/calibration/punctuation-benchmark/benckmark/` | Добавить подтипы правил (`dash`, `quotes`, `colon`, `ellipsis`, `comma`, `typography`, `yo`) и ещё 2–3 чистых контрольных текста. |
+| **P3 (опционально)** | Презентация `score` в UI | `src/features/pipeline-run/ui/blocks/PunctuationBlock.tsx` (строка 86) | По принятой семантике `score = чистота входа`, но бейдж подписан просто `score` и всегда зелёный — рядом с «ошибок: 14» это выглядит как сбой. Варианты: подпись «чистота входа», подкраска по порогам (например, ≥ 0.8 зелёный, ≥ 0.5 жёлтый, ниже — красный) или оставить как есть. |
 
----
-
-### 8.2. P1 — Починить метрики в `run-punctuation-benchmark.ts`
-
-**Где проблема:** [run-punctuation-benchmark.ts](file:///Users/admin/Mikerrofun/FullStack/PuzatWork/ContentFactory/Info/ContentFactory/src/features/punctuation/scripts/run-punctuation-benchmark.ts) (строки 87–89 и 140–149).
-
-1. **Префиксный баг `oldPresent`:**
-   - Сейчас: `oldPresent = agentText.includes(expected.find)`. Если правка добавляет символ в начало или конец `find` (как финальная точка в `PUNCT-13` #9: `"пока ремонт не закончится"` → `"пока ремонт не закончится."`), `oldPresent` остаётся `true` и кейс с `exactMatch: true` получает ложный `missed`.
-   - **Что сделать:** проверять не подстроку по всему тексту, а результат в позиции исходного `span` (через `source.indexOf(expected.find)` + сравнение изменённого участка по минимальному diff `source → agentText`). Запасной быстрый вариант: при `agentText === gold` считать все валидные `expected` исправленными; для несовпавших — проверять, что `expected.find` не окружён продолжением `expected.replace` (через `expected.replace` в контексте ±10 символов исходного текста).
-2. **Ложный `precision` из-за строгого `sameEdit`:**
-   - Сейчас: `sameEdit` требует `normalize(actual.find) === normalize(expected.find) && normalize(actual.replace) === normalize(expected.replace)`. Промпт сам просит брать контекст 3–8 слов и объединять соседние ошибки, поэтому даже 100%-верная правка (`PUNCT-12`) получает `precision = 0, f1 = 0`.
-   - **Что сделать:** считать `precision` и `recall` на уровне **атомарных операций** (минимального diff между `source` и `gold` vs `source` и `agentText`): если применённая LLM-правка содержит ровно те же вставки/замены знаков или слов, что и один или несколько элементов `expected` (случай объединённого спана как в `PUNCT-12` P6), засчитывать все покрытые ожидаемые правки и не штрафовать `precision`.
-   - Отдельно выводить `exactSpanMatchRate` (старую литеральную метрику) как справочную, чтобы не путать её с реальным `precision`.
-3. **Связанные места в системе:** скрипт автономный (не импортируется в пайплайн, API и UI), поэтому правка безопасна и не требует миграций БД.
-4. **Проверка:** повторный прогон `npx tsx src/features/punctuation/scripts/run-punctuation-benchmark.ts --benchmark data/calibration/punctuation-benchmark/benckmark/punctuation-benchmarkv2.json` должен дать `PUNCT-13` = `9/9`, а `PUNCT-12` — `precision = 1.0`.
-
----
-
-### 8.3. P1 — Исправить 2 дефекта эталона в `punctuation-benchmarkv2.json`
-
-**Где проблема:** [punctuation-benchmarkv2.json](file:///Users/admin/Mikerrofun/FullStack/PuzatWork/ContentFactory/Info/ContentFactory/data/calibration/punctuation-benchmark/benckmark/punctuation-benchmarkv2.json).
-
-1. **`PUNCT-14`, `expected.edits[2]` (#3):**
-   - Удалить правку `"все три дня и мы просто гуляли"` → `"все три дня, и мы просто гуляли"`.
-   - Причина: в предложении *«В прошлый раз дождь лил все три дня и мы просто гуляли под зонтом.»* есть общий второстепенный член **«В прошлый раз»**, по Розенталю и разделу 3.3 `Punctuation_Prompt.md` запятая перед `и` запрещена.
-2. **`PUNCT-15`, `expected.edits[1]` (#2):**
-   - Заменить `replace: "Казалось бы ничего сложного"` на `replace: "Казалось бы, ничего сложного"`.
-   - Причина: «Казалось бы» — вводное сочетание, которое обязано выделяться запятой.
-3. **Решение по `PUNCT-16`, `expected.edits[1]` (#2 — `все равно → всё равно`):**
-   - Определить продуктовый стандарт для канала (см. 8.5): если обязательна «ё» в «всё равно» — оставить правку и уточнить промпт; если «е» допустима в этом устойчивом обороте — убрать правку из `PUNCT-16`.
-4. **Ожидание после правки v2:** на текущем промпте `exactMatch` вырастет с `3/6` до `5/6` (или `6/6` при решении по `всё равно`).
-
----
-
-### 8.4. P1 — Пересмотреть семантику `scorePunctuationEdits` в проде
-
-**Где проблема:** [score.ts](file:///Users/admin/Mikerrofun/FullStack/PuzatWork/ContentFactory/Info/ContentFactory/src/features/punctuation/steps/score.ts) (строки 67–76) и [punctuation.config.ts](file:///Users/admin/Mikerrofun/FullStack/PuzatWork/ContentFactory/Info/ContentFactory/src/features/punctuation/config/punctuation.config.ts) (строки 14–21).
-
-**Проверка по всей системе (где используется `score`):**
-- В [src/features/pipeline/index.ts](file:///Users/admin/Mikerrofun/FullStack/PuzatWork/ContentFactory/Info/ContentFactory/src/features/pipeline/index.ts) (строки 265–276) `punctuation.score` **нигде не используется для ветвления, фильтрации или отбраковки поста** — он только едет в SSE-событии `punctuated` и пишется в `PunctuationRun.score` (`Float?`).
-- В [PunctuationBlock.tsx](file:///Users/admin/Mikerrofun/FullStack/PuzatWork/ContentFactory/Info/ContentFactory/src/features/pipeline-run/ui/blocks/PunctuationBlock.tsx) (строка 86) значение рендерится в **зелёном бейдже** `score 0.00` рядом с `ошибок: 14`, что сбивает с толку: идеальный проход выглядит как «ноль качества».
-- В [punctuation.test.ts](file:///Users/admin/Mikerrofun/FullStack/PuzatWork/ContentFactory/Info/ContentFactory/src/features/punctuation/__tests__/punctuation.test.ts) (строки 136–162) есть один юнит-тест `score: 0 ошибок → 1.00 (clean), штрафы по категориям и пол 0.00`, который жёстко фиксирует старую формулу (`0.82` на 1 ortho + 1 punct + 1 typo и `0` на 20 ortho).
-
-**Что именно сделать (выбрать один из двух вариантов, без миграции БД):**
-- **Вариант А (рекомендуемый — семантика «качество/чистота прохода»):**
-  - В `score.ts` считать `score` как долю **чисто применённых правок** без отказов гварда: `applied / (applied + unresolvedRejected)` (или `1.0` при `clean` и `0` отклонённых). А число найденных ошибок уже хранится в соседнем поле `errorCount` (`summary.byCategory.punctuation + summary.byCategory.orthography`).
-  - Тогда `PUNCT-11` (`clean`) → `score = 1.00`, `errorCount = 0`; `PUNCT-15` (14 применённых, 0 отклонённых) → `score = 1.00`, `errorCount = 14`.
-- **Вариант Б (если важно сохранить метрику «исходной чистоты текста до коррекции»):**
-  - Не менять формулу в `score.ts`, а явно переименовать смысл в UI-бейдже (`PunctuationBlock.tsx`: например, `чистота входа 0.00` вместо `score 0.00`, и подкрашивать по порогам, а не всегда `green`), плюс смягчить штрафы в `punctuation.config.ts` (иначе любой пост с ≥10 ошибками упирается в пол `0.00`).
-- **Обязательно после выбора:**
-  - обновить тест `score:` в [punctuation.test.ts](file:///Users/admin/Mikerrofun/FullStack/PuzatWork/ContentFactory/Info/ContentFactory/src/features/punctuation/__tests__/punctuation.test.ts);
-  - обновить описание формулы в [PunctuationFeature.md](file:///Users/admin/Mikerrofun/FullStack/PuzatWork/ContentFactory/Info/ContentFactory/docs/System/Punctuation/feature/PunctuationFeature.md);
-  - прогнать `npm run test:punctuation`.
-
----
-
-### 8.5. P2 — Промпт и обязательное пересеивание БД
-
-**Где проблема:** [Punctuation_Prompt.md](file:///Users/admin/Mikerrofun/FullStack/PuzatWork/ContentFactory/Info/ContentFactory/docs/Info_ForGeneration/Punctuation_Prompt.md) (раздел 4, строка 81) и [punctuation.prompt.ts](file:///Users/admin/Mikerrofun/FullStack/PuzatWork/ContentFactory/Info/ContentFactory/src/features/punctuation/config/punctuation.prompt.ts).
-
-- В проде промпт читается **только из БД** (`PromptGenerationsFiles` через `getGenerationFile("Punctuation_Prompt")`), а калибровочный скрипт читает его **с диска** (`docs/Info_ForGeneration/Punctuation_Prompt.md`). Поэтому любая правка файла **не попадёт в прод** без сидирования!
-- **Что сделать (если нужно закрыть пропуск `все равно → всё равно` на `PUNCT-16`):**
-  1. В разделе 4 `Punctuation_Prompt.md` (пункт «Буква `е/ё`») явно дописать пример `все равно → всё равно` (рядом с `все / всё`).
-  2. Пересидеть только этот промпт в БД командой из [seed-prompt-files.ts](file:///Users/admin/Mikerrofun/FullStack/PuzatWork/ContentFactory/Info/ContentFactory/src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts):
-     ```bash
-     npx tsx src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts --only=Punctuation_Prompt
-     ```
-  3. Проверить в логе `updated: Punctuation_Prompt -> vN` и повторить калибровку v2, чтобы убедиться, что `PUNCT-11` остался `clean`.
-
----
-
-### 8.6. P2 — UI-блок `PunctuationBlock.tsx` (косметика и мёртвый код)
-
-**Где:** [PunctuationBlock.tsx](file:///Users/admin/Mikerrofun/FullStack/PuzatWork/ContentFactory/Info/ContentFactory/src/features/pipeline-run/ui/blocks/PunctuationBlock.tsx) (строки 77, 86–90, 131–154).
-
-- Блок уже умеет показывать бейдж `отклонено гвардом: N` из `data.diff.summary.rejected` (работает), но раскрывающийся список `rejectedEdits` (строки 131–154) **никогда не отображается**, потому что `scorePunctuationEdits` сохраняет в `diff.edits` только `status: "applied"`.
-- **Варианты:** либо удалить неиспользуемую секцию `rejectedEdits` и `showRejected`, чтобы не вводить в заблуждение при чтении кода, либо (если нужна диагностика в UI) сохранять отклонённые правки в отдельном поле `diff.rejectedEdits` без попадания в `applyPunctuationEdits`.
-- Заодно поправить цвет/подпись бейджа `score` (строка 86) в соответствии с выбранным вариантом из п. 8.4.
-
----
-
-### 8.7. P2 — Расширение бенчмарка до v3
-
-Для полноценного контроля регрессий при будущих сменах модели/промпта стоит добавить в `data/calibration/punctuation-benchmark/benckmark/`:
-- **подтипы в `expected.edits`** (необязательное поле `subtype`: `comma`, `dash`, `colon`, `quotes`, `ellipsis`, `yo`, `tsya`, `agreement`, `junk_punct`, `typography`);
-- **2–3 дополнительных чистых контрольных текста** (как `PUNCT-11`), в том числе с прямой речью, списками, числами/процентами и разговорными тире — чтобы уверенно измерять Zero Overcorrection и работу `dash-guard` / `Number-Lock`;
-- **кейсы с грязными пробелами**, чтобы калибровка также покрывала бесплатный проход `applyTypographyRules` (сейчас `bySource.rule = 0` на всех 6 кейсах v2).
-
----
-
-### 8.8. Сопутствующий техдолг (вне этапа `Punctuation`)
-
-При `npm run typecheck` стабильно всплывают 2 старые ошибки в `scripts/probe-structure.ts` (строки 33 и 60: `analysis: { not: null }` и `pillar: r.type`). Они не блокируют работу этапа, но мешают чистому CI-прогону `tsc --noEmit` — стоит исправить отдельно.
+Формулу в `score.ts`, штрафы в `punctuation.config.ts` и юнит-тест не меняем. Если позже захочется вернуть шкале разрешение на очень грязных текстах (сейчас всё с ≥ 10 ошибками упирается в пол `0.00`), это делается смягчением `PUNCTUATION_SCORE_PENALTIES` — тоже опционально и отдельно.
 
 ---
 
