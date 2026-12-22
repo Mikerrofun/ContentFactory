@@ -1,6 +1,6 @@
-// Калибровка этапа Punctuation на data/calibration/punctuation-benchmark.json.
+// Калибровка этапа Punctuation на JSON-бенчмарке (по умолчанию punctuation-benchmarkv2.json).
 // Гоняет ТОЛЬКО этот этап (без пайплайна и БД), профиль base, промпт с диска.
-// Запуск: npx tsx src/features/punctuation/scripts/run-punctuation-benchmark.ts [--limit N] [--out path]
+// Запуск: npx tsx src/features/punctuation/scripts/run-punctuation-benchmark.ts [--benchmark path] [--limit N] [--out path]
 import "dotenv/config";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
@@ -20,7 +20,7 @@ import type { PunctuationEdit, RawLlmPunctuationEdit } from "@/features/punctuat
 import { splitParagraphs } from "@/features/validation/Validation/steps/analyst/metrics";
 
 const ROOT = process.cwd();
-const BENCHMARK_PATH = path.join(ROOT, "data/calibration/punctuation-benchmark.json");
+const DEFAULT_BENCHMARK_PATH = path.join(ROOT, "data/calibration/punctuation-benchmark/benckmark/punctuation-benchmarkv2.json");
 const PROMPT_PATH = path.join(ROOT, "docs/Info_ForGeneration/Punctuation_Prompt.md");
 const DEFAULT_OUT_DIR = path.join(ROOT, "data/calibration/punctuation-benchmark/runs");
 
@@ -222,7 +222,10 @@ async function runCase(
 }
 
 async function main(): Promise<void> {
-  const benchmark = JSON.parse(readFileSync(BENCHMARK_PATH, "utf8")) as BenchmarkCase[];
+  const benchmarkPath = arg("--benchmark")
+    ? path.resolve(ROOT, arg("--benchmark")!)
+    : DEFAULT_BENCHMARK_PATH;
+  const benchmark = JSON.parse(readFileSync(benchmarkPath, "utf8")) as BenchmarkCase[];
   const promptText = readFileSync(PROMPT_PATH, "utf8").trim();
   const promptVersion = `disk-${createHash("sha256").update(promptText).digest("hex").slice(0, 12)}`;
   const limit = Number(arg("--limit") ?? "0") || 0;
@@ -254,7 +257,7 @@ async function main(): Promise<void> {
     profile: "base",
     promptVersion,
     promptPath: PROMPT_PATH,
-    benchmarkPath: BENCHMARK_PATH,
+    benchmarkPath,
     casesTotal: cases.length,
     expectedTotal: allExpected,
     fixedTotal,
