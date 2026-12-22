@@ -98,5 +98,5 @@ test("манифест карточек выводится из конфига �
   assert.ok(allStages.some((s) => s.includes("слот 2")), "drafts-слоты отражены в карточке");
   const models = claudehub.chainGroups.flatMap((g) => g.chain);
   assert.ok(!models.includes("claude-sonnet-5-5"), "старая ручная цепочка не возвращается");
-  assert.ok(claudehub.tariffs.some((t) => t.model === "minimax-m4" && t.outputPricePerMTok === 0.071));
+  assert.ok(claudehub.tariffs.some((t) => t.model === "gpt-6-astra" && t.outputPricePerMTok === 0.4));
 });

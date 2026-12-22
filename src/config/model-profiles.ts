@@ -212,7 +212,6 @@ export const CLAUDEHUB_MODEL_IDS = [
   "kimi-k3.1-pro",
   "qwen-3.8-max",
   "qwen3-8-flash",
-  "minimax-m4",
 ] as const;
 
 export type ClaudeHubModel = (typeof CLAUDEHUB_MODEL_IDS)[number];
@@ -223,7 +222,6 @@ const ASTRA = "gpt-6-astra";
 const KIMI = "kimi-k3.1-pro";
 const QWEN_MAX = "qwen-3.8-max";
 const QWEN_FLASH = "qwen3-8-flash";
-const MINIMAX = "minimax-m4";
 
 const CLAUDEHUB_MODELS_DEF: Record<string, ModelDefinition> = {
   [OPUS]: { maxOutputTokens: 128_000, pricing: { inputPricePerMTok: 0.4, outputPricePerMTok: 0.4 } },
@@ -231,7 +229,6 @@ const CLAUDEHUB_MODELS_DEF: Record<string, ModelDefinition> = {
   [KIMI]: { maxOutputTokens: 128_000, pricing: { inputPricePerMTok: 0.3, outputPricePerMTok: 0.3 } },
   [QWEN_MAX]: { maxOutputTokens: 64_000, pricing: { inputPricePerMTok: 0.06, outputPricePerMTok: 0.09 } },
   [QWEN_FLASH]: { maxOutputTokens: 131_072, pricing: { inputPricePerMTok: 0.04, outputPricePerMTok: 0.1 } },
-  [MINIMAX]: { maxOutputTokens: 8_192, pricing: { inputPricePerMTok: 0.071, outputPricePerMTok: 0.071 } },
 };
 
 // В профиле claudehub исключён только retrieve (EvalKit) — он остаётся на OpenRouter.
@@ -249,7 +246,7 @@ const CLAUDEHUB_CASES: Partial<Record<ModelCase, ProfileCaseChain>> = {
     },
   },
   generation: { models: [KIMI, ASTRA, OPUS] },
-  title: { models: [MINIMAX, QWEN_FLASH, ASTRA] },
+  title: { models: [ASTRA, QWEN_FLASH, OPUS] },
   analyst: { models: [ASTRA, OPUS, KIMI] },
   groundedness: { models: [ASTRA, OPUS, KIMI] },
   groundedness_ensemble_b: { models: [KIMI, OPUS, ASTRA] },

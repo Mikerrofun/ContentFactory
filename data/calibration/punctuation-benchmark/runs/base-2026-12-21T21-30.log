@@ -1,0 +1,52 @@
+[calib] run PUNCT-01 ...
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale → stream max_tokens=16000 ttft=45s idle=30s base=https://openrouter.ai/api/v1
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale ← 200 11.7s out=3609 chars reasoning=425 cost=0.00137243376
+[llm] deepseek/deepseek-v4.1-flash-1214 ответил (cost=0.00137243376)
+[calib] PUNCT-01 DONE: fixed=19, f1=0.455, status=done, score=0
+[calib] run PUNCT-02 ...
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale → stream max_tokens=16000 ttft=45s idle=30s base=https://openrouter.ai/api/v1
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale ← 200 15.7s out=4055 chars reasoning=588 cost=0.00179795376
+[llm] deepseek/deepseek-v4.1-flash-1214 ответил (cost=0.00179795376)
+[calib] PUNCT-02 DONE: fixed=19, f1=0.667, status=done, score=0
+[calib] run PUNCT-03 ...
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale → stream max_tokens=16000 ttft=45s idle=30s base=https://openrouter.ai/api/v1
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale ← 200 13.2s out=3302 chars reasoning=515 cost=0.00144516528
+[llm] deepseek/deepseek-v4.1-flash-1214 ответил (cost=0.00144516528)
+[calib] PUNCT-03 DONE: fixed=17, f1=0.33, status=done, score=0
+[calib] run PUNCT-04 ...
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale → stream max_tokens=16000 ttft=45s idle=30s base=https://openrouter.ai/api/v1
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale ← 200 14.3s out=2997 chars reasoning=615 cost=0.00158124528
+[llm] deepseek/deepseek-v4.1-flash-1214 ответил (cost=0.00158124528)
+[calib] PUNCT-04 DONE: fixed=15, f1=0.571, status=done, score=0
+[calib] run PUNCT-05 ...
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale → stream max_tokens=16000 ttft=45s idle=30s base=https://openrouter.ai/api/v1
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale ← 200 12.6s out=3157 chars reasoning=438 cost=0.00129461328
+[llm] deepseek/deepseek-v4.1-flash-1214 ответил (cost=0.00129461328)
+[calib] PUNCT-05 DONE: fixed=17, f1=0.628, status=done, score=0
+[calib] run PUNCT-06 ...
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale → stream max_tokens=16000 ttft=45s idle=30s base=https://openrouter.ai/api/v1
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale ← 200 20.6s out=3471 chars reasoning=833 cost=0.00209197728
+[llm] deepseek/deepseek-v4.1-flash-1214 ответил (cost=0.00209197728)
+[calib] PUNCT-06 DONE: fixed=15, f1=0.526, status=done, score=0
+[calib] run PUNCT-07 ...
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale → stream max_tokens=16000 ttft=45s idle=30s base=https://openrouter.ai/api/v1
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale ← 200 13.7s out=3428 chars reasoning=570 cost=0.00149684976
+[llm] deepseek/deepseek-v4.1-flash-1214 ответил (cost=0.00149684976)
+[calib] PUNCT-07 DONE: fixed=18, f1=0.455, status=done, score=0
+[calib] run PUNCT-08 ...
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale → stream max_tokens=16000 ttft=45s idle=30s base=https://openrouter.ai/api/v1
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale ← 200 13.8s out=3153 chars reasoning=513 cost=0.00137653776
+[llm] deepseek/deepseek-v4.1-flash-1214 ответил (cost=0.00137653776)
+[calib] PUNCT-08 DONE: fixed=15, f1=0.8, status=done, score=0
+[calib] run PUNCT-09 ...
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale → stream max_tokens=16000 ttft=45s idle=30s base=https://openrouter.ai/api/v1
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale ← 200 23.9s out=3290 chars reasoning=1019 cost=0.00230036976
+[llm] deepseek/deepseek-v4.1-flash-1214 ответил (cost=0.00230036976)
+[calib] PUNCT-09 DONE: fixed=18, f1=0.64, status=done, score=0
+[calib] run PUNCT-10 ...
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale → stream max_tokens=16000 ttft=45s idle=30s base=https://openrouter.ai/api/v1
+[openrouter] deepseek/deepseek-v4.1-flash-1214 provider=anyscale ← 200 16.0s out=3247 chars reasoning=683 cost=0.00174978576
+[llm] deepseek/deepseek-v4.1-flash-1214 ответил (cost=0.00174978576)
+[calib] PUNCT-10 DONE: fixed=15, f1=0.469, status=done, score=0
+[calib] saved -> data/calibration/punctuation-benchmark/runs/base-2026-12-21T21-30.json
+data/calibration/punctuation-benchmark/runs/base-2026-12-21T21-30.json

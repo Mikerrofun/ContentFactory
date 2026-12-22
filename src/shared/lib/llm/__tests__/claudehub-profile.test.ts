@@ -124,7 +124,7 @@ test("claudehub: retrieve остаётся на OpenRouter, cleaner/title/genera
   assert.equal(urls[2], "https://api.claudehub.fun/v1/chat/completions", "title → ClaudeHub");
   assert.equal(urls[3], "https://api.claudehub.fun/v1/chat/completions", "Judge (generation) → ClaudeHub");
   assert.equal(models[0], "qwen3-8-flash");
-  assert.equal(models[2], "minimax-m4");
+  assert.equal(models[2], "gpt-6-astra");
   assert.equal(models[3], "kimi-k3.1-pro");
 });
 
