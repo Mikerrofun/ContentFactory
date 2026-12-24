@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 21.12.2026): 194 `.md` в `docs/` (1 `PROJECT_MAP.md` + 38 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 155 индивидуальных файлов, перечисленных по точным путям в §2–§11).
+Покрытие (пересчёт 25.12.2026): 203 `.md` в `docs/` (1 `PROJECT_MAP.md` + 39 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 161 индивидуальный файл, перечисленный по точным путям в §2–§11, + 2 служебных вне карты).
 
 ## 0. Легенда типов
 
@@ -44,9 +44,9 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (156 строк, без служебного `.gitkeep`):
+Сводка аудита по строкам таблиц §2–§11 (162 строки, без служебного `.gitkeep`):
 ✅ Актуально 12 · ✅ Реализован 19 · ⚠️ Частично устарело 44 · ⚠️ Частично реализован 15 ·
-❌ Устарело 7 · 📋 Не реализован 5 · 🗄 Архив 17 · 📦 37.
+❌ Устарело 7 · 📋 Не реализован 11 · 🗄 Архив 17 · 📦 37.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
 
@@ -127,6 +127,7 @@ docs/
 - «Цены прогона» → `System/Pipeline/feature/PipelineCostsFeature.md`.
 - «Фронт/SSE» → `System/frontend/feature/FrontendPipelineFeature.md`; сравнение прогонов → `System/frontend/feature/CompareRunsFeature.md`; визуальная система «Editorial Studio» → `System/frontend/refactoring/FrontendRedesignRefactoring.md`.
 - «Качество/стиль/правила» → `System/Metrics/plan/MetricsPlan.md` (план), тексты — `Info_ForGeneration/` + `Facts:Case:Best/{PILLARS,VOICE,STANDARD,GUARDRAILS}.md`.
+- «Самообучение, BeforeLearning, User Studio и статистика» → `System/Learning/plan/LearningPlan.md` (мастер-карта 6 подэтапов: `00-BeforeLearning` → `01-FrontendSplitAndAuth` → `02-Statistics` → `03-EditorialWorkspace` → `04-DepletionAndCron` → `05-SelfLearningEngine`).
 
 ---
 
@@ -307,7 +308,13 @@ docs/
 | Файл | Актуальность/реализация | Что устарело | Назначение |
 |---|---|---|---|
 | `System/Metrics/plan/MetricsPlan.md` | 📋 План не реализован | 17 метрик в коде нет (только eval-шкалы 0–3) | 17 метрик: формулы/пороги/веса. В коде только retrieval-eval (4 шкалы 0–3); имён метрик спеки в `src/` нет. |
-| `System/Learning/plan/LearningPlan.md` | 📋 План не реализован | `prisma.rule/weight/episode` в коде не используются (0 обращений); в §0 упомянуты `title` внутри `G1–G7` и `ValidationRun.regenerationText/regenerationDiff` (фактически таблица `RegenerationRun` и `title` после `Regeneration`) | Актуализированный план самообучения (Этап 3, обновлено 19.12.2026): 3 слоя (`Episode`/`Rule`/`Weight`) поверх конвейера генерации, валидации V4 и перегенерации; фокус на прокачке первичной генерации, фильтр повторяемости правок (`support >= 3`, `conflict = 0`, TTL, вето-откат), обновление весов и пополнение `Chunk(type=best, isHumanFinal=true)`. |
+| `System/Learning/plan/LearningPlan.md` | 📋 План не реализован | `prisma.post/rule/weight/episode` в коде не используются (0 обращений) | Мастер-карта системы самообучения и редакционного контура (переработана 25.12.2026): сквозной поток данных, порядок 6 подэтапов (`00-BeforeLearning` → `05-SelfLearningEngine`), реестр принятых и открытых решений. |
+| `System/Learning/plan/00-BeforeLearning/BeforeLearningPlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 0 (`BeforeLearning`, 25.12.2026): запись финала пайплайна после `Punctuation` + `Title` в таблицу `Post`, телеметрия `PipelineRun` (`modelProfile`, `source`, `durationMs`, фактические модели после fallback в `costs`), неизменяемая история версий текстов промптов (`PromptRevision`) с откатом, индексы и серверные агрегации. |
+| `System/Learning/plan/01-FrontendSplitAndAuth/FrontendSplitAndAuthPlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 1 (25.12.2026): разделение фронтенда на Dev (`/dev`, `/dev/compare`) и User Studio (3 вкладки: `Посты`, `Статистика`, `Самообучение`), вход по паролям `.env` (задел под инвайт-коды), cookie-режим с авто-редиректом, мини-профиль с правами и переключателем `User ⇄ Dev`, серверная защита Dev API. |
+| `System/Learning/plan/02-Statistics/StatisticsPlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 2 (25.12.2026): полная система статистики (первая живая вкладка User Studio) — 5 живых блоков (FinOps/скорость/прогноз недели ×21, надёжность и падения по шагам, качество чекеров/углов `DraftJudge`/версий промптов, запас чанков, реестр прогонов) + 2 зарезервированных блока под метрики копирайтера и самообучения. |
+| `System/Learning/plan/03-EditorialWorkspace/EditorialWorkspacePlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 3 (25.12.2026): рабочее место копирайтера (вкладка «Посты») — недельные сеты ×3 (в т.ч. мульти-модельные `Base/Gemini/ClaudeHub`), слепое сравнение, полное ранжирование 1-е/2-е/3-е место, кнопка «Все 3 не подходят» с причиной, редактор карточки, запись `Post.final`, зональный diff (`ending` и др.), детекция отмен правок перегенератора и формирование `Episode`. |
+| `System/Learning/plan/04-DepletionAndCron/DepletionAndCronPlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 4 (25.12.2026): двухфазный учёт износа чанков через staging-таблицу предварительных списаний (`ChunkDepletionLedger`: `pending → committed` для 1-го места / `reverted` для 2–3-го и брака) и идемпотентный недельный крон 7×3 с чередованием пилларов по дням и близкими якорями внутри сета. |
+| `System/Learning/plan/05-SelfLearningEngine/SelfLearningEnginePlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 5 (25.12.2026): движок самообучения и вкладка «Самообучение» — 4 канала (`BEST isHumanFinal=true`, `Weight` + `DraftJudge.preferences`, `Rule` с капом и `support≥3`/`conflict=0`, автоподбивка промптов через `Prompt Proposal → PromptRevision`) с ручным утверждением владельца и 1-клик откатом/вето. |
 | `System/Learning/plan/LearningPresentation.md` | 📋 План не реализован | кодом не поддержана | Презентация обучения; кодом не поддержана. |
 | `System/Accounting/plan/AccountingPlan.md` | 📋 План не реализован | учёта нет; `depletion` только читается, не инкрементится | Учёт после человека + 3 поста/день, износ knowledge/case. Учёта нет (`accounting` в `src/` — 0, `depletion` только читается/инициализируется). |
 | `System/Prompt/plan/PromptPlan.md` | ⚠️ Частично реализован | самокритика и 17 метрик не реализованы; пустая секция `08` удалена, порядок секций перестроен в `02..07 → 00 → 01 → 09` (19.12) | Промпт-бук 00..09 (ранняя спека). Секции материализовались в generation assemble (ныне 9 секций без `08`), самокритика/17 метрик — нет; `src/prompts/index.ts` — заглушка. |
