@@ -13,9 +13,10 @@ export async function GET(req: Request) {
   const pipelineRunId = new URL(req.url).searchParams.get("pipelineRunId");
   if (!pipelineRunId) return Response.json({ error: "pipelineRunId обязателен" }, { status: 400 });
   try {
+    // Фильтр targetKind: "generated" обязателен, чтобы в UI прогона не попадали будущие human_final валидации.
     const rows = await prisma.validationRun.findMany({
-      where: { pipelineRunId },
-      select: { analysis: true, checks: true, summary: true, verdict: true, createdAt: true },
+      where: { pipelineRunId, targetKind: "generated" },
+      select: { analysis: true, checks: true, summary: true, verdict: true, costs: true, error: true, stepErrors: true, createdAt: true },
       orderBy: { createdAt: "desc" },
       take: 1,
     });
@@ -25,6 +26,9 @@ export async function GET(req: Request) {
       checks: validationRun?.checks ?? [],
       summary: validationRun?.summary ?? null,
       verdict: validationRun?.verdict ?? null,
+      costs: validationRun?.costs ?? null,
+      error: validationRun?.error ?? null,
+      stepErrors: validationRun?.stepErrors ?? null,
     });
   } catch {
     return Response.json({ entry: null, checks: [], summary: null, verdict: null });

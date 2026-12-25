@@ -64,9 +64,13 @@ export async function runJudgeStep(
   const { left, right } = input;
 
   let lastError: string | null = null;
+  let totalCost = 0;
+  let usedFallback = false;
   for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
     const messages = buildMessages(input, lastError);
     const llm = await chat(messages);
+    totalCost += llm.cost ?? 0;
+    if (llm.fallback) usedFallback = true;
     const verdict = parseVerdict(llm.text);
     const winner = verdict ? resolveWinner(verdict.winner, left, right) : null;
     if (verdict && winner) {
@@ -76,7 +80,10 @@ export async function runJudgeStep(
         rightLabel: right.label,
         winnerLabel: winner,
         justification: verdict.justification,
-        cost: llm.cost ?? 0,
+        cost: totalCost,
+        model: llm.model,
+        fallback: usedFallback,
+        attempts: attempt,
       };
     }
     lastError = `Ответ не содержит корректный JSON с justification и winner (строго одна цифра: "${left.label}" или "${right.label}").`;

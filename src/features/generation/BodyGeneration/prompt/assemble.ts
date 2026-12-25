@@ -1,6 +1,8 @@
 // Ассемблер: секции → порядок SECTION_ORDER → XML-блоки. Без подсчёта токенов и обрезки.
 import { SECTION_CLOSE, sectionOpenTag } from "@/shared/config/prompt-format.config";
+import { parseBasePromptSections } from "@/features/prompts";
 import {
+  BODY_BASE_PROMPT_FILE,
   SECTION_ORDER,
   SECTION_SOURCES,
 } from "../config/generation.config";
@@ -13,10 +15,11 @@ import {
 } from "./base/sections";
 
 export function buildSections(files: Map<string, string>, input: GenerationInput): PromptSection[] {
+  const basePrompt = parseBasePromptSections(files.get(BODY_BASE_PROMPT_FILE) ?? "");
   const byId: Record<string, PromptSection> = {
-    "00": roleSection(input),
+    "00": roleSection(input, basePrompt.role),
     "01": bundleSection(input),
-    "09": outputSection(),
+    "09": outputSection(basePrompt.output),
   };
 
   for (const id of SECTION_ORDER) {

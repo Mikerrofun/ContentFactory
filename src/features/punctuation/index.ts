@@ -27,13 +27,18 @@ import type {
   RunPunctuationOutput,
 } from "./types/punctuation.types";
 
-async function withStepDeadline<T>(ms: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function withStepDeadline<T>(
+  ms: number,
+  fn: (signal: AbortSignal) => Promise<T>,
+  parentSignal?: AbortSignal,
+): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
+  const signal = parentSignal ? AbortSignal.any([ctrl.signal, parentSignal]) : ctrl.signal;
   try {
-    return await fn(ctrl.signal);
+    return await fn(signal);
   } catch (e) {
-    if (ctrl.signal.aborted) {
+    if (ctrl.signal.aborted && !parentSignal?.aborted) {
       throw new Error(`punctuation: превышен дедлайн шага (${Math.round(ms / 60000)} мин)`);
     }
     throw e;
@@ -51,9 +56,13 @@ export async function runPunctuation(
   const loadPrompt = deps.loadPrompt ?? loadPunctuationPrompt;
   let totalCost = 0;
   let model: string | null = null;
+  let usedFallback = false;
   let promptVersion: string | null = null;
   let attempts = 0;
   let lastError: string | null = null;
+  const addCost = (c: number) => {
+    if (Number.isFinite(c) && c >= 0) totalCost += c;
+  };
 
   try {
     const prompt = await loadPrompt();
@@ -68,37 +77,41 @@ export async function runPunctuation(
     let unresolvedRejected = 0;
     let completed = false;
 
-    await withStepDeadline(PUNCTUATION_STEP_TIMEOUT_MS, async (sig) => {
-      const chat: ChatFn =
-        deps.chat ??
-        ((m) =>
-          chatWithFallback(m, {
-            case: "punctuation",
-            temperature: PUNCTUATION_TEMPERATURE,
-            maxTokens: PUNCTUATION_MAX_TOKENS,
-            responseFormat: { type: "json_object" },
-            signal: sig,
-          }));
+    await withStepDeadline(
+      PUNCTUATION_STEP_TIMEOUT_MS,
+      async (sig) => {
+        const chat: ChatFn =
+          deps.chat ??
+          ((m) =>
+            chatWithFallback(m, {
+              case: "punctuation",
+              temperature: PUNCTUATION_TEMPERATURE,
+              maxTokens: PUNCTUATION_MAX_TOKENS,
+              responseFormat: { type: "json_object" },
+              signal: sig,
+              onCost: addCost,
+            }));
 
-      for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
-        attempts = attempt;
-        const messages = buildPunctuationMessages(workingText, systemPrompt, {
-          error: lastError,
-          rejectedEdits: pendingRejected,
-        });
+        for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
+          attempts = attempt;
+          const messages = buildPunctuationMessages(workingText, systemPrompt, {
+            error: lastError,
+            rejectedEdits: pendingRejected,
+          });
 
-        let llm;
-        try {
-          llm = await chat(messages);
-        } catch (err) {
-          if (sig.aborted) throw err;
-          lastError = (err as Error).message;
-          console.warn(`[punctuation] попытка ${attempt}: ошибка LLM — ${lastError}`);
-          continue;
-        }
+          let llm;
+          try {
+            llm = await chat(messages);
+          } catch (err) {
+            if (sig.aborted) throw err;
+            lastError = (err as Error).message;
+            console.warn(`[punctuation] попытка ${attempt}: ошибка LLM — ${lastError}`);
+            continue;
+          }
 
-        totalCost += llm.cost ?? 0;
-        if (llm.model) model = llm.model;
+          if (deps.chat) addCost(llm.cost ?? 0);
+          if (llm.model) model = llm.model;
+          if (llm.fallback) usedFallback = true;
 
         const parsed = parsePunctuationResponse(llm.text);
         if (!parsed.ok) {
@@ -129,7 +142,9 @@ export async function runPunctuation(
           `[punctuation] попытка ${attempt}: ${lastError} — ${guarded.rejectionSummary ?? "причина не указана"}`,
         );
       }
-    });
+      },
+      deps.signal,
+    );
 
     // Если хотя бы один раунд завершился чисто ИЛИ были валидно применены LLM-правки —
     // фиксируем суммарный diff только из применённых правок, не теряя уже исправленный текст.
@@ -160,6 +175,7 @@ export async function runPunctuation(
         score: scored.score,
         durationMs,
         model,
+        fallback: usedFallback,
         promptVersion,
         cost: totalCost,
         attempts,
@@ -198,6 +214,7 @@ export async function runPunctuation(
     score: null,
     durationMs,
     model,
+    fallback: usedFallback,
     promptVersion,
     cost: totalCost,
     attempts,

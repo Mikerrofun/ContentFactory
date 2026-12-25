@@ -38,9 +38,11 @@ const valid = {
 };
 
 const ok = (data: unknown, cost = 0) => ({ data, cost });
+const loadSystemPrompt = async () => "eval judge system prompt";
 
 test("judge: валидный ответ парсится", async () => {
   const res = await judgeBundle(bundle(), null, {
+    loadSystemPrompt,
     primary: async () => ok(valid, 0.5),
     fallback: async () => ok(valid),
   });
@@ -53,6 +55,7 @@ test("judge: валидный ответ парсится", async () => {
 test("judge: невалид → повтор тем же промптом, затем успех", async () => {
   let calls = 0;
   const res = await judgeBundle(bundle(), null, {
+    loadSystemPrompt,
     primary: async () => {
       calls += 1;
       return calls === 1 ? ok({ coherence: 9 }) : ok(valid); // 1-й ответ вне 0–3
@@ -67,6 +70,7 @@ test("judge: все попытки невалидны → throw", async () => {
   await assert.rejects(
     () =>
       judgeBundle(bundle(), null, {
+        loadSystemPrompt,
         primary: async () => ok({ coherence: 9 }),
         fallback: async () => ok({ coherence: 9 }),
       }),
@@ -78,6 +82,7 @@ test("judge: при исчерпании попыток частичная це�
   let caught: (Error & { cost?: number }) | null = null;
   try {
     await judgeBundle(bundle(), null, {
+      loadSystemPrompt,
       primary: async () => ok({ coherence: 9 }, 0.1),
       fallback: async () => ok({ coherence: 9 }, 0.1),
     });

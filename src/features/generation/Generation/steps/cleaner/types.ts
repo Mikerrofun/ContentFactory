@@ -47,6 +47,10 @@ export interface CleanerResult {
   percent?: number; // доля потери длины секции 01 (0..1, floor до %); только при ok
   version?: string; // fileVersion микропромпта cleaner
   maxTokens?: number; // лимит вывода cleaner
+  model?: string | null;
+  fallback?: boolean;
+  attempts?: number;
+  error?: string | null;
 }
 
 export interface CleanerDeps {

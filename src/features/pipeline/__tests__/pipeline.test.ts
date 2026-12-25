@@ -5,6 +5,7 @@ import { runPipeline } from "../index";
 import type { BundleResult } from "@/features/retrieval";
 import type { GenerationResult } from "@/features/generation/BodyGeneration/types/generation.types";
 import type { EvalResult } from "@/features/retrieval/eval/types";
+import { extractEntryCost } from "@/shared/lib/costs";
 import type { PipelineDeps } from "../types";
 
 const okEval = (cost = 0): EvalResult => ({
@@ -58,21 +59,16 @@ const deps = (): PipelineDeps => ({
   retrieve: async () => bundle("тема", "A"),
   eval: async () => okEval(),
   runGeneration: async () => genOut,
-  // Shadow-мок: без него в прогон протекает реальный runValidation (цена validation в costs).
-  // Как настоящий оркестратор, мок сам пишет цену через переданные deps.
-  runValidation: async (_input, vdeps) => {
-    await vdeps?.recordCost?.("validation", 0);
-    return {
-      validationRunId: "vr-test",
-      passport: null,
-      metrics: null,
-      model: "analyst-mock",
-      cost: 0,
-      error: null,
-      checks: [],
-      verdict: null,
-    };
-  },
+  runValidation: async () => ({
+    validationRunId: "vr-test",
+    passport: null,
+    metrics: null,
+    model: "analyst-mock",
+    cost: 0,
+    error: null,
+    checks: [],
+    verdict: null,
+  }),
   runPunctuation: async () => ({
     punctuationRunId: null,
     status: "clean",
@@ -259,11 +255,11 @@ test("runPipeline: цена eval пишется в систему (recordCost), 
       seenEvalContext = input.evalContext;
       return genOut;
     },
-    recordCost: async (runId, step, cost) => { recorded.push([runId, step, cost]); },
+    recordCost: async (runId, step, cost) => { recorded.push([runId, step, extractEntryCost(cost) ?? 0]); },
     onEvent: (evt) => { events.push(evt as unknown as Record<string, unknown>); },
   });
-  // validation-мок из фабрики deps пишет свою цену (0), punctuation и title — в конце пайплайна.
-  assert.deepEqual(recorded, [["run1", "eval", 0.42], ["run1", "validation", 0], ["run1", "punctuation", 0], ["run1", "title", 0]]);
+  // ValidationRun хранит свои costs автономно (в PipelineRun.costs ключ validation НЕ пишется).
+  assert.deepEqual(recorded, [["run1", "eval", 0.42], ["run1", "punctuation", 0], ["run1", "title", 0]]);
   // В cleaner уходит только смысловая часть: metrics + reasoning, без judgeModel/cost.
   assert.deepEqual(seenEvalContext, {
     metrics: { coherence: 2, coverage: 3, legibility: 2, noise: 1, composite: 2 },
@@ -281,7 +277,7 @@ test("runPipeline: recordCost пробрасывается в Generation (шаг
   await runPipeline("PROOF", {
     ...deps(),
     eval: async () => okEval(0),
-    recordCost: async (_runId, step, cost) => { recorded.push([step, cost]); },
+    recordCost: async (_runId, step, cost) => { recorded.push([step, extractEntryCost(cost) ?? 0]); },
     runGeneration: async (_input, gdeps) => {
       seenRecordCost = typeof gdeps?.recordCost;
       await gdeps?.recordCost?.("drafts", 0.07);
@@ -289,8 +285,8 @@ test("runPipeline: recordCost пробрасывается в Generation (шаг
     },
   });
   assert.equal(seenRecordCost, "function");
-  // Eval пишется до генерации, validation, punctuation и title — после; порядок не гарантирован.
-  assert.deepEqual([...recorded].sort(), [["drafts", 0.07], ["eval", 0], ["punctuation", 0], ["title", 0], ["validation", 0]].sort());
+  // Eval пишется до генерации, punctuation и title — после; validation живёт автономно в ValidationRun.costs.
+  assert.deepEqual([...recorded].sort(), [["drafts", 0.07], ["eval", 0], ["punctuation", 0], ["title", 0]].sort());
 });
 
 test("runPipeline: сбой eval → цена пишется, generation не вызвана, run=failed", async () => {
@@ -302,7 +298,7 @@ test("runPipeline: сбой eval → цена пишется, generation не в
       ...deps(),
       eval: async () => ({ ok: false, metrics: null, reasoning: null, judgeModel: null, error: "boom", cost: 0.11 }),
       updateRun: async (_id, patch) => { if (patch.status === "failed") failed = patch.error ?? null; },
-      recordCost: async (_runId, step, cost) => { recorded.push([step, cost]); },
+      recordCost: async (_runId, step, cost) => { recorded.push([step, extractEntryCost(cost) ?? 0]); },
       runGeneration: async () => { reachedGeneration = true; return genOut; },
     }),
     /EvalKit-контекста/,
@@ -339,21 +335,23 @@ test("runPipeline: результат содержит тело из generation 
   assert.equal(r.fallback, true);
 });
 
-test("runPipeline: при skipped/failed перегенерации и падении валидации title получает gen.body", async () => {
-  // 1. Валидация упала (Shadow) → regeneration не запускается, title получает gen.body.
-  let bodyOnValidationErr = "";
-  const outShadow = await runPipeline("PROOF", {
-    ...deps(),
-    runValidation: async () => { throw new Error("validation boom"); },
-    generateTitle: async (input) => {
-      bodyOnValidationErr = input.body;
-      return titleOut("Заголовок после Shadow", 0.01);
-    },
-    recordCost: async () => {},
-  });
-  assert.equal(bodyOnValidationErr, "Тело поста");
-  assert.equal(outShadow.result.title, "Заголовок после Shadow");
-  assert.equal(outShadow.result.body, "Тело поста");
+test("runPipeline: при skipped перегенерации и падении пунктуации title получает gen.body; падение валидации роняет прогон (Вариант А)", async () => {
+  // 1. Валидация упала (Вариант А строгости) → PipelineRun = failed, title не запускается.
+  let failedPatch: { status?: string; error?: string | null; finalBody?: string | null } = {};
+  await assert.rejects(
+    runPipeline("PROOF", {
+      ...deps(),
+      runValidation: async () => { throw new Error("validation boom"); },
+      updateRun: async (_id, patch) => {
+        if (patch.status === "failed") failedPatch = patch;
+      },
+      recordCost: async () => {},
+    }),
+    /validation boom/,
+  );
+  assert.equal(failedPatch.status, "failed");
+  assert.match(failedPatch.error ?? "", /\[validation\] validation boom/);
+  assert.equal(failedPatch.finalBody, undefined);
 
   // 2. Перегенерация skipped → title получает gen.body.
   let bodyOnSkipped = "";
@@ -447,7 +445,7 @@ test("runPipeline: сбой generateTitle → частичная цена title 
         throw new Error("title: не удалось получить валидный заголовок за 3 попыток");
       },
       savePostTitle: async () => { savedTitleCalled = true; },
-      recordCost: async (_id, step, cost) => { recorded.push([step, cost]); },
+      recordCost: async (_id, step, cost) => { recorded.push([step, extractEntryCost(cost) ?? 0]); },
       updateRun: async (_id, patch) => {
         if (patch.status) statuses.push(patch.status);
       },

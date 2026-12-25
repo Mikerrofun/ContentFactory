@@ -1,6 +1,6 @@
 // Константы и пороги этапа перегенерации (Regeneration).
 
-// Имя системного промпта и красных линий в таблице PromptGenerationsFiles.
+// Имена системного промпта и красных линий в таблице PromptGenerationsFiles.
 export const REGENERATION_PROMPT_FILE = "Regeneration_Prompt";
 export const GUARDRAILS_FILE = "GUARDRAILS";
 

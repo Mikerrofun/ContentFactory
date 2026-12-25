@@ -87,7 +87,7 @@
 - **Контролируемое самообучение (Human-in-the-Loop):** агент не перезаписывает базовые промпты сам вслепую — он формирует предложения (`Rule` / `Prompt Proposal`), которые утверждаются вручную владельцем/редактором и могут быть откатаны/заветированы в 1 клик.
 
 ### Ещё на уточнении (детализированы в соответствующих подпланах)
-- Конкретная URL-схема (`/` vs `/studio/*`, `/dev` vs текущий корень) и компоновка навигации User-кабинета (верхние вкладки vs левый сайдбар) — см. [FrontendSplitAndAuthPlan.md](./01-FrontendSplitAndAuth/FrontendSplitAndAuthPlan.md).
+- URL-схема (`/studio/*` и `/dev/*`), нижняя навигация User Studio, 30-дневная `HttpOnly` cookie, `src/proxy.ts` и валидация `.env`-паролей только в auth-конфиге — **утверждены** в [FrontendSplitAndAuthPlan.md](./01-FrontendSplitAndAuth/FrontendSplitAndAuthPlan.md).
 - Формат хранения `costs` (с `onCost`, `fallback`, `attempts` и 7 подэтапами `validation`), раздельные `PipelineRun.stepErrors` и `ValidationRun.stepErrors` (без дублирования), запись финала в `PipelineRun.finalBody`/`finalTitle`, чистка legacy-полей `Post` и единые enum'ы `RunSource` / `ValidationTargetKind` — **утверждены** в [BeforeLearningPlan.md](./00-BeforeLearning/BeforeLearningPlan.md).
 - Точные коэффициенты списания `depletion` по типам чанков (`case` / `knowledge` / `fact` / `swipe`) и длительность `cooldown` для невыбранных вариантов — см. [DepletionAndCronPlan.md](./04-DepletionAndCron/DepletionAndCronPlan.md).
 - Числовые пороги движка обучения: размер окна `N` правок (10 или 20), порог `support` (3), коэффициент демпфирования весов `η`, шкала силы влияния (1–5) — см. [SelfLearningEnginePlan.md](./05-SelfLearningEngine/SelfLearningEnginePlan.md).

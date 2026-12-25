@@ -1,4 +1,5 @@
 // Константы pipeline-run: стор, шаги, подписи, формат цены.
+import { sumStepCosts as sharedSumStepCosts } from "@/shared/lib/costs";
 import type { Pillar, StepId, ValidationStepId } from "../model/types";
 
 export const STORAGE_KEY = "cf.pipeline-run.v1";
@@ -75,13 +76,8 @@ export const MODE_LABELS: Record<string, string> = {
   batch: "Batch",
 };
 
-export function sumStepCosts(costs: Partial<Record<string, number>> | null | undefined): number {
-  if (!costs) return 0;
-  let total = 0;
-  for (const v of Object.values(costs)) {
-    if (typeof v === "number" && Number.isFinite(v)) total += v;
-  }
-  return total;
+export function sumStepCosts(costs: unknown): number {
+  return sharedSumStepCosts(costs);
 }
 
 // USD: free → $0, мелкие — 4 знака.

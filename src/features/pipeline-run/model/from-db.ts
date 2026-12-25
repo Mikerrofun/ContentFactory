@@ -21,18 +21,24 @@ import { normalizeEntry } from "../api/validation";
 import { normalizeRegeneration } from "../api/regeneration";
 import { normalizePunctuation } from "../api/punctuation";
 import { applyPunctuationEdits } from "@/shared/lib/punctuation/apply-edits";
+import { flattenStepCosts, LEGACY_ALL_COST_STEPS } from "@/shared/lib/costs";
 import { emptySubSteps, mergeEntryIntoSubSteps } from "./validation-steps";
 
 // Зеркало RunFromDbPayload из server/run-from-db.ts (фронт бэкенд не импортирует).
 export interface RunFromDb {
   id: string;
+  source?: string;
+  modelProfile?: string | null;
   type: string;
   anchorId: string | null;
   topic: string | null;
   format: string | null;
   status: string;
+  finalTitle?: string | null;
+  finalBody?: string | null;
   error: string | null;
   costs: unknown;
+  durationMs?: number | null;
   createdAt: string;
   anchor: { id: string; type: string; topic: string | null } | null;
   bundle: {
@@ -218,13 +224,7 @@ function deriveLegend(drafts: DraftView[]): Record<string, string[]> {
 }
 
 function normalizeCosts(v: unknown): StepCosts {
-  const rec = isRecord(v) ? v : {};
-  const out: StepCosts = {};
-  for (const key of ["eval", "cleaned", "drafts", "judge", "validation", "regeneration", "punctuation", "title"] as const) {
-    const n = asNumber(rec[key]);
-    if (n !== null) out[key] = n;
-  }
-  return out;
+  return flattenStepCosts(v, LEGACY_ALL_COST_STEPS);
 }
 
 function lastAnalysisEntry(analysis: unknown): unknown {
@@ -336,31 +336,37 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
       : "done"
     : "pending";
 
-  // Заголовок пишется в GeneratedPost.title после Regeneration; пустой title означает, что шаг не завершён.
-  // Модель и файлы шага title отдельно в БД не хранятся — не подмешиваем сюда модель/файлы тела.
-  const hasTitle = Boolean(raw.post?.title?.trim());
-  if (raw.post && hasTitle) {
-    steps.title = { title: raw.post.title, model: "", files: [] } satisfies TitleData;
+  // Заголовок: приоритет PipelineRun.finalTitle (fallback на GeneratedPost.title для старых прогонов).
+  const resolvedTitle = raw.finalTitle?.trim() || raw.post?.title?.trim() || "";
+  const hasTitle = Boolean(resolvedTitle);
+  if (hasTitle) {
+    steps.title = { title: resolvedTitle, model: "", files: [] } satisfies TitleData;
   }
   mark("title", !!steps.title);
 
-  // Final считаем завершённым только при наличии заголовка и без падения прогона.
-  if (raw.post && hasTitle && !failed) {
-    const baseBody =
-      regeneration?.status === "done" && regeneration.regeneratedText?.trim()
-        ? regeneration.regeneratedText
-        : raw.post.body;
+  // Final: приоритет неизменяемого PipelineRun.finalBody (fallback на реконструкцию только для исторических прогонов).
+  if (hasTitle && !failed) {
     const finalBody =
-      punctuation?.status === "done" && punctuation.diff
-        ? applyPunctuationEdits(baseBody, punctuation.diff)
-        : baseBody;
-    steps.final = {
-      title: raw.post.title,
-      body: finalBody,
-      model: raw.post.model,
-      fallback: raw.post.fallback,
-      status: "done",
-    } satisfies FinalData;
+      raw.finalBody?.trim() ||
+      (() => {
+        if (!raw.post) return "";
+        const baseBody =
+          regeneration?.status === "done" && regeneration.regeneratedText?.trim()
+            ? regeneration.regeneratedText
+            : raw.post.body;
+        return punctuation?.status === "done" && punctuation.diff
+          ? applyPunctuationEdits(baseBody, punctuation.diff)
+          : baseBody;
+      })();
+    if (finalBody) {
+      steps.final = {
+        title: resolvedTitle,
+        body: finalBody,
+        model: raw.post?.model ?? "",
+        fallback: raw.post?.fallback ?? false,
+        status: "done",
+      } satisfies FinalData;
+    }
   }
   mark("final", !!steps.final);
 
@@ -467,27 +473,31 @@ export function runFromDbToLoaded(raw: RunFromDb): RunState {
       : "done"
     : "pending";
 
-  const hasTitle = Boolean(raw.post?.title?.trim());
-  if (raw.post && hasTitle) {
-    steps.title = { title: raw.post.title, model: "", files: [] } satisfies TitleData;
+  const resolvedTitle = raw.finalTitle?.trim() || raw.post?.title?.trim() || "";
+  const hasTitle = Boolean(resolvedTitle);
+  if (hasTitle) {
+    steps.title = { title: resolvedTitle, model: "", files: [] } satisfies TitleData;
   }
   mark("title", !!steps.title);
 
-  // Текст поста показываем всегда, когда он есть в БД — даже у упавшего прогона.
-  if (raw.post && hasTitle && raw.post.body.trim()) {
-    const baseBody =
-      regeneration?.status === "done" && regeneration.regeneratedText?.trim()
-        ? regeneration.regeneratedText
-        : raw.post.body;
+  // Текст поста показываем всегда, когда он есть в БД — приоритет PipelineRun.finalBody.
+  if (hasTitle && (raw.finalBody?.trim() || raw.post?.body.trim())) {
     const finalBody =
-      punctuation?.status === "done" && punctuation.diff
-        ? applyPunctuationEdits(baseBody, punctuation.diff)
-        : baseBody;
+      raw.finalBody?.trim() ||
+      (() => {
+        const baseBody =
+          regeneration?.status === "done" && regeneration.regeneratedText?.trim()
+            ? regeneration.regeneratedText
+            : raw.post!.body;
+        return punctuation?.status === "done" && punctuation.diff
+          ? applyPunctuationEdits(baseBody, punctuation.diff)
+          : baseBody;
+      })();
     steps.final = {
-      title: raw.post.title,
+      title: resolvedTitle,
       body: finalBody,
-      model: raw.post.model,
-      fallback: raw.post.fallback,
+      model: raw.post?.model ?? "",
+      fallback: raw.post?.fallback ?? false,
       status: "done",
     } satisfies FinalData;
   }

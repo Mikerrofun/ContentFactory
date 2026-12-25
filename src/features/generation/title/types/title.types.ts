@@ -24,6 +24,7 @@ export interface TitleOutput {
   files: PromptFileRef[];
   // Стоимость вызова (USD; free → 0).
   cost: number;
+  attempts?: number;
 }
 
 export type GenerateTitleFn = (input: TitleInput, chat: ChatFn) => Promise<TitleOutput>;

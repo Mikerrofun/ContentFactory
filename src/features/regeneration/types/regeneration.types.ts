@@ -77,9 +77,11 @@ export interface RunRegenerationOutput {
   inputIssues: SynthesizedIssue[];
   bestExampleIds: string[];
   model: string | null;
+  fallback?: boolean;
   promptVersion: string | null;
   cost: number;
   attempts: number;
+  durationMs?: number;
   error: string | null;
 }
 
@@ -101,6 +103,7 @@ export interface PersistRegenerationInput {
 
 export interface RegenerationDeps {
   chat?: ChatFn;
+  signal?: AbortSignal;
   loadRegenerationPrompt?: () => Promise<{ text: string; version: string }>;
   loadGuardrails?: () => Promise<{ text: string; version: string }>;
   loadBestExamples?: (ids: readonly string[]) => Promise<BestExample[]>;

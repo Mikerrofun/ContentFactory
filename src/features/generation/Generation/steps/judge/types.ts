@@ -11,6 +11,9 @@ export interface JudgeStepRecord {
   justification: string;
   // Стоимость LLM-вызова шага (USD; free → 0).
   cost?: number;
+  model?: string | null;
+  fallback?: boolean;
+  attempts?: number;
 }
 
 // Вход одного judge-вызова (сравнение двух драфтов).
@@ -29,11 +32,15 @@ export interface JudgeResult {
   steps: JudgeStepRecord[];
   promptFileVersion: string;
   cost: number;
+  model?: string | null;
+  fallback?: boolean;
+  attempts?: number;
 }
 
 // DI-зависимости judge.
 export interface JudgeDeps {
   loadRules?: () => Promise<{ rules: string; version: string }>;
+  loadBasePrompt?: () => Promise<string>;
   chat?: ChatFn;
   createDraftJudge?: (meta: {
     generatedPostId: string;
@@ -41,5 +48,9 @@ export interface JudgeDeps {
     drafts: Draft[];
   }) => Promise<string>;
   saveStep?: (draftJudgeId: string, step: JudgeStepRecord) => Promise<void>;
-  setWinner?: (draftJudgeId: string, winnerLabel: string) => Promise<void>;
+  setWinner?: (
+    draftJudgeId: string,
+    winnerLabel: string,
+    meta?: { winnerAngleId?: string | null; winnerInstruction?: string | null },
+  ) => Promise<void>;
 }

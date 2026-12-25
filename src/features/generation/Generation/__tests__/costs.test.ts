@@ -8,6 +8,7 @@ import type { ChatFn } from "../../BodyGeneration/lib/chat-types";
 import type { ChatTempFn } from "../steps/multi/types";
 import type { Draft } from "../types/generation-flow.types";
 import type { CostStep } from "@/features/pipeline/events";
+import { extractEntryCost, type StepCostValue } from "@/shared/lib/costs";
 
 const draft = (label: Draft["label"]): Draft => ({
   label,
@@ -28,7 +29,9 @@ function baseDeps(recorded: Array<[CostStep, number]>) {
     createGeneratedPost: async () => "post1",
     persistPrompts: async () => {},
     saveResult: async () => {},
-    recordCost: async (step: CostStep, cost: number) => { recorded.push([step, cost]); },
+    recordCost: async (step: CostStep, cost: StepCostValue) => {
+      recorded.push([step, extractEntryCost(cost) ?? 0]);
+    },
   };
 }
 
@@ -49,6 +52,7 @@ const input = {
 const judgeWithMocks = (drafts: Draft[], c: ChatFn) =>
   judgeDrafts("post1", drafts, c, {
     loadRules: async () => ({ rules: "rules", version: "v1" }),
+    loadBasePrompt: async () => "base",
     createDraftJudge: async () => "dj1",
     saveStep: async () => {},
     setWinner: async () => {},

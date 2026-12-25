@@ -34,6 +34,7 @@
     "test:validation": "node --import tsx --test \"src/features/validation/Validation/__tests__/**/*.test.ts\"",
     "test:regeneration": "node --import tsx --test src/features/regeneration/__tests__/*.test.ts",
     "test:punctuation": "node --import tsx --test src/features/punctuation/__tests__/*.test.ts",
+    "prompts:export": "tsx src/features/prompts/scripts/export-prompts.ts",
     "describe:best": "tsx src/features/validation/scripts/describe-best.ts"
   },
   "dependencies": {

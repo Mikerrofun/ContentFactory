@@ -51,11 +51,16 @@ export async function saveJudgeStep(
 export async function setDraftJudgeWinner(
   draftJudgeId: string,
   winnerLabel: string,
+  meta?: { winnerAngleId?: string | null; winnerInstruction?: string | null },
   deps: DraftJudgeDeps = {},
 ): Promise<void> {
   const client = deps.client ?? prisma;
   await client.draftJudge.update({
     where: { id: draftJudgeId },
-    data: { winnerLabel },
+    data: {
+      winnerLabel,
+      ...(meta?.winnerAngleId !== undefined ? { winnerAngleId: meta.winnerAngleId } : {}),
+      ...(meta?.winnerInstruction !== undefined ? { winnerInstruction: meta.winnerInstruction } : {}),
+    },
   });
 }

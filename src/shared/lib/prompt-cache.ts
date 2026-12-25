@@ -13,6 +13,11 @@ export interface CachedPromptFile {
   fileVersion: string;
 }
 
+export interface PromptSnapshot {
+  generation: Record<string, number>;
+  validation: Record<string, number>;
+}
+
 export interface PromptCacheFetcher {
   fetchAllGenerationFiles: () => Promise<CachedPromptFile[]>;
   fetchGenerationFile: (name: string) => Promise<CachedPromptFile | null>;
@@ -129,6 +134,22 @@ export function createPromptCache(fetcher: PromptCacheFetcher = defaultFetcher) 
     );
   }
 
+  // Прогрев обеих таблиц промптов на старте runPipeline и сборка компактного promptSnapshot.
+  async function warmupPromptCacheAndSnapshot(): Promise<PromptSnapshot> {
+    const [genMap, valMap] = await Promise.all([getGenerationFilesMap(), getValidationFilesMap()]);
+    const generation: Record<string, number> = {};
+    for (const [name, row] of genMap) {
+      const parsed = Number.parseInt(row.fileVersion, 10);
+      generation[name] = Number.isFinite(parsed) ? parsed : 1;
+    }
+    const validation: Record<string, number> = {};
+    for (const [name, row] of valMap) {
+      const parsed = Number.parseInt(row.fileVersion, 10);
+      validation[name] = Number.isFinite(parsed) ? parsed : 1;
+    }
+    return { generation, validation };
+  }
+
   return {
     runWithPromptCache,
     getGenerationFilesMap,
@@ -137,6 +158,7 @@ export function createPromptCache(fetcher: PromptCacheFetcher = defaultFetcher) 
     getValidationFilesMap,
     getValidationFile,
     getCachedMarkerRules,
+    warmupPromptCacheAndSnapshot,
   };
 }
 
@@ -150,4 +172,5 @@ export const {
   getValidationFilesMap,
   getValidationFile,
   getCachedMarkerRules,
+  warmupPromptCacheAndSnapshot,
 } = defaultCache;

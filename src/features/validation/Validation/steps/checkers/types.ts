@@ -3,6 +3,7 @@
 // блока metrics агент не возвращает, код его не досчитывает.
 import type { SEVERITIES } from "../../config/validation.config";
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
+import type { ValidationStepError } from "@/shared/lib/step-errors";
 
 export type Severity = (typeof SEVERITIES)[number];
 
@@ -54,6 +55,14 @@ export interface CheckerEntry {
   error: string | null;
 }
 
+export interface CheckerSlotMeta {
+  model: string;
+  fallback: boolean;
+  attempts: number;
+  cost: number;
+  durationMs: number;
+}
+
 // Результат одного запуска чекера (успех раннера): заключение + служебная оболочка.
 export interface CheckerResult {
   conclusion: CheckerConclusion;
@@ -63,6 +72,7 @@ export interface CheckerResult {
   basePromptVersion: string;
   attempts: number;
   droppedQuotes: number;
+  slotMeta?: { A: CheckerSlotMeta; B: CheckerSlotMeta };
 }
 
 // DI раннера чекеров: специфичный промт субагента + общий base грузит оркестратор
@@ -73,4 +83,5 @@ export interface CheckerDeps {
   extractJsonObject?: (raw: string) => string | null;
   chat?: ChatFn;
   chatB?: ChatFn;
+  onStepError?: (error: ValidationStepError) => void;
 }

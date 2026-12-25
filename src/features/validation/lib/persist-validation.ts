@@ -1,17 +1,20 @@
-// Персист валидации: строка ValidationRun создаётся в начале прогона (analysis/checks пишутся по ходу),
-// в конце дописываются финальные analysis/checks/verdict/summary; плюс upsert BestPassport.
-// Метрики живут внутри JSON паспорта (schema.md §2.1) — отдельных скалярных колонок нет.
+// Персист валидации: строка ValidationRun создаётся в начале прогона (analysis/checks/costs пишутся по ходу),
+// в конце дописываются финальные analysis/checks/verdict/summary/durationMs/error/stepErrors; плюс upsert BestPassport.
+// ValidationRun полностью автономен (costs/durationMs/error/stepErrors живут здесь, без дублирования в PipelineRun).
 import { createHash } from "node:crypto";
 import { prisma } from "@/db/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import { pillarToPostType } from "@/features/generation/BodyGeneration/lib/persist-generation";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 import { isMissingParentError } from "@/features/pipeline/lib/prisma-errors";
+import type { ValidationStepId } from "@/features/pipeline/events";
+import type { StepCostEntry, StepCostsMap } from "@/shared/lib/costs";
+import type { ValidationStepError } from "@/shared/lib/step-errors";
 import type { TextPassport } from "../Validation/steps/analyst/types";
 import type { CheckerEntry } from "../Validation/steps/checkers/types";
 import type { ValidationVerdict } from "../Validation/steps/checkers/verdict";
 import type { ValidationSummary } from "../Validation/steps/synthesizer/types";
-import type { AnalysisEntry } from "../Validation/types/validation-flow.types";
+import type { AnalysisEntry, ValidationTargetKind } from "../Validation/types/validation-flow.types";
 
 export function inputHash(text: string): string {
   return createHash("sha256").update(text).digest("hex");
@@ -20,16 +23,18 @@ export function inputHash(text: string): string {
 export interface SaveValidationRunInput {
   generatedPostId: string | null;
   pipelineRunId: string | null;
+  postId?: string | null;
+  targetKind?: ValidationTargetKind;
   pillar: Pillar;
   inputText: string;
   analysis: AnalysisEntry[];
-  // Заключения субагентов-чекеров раунда (groundedness и будущие). Метрики агента код не
-  // досчитывает: метрика прогона — score; производные числа позже посчитает код из issues.
   checks: CheckerEntry[];
-  // Вердикт считает код по score/severity уцелевших чекеров (steps/checkers/verdict.ts).
   verdict: ValidationVerdict | null;
-  // Сводка синтезатора по всем чекерам раунда (ValidationRun.summary).
   summary?: ValidationSummary | null;
+  costs?: StepCostsMap<ValidationStepId> | null;
+  durationMs?: number | null;
+  error?: string | null;
+  stepErrors?: ValidationStepError[] | null;
 }
 
 export type ValidationRunClient = Pick<typeof prisma, "validationRun">;
@@ -41,13 +46,12 @@ export interface PersistValidationDeps {
 export interface StartValidationRunInput {
   generatedPostId: string | null;
   pipelineRunId: string | null;
+  postId?: string | null;
+  targetKind?: ValidationTargetKind;
   pillar: Pillar;
   inputText: string;
 }
 
-// Создаёт (или сбрасывает существующую по generatedPostId) строку ValidationRun в начале валидации:
-// analysis/checks пустые, verdict/summary null. Повторный прогон того же generatedPostId
-// сбрасывает строку под новый прогон. При ошибке БД — null: наблюдаемость не должна ронять валидацию.
 export async function startValidationRun(
   input: StartValidationRunInput,
   deps: PersistValidationDeps = {},
@@ -55,7 +59,8 @@ export async function startValidationRun(
   const client = deps.client ?? prisma;
   const base = {
     pipelineRunId: input.pipelineRunId,
-    targetKind: "generated",
+    postId: input.postId ?? null,
+    targetKind: input.targetKind ?? ("generated" as const),
     inputText: input.inputText,
     inputHash: inputHash(input.inputText),
     type: pillarToPostType(input.pillar),
@@ -63,6 +68,10 @@ export async function startValidationRun(
     checks: [] as unknown as Prisma.InputJsonValue,
     verdict: null,
     summary: Prisma.JsonNull,
+    costs: {} as Prisma.InputJsonValue,
+    durationMs: null,
+    error: null,
+    stepErrors: Prisma.DbNull,
   };
   try {
     if (!input.generatedPostId) {
@@ -85,11 +94,36 @@ export async function startValidationRun(
   }
 }
 
-// Инкрементально обновляет analysis, checks и/или summary по id строки ValidationRun.
-// P2025 (строку удалили во время прогона) глотаем — как recordPipelineRunCost.
+// Атомарный JSONB-merge подэтапа в ValidationRun.costs (безопасно при параллельном Promise.all 5 чекеров:
+// завершение одного чекера не затирает стоимость другого и сохраняется даже при падении соседнего).
+export async function recordValidationRunCost(
+  id: string,
+  subStep: ValidationStepId,
+  entry: StepCostEntry,
+): Promise<void> {
+  if (!Number.isFinite(entry.cost) || entry.cost < 0) return;
+  try {
+    const jsonPayload = JSON.stringify(entry);
+    await prisma.$executeRaw(
+      Prisma.sql`UPDATE "ValidationRun" SET costs = COALESCE(costs, '{}'::jsonb) || jsonb_build_object(${subStep}::text, ${jsonPayload}::jsonb), "updatedAt" = now() WHERE id = ${id}`,
+    );
+  } catch (e) {
+    if (isMissingParentError(e)) return;
+    console.warn(`[validation] не удалось записать стоимость подэтапа ${subStep} для ${id}: ${(e as Error).message}`);
+  }
+}
+
 export async function updateValidationRunPartial(
   id: string,
-  patch: { analysis?: AnalysisEntry[]; checks?: CheckerEntry[]; summary?: ValidationSummary | null },
+  patch: {
+    analysis?: AnalysisEntry[];
+    checks?: CheckerEntry[];
+    summary?: ValidationSummary | null;
+    verdict?: ValidationVerdict | null;
+    durationMs?: number | null;
+    error?: string | null;
+    stepErrors?: ValidationStepError[] | null;
+  },
   deps: PersistValidationDeps = {},
 ): Promise<void> {
   const data: Prisma.ValidationRunUpdateInput = {};
@@ -97,6 +131,15 @@ export async function updateValidationRunPartial(
   if (patch.checks !== undefined) data.checks = patch.checks as unknown as Prisma.InputJsonValue;
   if (patch.summary !== undefined) {
     data.summary = (patch.summary ?? Prisma.JsonNull) as unknown as Prisma.InputJsonValue;
+  }
+  if (patch.verdict !== undefined) data.verdict = patch.verdict;
+  if (patch.durationMs !== undefined) data.durationMs = patch.durationMs;
+  if (patch.error !== undefined) data.error = patch.error;
+  if (patch.stepErrors !== undefined) {
+    data.stepErrors =
+      patch.stepErrors && patch.stepErrors.length > 0
+        ? (patch.stepErrors as unknown as Prisma.InputJsonValue)
+        : Prisma.DbNull;
   }
   if (Object.keys(data).length === 0) return;
 
@@ -112,18 +155,32 @@ export async function updateValidationRunPartial(
   }
 }
 
-// Один прогон валидации на generatedPostId (@unique): повтор с тем же inputHash пропускаем
-// (идемпотентные перепрогоны), с другим — перезаписываем (текст изменился под тем же id).
 export async function saveValidationRun(report: SaveValidationRunInput, deps: PersistValidationDeps = {}): Promise<string | null> {
   const client = deps.client ?? prisma;
   const hash = inputHash(report.inputText);
   const summaryData =
     report.summary !== undefined
-      ? { summary: (report.summary ?? null) as unknown as Prisma.InputJsonValue }
+      ? { summary: (report.summary ?? Prisma.JsonNull) as unknown as Prisma.InputJsonValue }
       : {};
+  const metaData = {
+    ...(report.costs !== undefined && report.costs !== null
+      ? { costs: report.costs as unknown as Prisma.InputJsonValue }
+      : {}),
+    ...(report.durationMs !== undefined ? { durationMs: report.durationMs } : {}),
+    ...(report.error !== undefined ? { error: report.error } : {}),
+    ...(report.stepErrors !== undefined
+      ? {
+          stepErrors:
+            report.stepErrors && report.stepErrors.length > 0
+              ? (report.stepErrors as unknown as Prisma.InputJsonValue)
+              : Prisma.DbNull,
+        }
+      : {}),
+  };
   const base = {
     pipelineRunId: report.pipelineRunId,
-    targetKind: "generated",
+    postId: report.postId ?? null,
+    targetKind: report.targetKind ?? ("generated" as const),
     inputText: report.inputText,
     inputHash: hash,
     type: pillarToPostType(report.pillar),
@@ -131,6 +188,7 @@ export async function saveValidationRun(report: SaveValidationRunInput, deps: Pe
     checks: report.checks as unknown as Prisma.InputJsonValue,
     verdict: report.verdict,
     ...summaryData,
+    ...metaData,
   };
   if (!report.generatedPostId) {
     const row = await client.validationRun.create({ data: { ...base, generatedPostId: null }, select: { id: true } });
@@ -141,8 +199,6 @@ export async function saveValidationRun(report: SaveValidationRunInput, deps: Pe
     select: { id: true, inputHash: true, verdict: true },
   });
   if (existing && existing.inputHash === hash) {
-    // Тот же текст, но финальный verdict ещё не записан (строка создана в начале прогона
-    // и частично заполнялась инкрементально) — дописываем финальные analysis/checks/verdict/summary.
     if (existing.verdict === null) {
       await client.validationRun.update({
         where: { generatedPostId: report.generatedPostId },
@@ -151,6 +207,7 @@ export async function saveValidationRun(report: SaveValidationRunInput, deps: Pe
           checks: report.checks as unknown as Prisma.InputJsonValue,
           verdict: report.verdict,
           ...summaryData,
+          ...metaData,
         },
       });
       return existing.id;
@@ -176,8 +233,6 @@ export interface UpsertBestPassportInput {
 
 export type BestPassportClient = Pick<typeof prisma, "bestPassport">;
 
-// Upsert паспорта BEST: passports — массив истории версий промпта (дописываем запись);
-// тот же promptVersion перезаписывает последнюю запись, новый — добавляет.
 export async function upsertBestPassport(input: UpsertBestPassportInput, deps: { client?: BestPassportClient } = {}): Promise<void> {
   const client = deps.client ?? prisma;
   const hash = inputHash(input.inputText);

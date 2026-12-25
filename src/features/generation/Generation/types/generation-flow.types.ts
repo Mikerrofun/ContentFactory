@@ -12,6 +12,9 @@ import type { CleanerResult, EvalContext } from "../steps/cleaner/types";
 import type { JudgeStepRecord } from "../steps/judge/types";
 import type { ChatTempFn } from "../steps/multi/types";
 import type { CostStep, PipelineObserver } from "@/features/pipeline/events";
+import type { StepCostValue } from "@/shared/lib/costs";
+import type { PipelineStepError } from "@/shared/lib/step-errors";
+import type { DraftAngle } from "@/features/prompts";
 
 // Подмножество enum GeneratedPostStatus в schema.prisma (значение "titled" в БД оставлено без миграции).
 export type GeneratedPostStatus =
@@ -77,8 +80,11 @@ export interface GenerationDeps {
 
   chatCleaner?: ChatFn;
 
+  signal?: AbortSignal;
   onEvent?: PipelineObserver;
-  recordCost?: (step: CostStep, cost: number) => Promise<void>;
+  onStepError?: (error: PipelineStepError) => void;
+  recordCost?: (step: CostStep, cost: StepCostValue) => Promise<void>;
+  loadDraftAngles?: () => Promise<DraftAngle[]>;
 
   assemble?: (input: GenerationInput) => Promise<string>;
 
@@ -89,8 +95,25 @@ export interface GenerationDeps {
     anchorContext?: string,
     assembledPrompt?: string,
   ) => Promise<CleanerResult>;
-  generateDrafts?: (cleanPrompt: string, chatTemp: ChatTempFn, pillar: Pillar, seed?: string) => Promise<Draft[]>;
-  judge?: (drafts: Draft[], chat: ChatFn) => Promise<{ winner: Draft; steps: JudgeStepRecord[]; promptFileVersion: string; cost: number }>;
+  generateDrafts?: (
+    cleanPrompt: string,
+    chatTemp: ChatTempFn,
+    pillar: Pillar,
+    seed?: string,
+    anglesPool?: readonly DraftAngle[],
+  ) => Promise<Draft[]>;
+  judge?: (
+    drafts: Draft[],
+    chat: ChatFn,
+  ) => Promise<{
+    winner: Draft;
+    steps: JudgeStepRecord[];
+    promptFileVersion: string;
+    cost: number;
+    model?: string | null;
+    fallback?: boolean;
+    attempts?: number;
+  }>;
 
   createGeneratedPost?: (meta: {
     pipelineRunId: string | null;

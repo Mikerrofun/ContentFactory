@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateTitle, validateTitle } from "../lib/title";
@@ -9,6 +10,7 @@ import type { ChatMessage, ChatResult } from "../../BodyGeneration/lib/chat-type
 import type { TitleInput } from "../types/title.types";
 
 const files = new Map<string, string>([
+  ["Title_Base_Prompt", readFileSync("docs/Info_ForGeneration/Title_Base_Prompt.md", "utf8")],
   ["VOICE", "voice body"],
   ["GUARDRAILS", "guardrails body"],
   ["STANDARD", "standard body"],
@@ -37,6 +39,7 @@ test("buildTitleSections: порядок 00..05, тело в 01, статика/
   }
   assert.equal(byId["04"].includes("bio body"), false, "biomarkers отцеплен от title");
   assert.ok(byId["00"].includes("Приоритет правил:"), "приоритет ограничений задан в базовом промпте (00)");
+  assert.equal(byId["00"].includes("Романа Пузата"), false, "устаревшее упоминание «Романа Пузата» должно быть удалено");
   assert.ok(!JSON.stringify(sections).includes("PILLARS"));
 });
 

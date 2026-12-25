@@ -1,57 +1,42 @@
-// Сид промпт-файлов в PromptGenerationsFiles (upsert по name).
-// Запуск: npx tsx src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts
+// Сид промпт-файлов генерации в PromptGenerationsFiles через сервис PromptRevision.
+// Запуск: npx tsx src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts [--only=NAME1,NAME2] [--force-restore] [--comment=...]
 import "dotenv/config";
 import { readFileSync } from "node:fs";
 import { prisma } from "@/db/prisma";
-
-// name = ключ; order = позиция (для стабильной сортировки секций).
-const FILES: { name: string; path: string }[] = [
-  { name: "PILLARS", path: "docs/Facts:Case:Best/PILLARS.md" },
-  { name: "VOICE", path: "docs/Facts:Case:Best/VOICE.md" },
-  { name: "GUARDRAILS", path: "docs/Facts:Case:Best/GUARDRAILS.md" },
-  { name: "STANDARD", path: "docs/Facts:Case:Best/STANDARD.md" },
-  { name: "LESSONS", path: "docs/Info_ForGeneration/LESSONS.md" },
-  { name: "STYLE_TRANSLATION", path: "docs/Info_ForGeneration/STYLE_TRANSLATION.md" },
-  { name: "VOICE_FINGERPRINT", path: "docs/Info_ForGeneration/VOICE_FINGERPRINT.md" },
-  { name: "anti_markers", path: "docs/Info_ForGeneration/Markers/anti_markers.md" },
-  { name: "biomarkers", path: "docs/Info_ForGeneration/Markers/biomarkers.md" },
-  { name: "emotional_markers", path: "docs/Info_ForGeneration/Markers/emotional_markers.md" },
-  { name: "fear_markers", path: "docs/Info_ForGeneration/Markers/fear_markers.md" },
-  { name: "humanizer", path: "docs/Info_ForGeneration/Skills/SKILL.md" },
-  { name: "copy-writing", path: "docs/Info_ForGeneration/Skills/copy-writing-principles.md" },
-  { name: "title-examples", path: "docs/Info_ForGeneration/title-examples.md" },
-  { name: "title-skill", path: "docs/Info_ForGeneration/Skills/SKILL(Title_generation).md" },
-  { name: "Generation_Judge_Rules", path: "docs/Info_ForGeneration/Generation_Judge_Rules.md" },
-  { name: "Generation_Cleaner_Prompt", path: "docs/Info_ForGeneration/Generation_Cleaner_Prompt.md" },
-  { name: "Regeneration_Prompt", path: "docs/Info_ForGeneration/Regeneration_Prompt.md" },
-  { name: "Punctuation_Prompt", path: "docs/Info_ForGeneration/Punctuation_Prompt.md" },
-];
+import { GENERATION_PROMPT_FILES, updatePrompt } from "@/features/prompts";
 
 async function main() {
-  // Точечный пересид: --only=NAME1,NAME2 — только перечисленные имена, fileVersion +1 у изменённых.
   const onlyArg = process.argv.find((a) => a.startsWith("--only="));
   const only = onlyArg ? onlyArg.slice("--only=".length).split(",").filter(Boolean) : null;
-  const targets = only ? FILES.filter((f) => only.includes(f.name)) : FILES;
+  const forceRestore = process.argv.includes("--force-restore");
+  const commentArg = process.argv.find((a) => a.startsWith("--comment="));
+  const comment = commentArg ? commentArg.slice("--comment=".length) : undefined;
+
+  const targets = only
+    ? GENERATION_PROMPT_FILES.filter((f) => only.includes(f.name))
+    : GENERATION_PROMPT_FILES;
   if (only && targets.length !== only.length) {
     console.error(`Unknown names in --only: ${only.filter((n) => !targets.some((t) => t.name === n)).join(", ")}`);
     process.exit(1);
   }
+
   for (const f of targets) {
-    const text = readFileSync(f.path, "utf8");
-    const existing = await prisma.promptGenerationsFiles.findUnique({ where: { name: f.name } });
-    const order = FILES.findIndex((x) => x.name === f.name) + 1;
-    if (existing && existing.text === text && !only) {
-      console.log(`skip unchanged: ${f.name} (v${existing.fileVersion})`);
-      continue;
-    }
-    const nextVersion = existing ? String(parseInt(existing.fileVersion, 10) + 1) : "1";
-    await prisma.promptGenerationsFiles.upsert({
-      where: { name: f.name },
-      update: { text, order, fileVersion: nextVersion },
-      create: { name: f.name, text, order, fileVersion: nextVersion },
+    const rawText = readFileSync(f.path, "utf8");
+    const res = await updatePrompt("generation", f.name, rawText, {
+      changeSource: "seed",
+      order: f.order,
+      forceRestore,
+      comment,
     });
-    console.log(`${existing ? "updated" : "created"}: ${f.name} -> v${nextVersion}`);
+    if (res.status === "unchanged") {
+      console.log(`skip unchanged: ${f.name} (v${res.version})`);
+    } else if (res.status === "restored") {
+      console.log(`restored: ${f.name} (v${res.fromVersion} -> v${res.version})`);
+    } else {
+      console.log(`${res.baseVersion === null ? "created" : "updated"}: ${f.name} -> v${res.version}`);
+    }
   }
+
   const count = await prisma.promptGenerationsFiles.count();
   console.log(`Seeded. Rows in PromptGenerationsFiles: ${count}`);
 }

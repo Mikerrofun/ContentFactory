@@ -1,17 +1,10 @@
-// GET costs прогона из PipelineRun → setRunCosts. Ошибки глотаем: цена не критична.
+// GET costs прогона из PipelineRun + ValidationRun → setRunCosts. Ошибки глотаем: цена не критична.
+import { flattenStepCosts, LEGACY_ALL_COST_STEPS } from "@/shared/lib/costs";
 import { setRunCosts } from "../model/store";
 import type { StepCosts } from "../model/types";
 
-const COST_KEYS = ["eval", "cleaned", "drafts", "judge", "validation", "regeneration", "punctuation", "title"] as const;
-
 function normalizeCosts(raw: unknown): StepCosts {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const out: StepCosts = {};
-  for (const key of COST_KEYS) {
-    const v = (raw as Record<string, unknown>)[key];
-    if (typeof v === "number" && Number.isFinite(v) && v >= 0) out[key] = v;
-  }
-  return out;
+  return flattenStepCosts(raw, LEGACY_ALL_COST_STEPS);
 }
 
 export async function fetchRunCosts(runId: string): Promise<void> {

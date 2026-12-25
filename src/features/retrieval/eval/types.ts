@@ -51,12 +51,13 @@ export const judgeAnswerSchema = z.object({
 // Сырой ответ judge: 4 оценки + разбор по каждой шкале (выводится из схемы).
 export type JudgeAnswer = z.infer<typeof judgeAnswerSchema>;
 
-// Результат judge + фактически использованная модель + стоимость (USD; free → 0).
+// Результат judge + фактически использованная модель + стоимость (USD; free → 0) + попытки.
 export interface JudgeResult {
   answer: JudgeAnswer;
   model: string;
   fallback: boolean;
   cost: number;
+  attempts?: number;
 }
 
 // 5 метрик eval: 4 шкалы + composite (среднее).
@@ -94,6 +95,9 @@ export interface EvalResult {
   error: string | null;
   // Стоимость judge (USD; free → 0). Для блока стоимости на фронте.
   cost: number;
+  fallback?: boolean;
+  attempts?: number;
+  durationMs?: number;
 }
 
 // ─────────────────────────── Запись в БД (EvalRun) ───────────────────────────

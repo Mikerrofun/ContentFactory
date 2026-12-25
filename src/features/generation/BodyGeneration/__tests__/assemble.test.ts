@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assemblePrompt, buildSections } from "../prompt/assemble";
@@ -36,7 +37,7 @@ function input(p: Partial<GenerationInput> = {}): GenerationInput {
   };
 }
 
-// Полный набор статических файлов (16) — для проверки, что все секции на месте.
+// Полный набор статических файлов + шаблоны 00/09 из docs/Info_ForGeneration/*.md.
 function fullFiles(): Map<string, string> {
   const names = [
     "PILLARS", "VOICE", "GUARDRAILS", "STANDARD", "TOPICS", "LESSONS",
@@ -44,7 +45,9 @@ function fullFiles(): Map<string, string> {
     "anti_markers", "biomarkers", "emotional_markers", "fear_markers",
     "humanizer", "copy-writing",
   ];
-  return new Map(names.map((n) => [n, `${n} body`]));
+  const map = new Map(names.map((n) => [n, `${n} body`]));
+  map.set("Body_Base_Prompt", readFileSync("docs/Info_ForGeneration/Body_Base_Prompt.md", "utf8"));
+  return map;
 }
 
 test("buildSections: порядок статика 02–07 до динамики 00/01/09 (KV-кэш), секции 08 нет", () => {

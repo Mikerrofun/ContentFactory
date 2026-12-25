@@ -25,8 +25,11 @@ export const TITLE_STATIC_SOURCES = [
   "anti_markers",
 ];
 
+export const TITLE_BASE_PROMPT_FILE = "Title_Base_Prompt";
+
+// Title_Base_Prompt хранит секции 00 (## role) и 05 (## output) в одном файле.
 export const TITLE_SECTION_SOURCES: Record<string, string[]> = {
-  "00": [],
+  "00": [TITLE_BASE_PROMPT_FILE],
   "01": [],
   "02": ["title-skill"],
   "03": ["title-examples"],

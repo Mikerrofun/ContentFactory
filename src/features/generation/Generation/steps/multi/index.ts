@@ -1,11 +1,8 @@
-// G3. multi-gen ×3: три независимых вызова (t + угол из пула по пиллару и seed от run).
-// Прошлые драфты не передаём. Угол (instruction) выбирается из DRAFT_ANGLES: сначала фильтр
-// по пиллару run (восприимчивость к типу поста), затем детерминированный шафл по seed
-// (generatedPostId) — разные заходы попадаются чаще, ни один слот не «заточен» под судью.
-// Каждый вызов — cleanPrompt + инструкция угла; withRetry внутри chatTemp (chatWithFallback).
-// Три запроса идут ПАРАЛЛЕЛЬНО (Promise.all) — латентность шага падает примерно втрое.
-// Порядок результата сохраняется (label 1/2/3) — Promise.all не меняет порядок.
-import { DRAFT_ANGLES, DRAFT_SLOTS } from "../../config/generation.config";
+// G3. multi-gen ×3: три независимых вызова (t + угол из БД Draft_Angles по пиллару и seed от run).
+// Три запроса идут ПАРАЛЛЕЛЬНО (Promise.all) с сохранением порядка label 1/2/3.
+import { getGenerationFile } from "@/shared/lib/prompt-cache";
+import { parseDraftAngles, type DraftAngle } from "@/features/prompts";
+import { DRAFT_ANGLES_FILE, DRAFT_SLOTS } from "../../config/generation.config";
 import type { Pillar } from "../../../BodyGeneration/types/generation.types";
 import type { ChatMessage } from "../../../BodyGeneration/lib/chat-types";
 import type { ChatTempFn, Draft } from "./types";
@@ -35,9 +32,19 @@ function seededRandom(seed: string): () => number {
   };
 }
 
+export async function loadDraftAngles(): Promise<DraftAngle[]> {
+  const row = await getGenerationFile(DRAFT_ANGLES_FILE);
+  if (!row) throw new Error(`Промпт-файл ${DRAFT_ANGLES_FILE} не найден в БД (PromptGenerationsFiles)`);
+  return parseDraftAngles(row.text);
+}
+
 // Выбирает 3 угла, содержащих пиллар run (по seed, без повторов), детерминированно.
-// Если по пиллару нашлось <3 углов (не должно при сбалансированном пуле) — добираем из остальных.
-function pickAngles(pillar: Pillar, seed: string, count: number): readonly { id: string; pillars: readonly string[]; instruction: string }[] {
+function pickAngles(
+  allAngles: readonly DraftAngle[],
+  pillar: Pillar,
+  seed: string,
+  count: number,
+): readonly DraftAngle[] {
   const rand = seededRandom(seed);
   const shuffle = <T>(arr: readonly T[]): T[] => {
     const a = [...arr];
@@ -48,17 +55,17 @@ function pickAngles(pillar: Pillar, seed: string, count: number): readonly { id:
     return a;
   };
 
-  const forPillar = shuffle(DRAFT_ANGLES.filter((a) => (a.pillars as readonly string[]).includes(pillar)));
-  const rest = shuffle(DRAFT_ANGLES.filter((a) => !(a.pillars as readonly string[]).includes(pillar)));
+  const forPillar = shuffle(allAngles.filter((a) => (a.pillars as readonly string[]).includes(pillar)));
+  const rest = shuffle(allAngles.filter((a) => !(a.pillars as readonly string[]).includes(pillar)));
   return [...forPillar, ...rest].slice(0, count);
 }
 
 // Легенда «пиллар → углы» для шапки Drafts/Judge (G3/G4).
-export function buildDraftLegend(): Record<string, string[]> {
+export function buildDraftLegend(allAngles: readonly DraftAngle[]): Record<string, string[]> {
   const pillars = ["PROOF", "METHOD", "TRUST", "HUMAN"] as const;
   const legend: Record<string, string[]> = {};
   for (const p of pillars) {
-    legend[p] = DRAFT_ANGLES.filter((a) => (a.pillars as readonly string[]).includes(p)).map((a) => a.id);
+    legend[p] = allAngles.filter((a) => (a.pillars as readonly string[]).includes(p)).map((a) => a.id);
   }
   return legend;
 }
@@ -68,8 +75,10 @@ export async function generateDrafts(
   chatTemp: ChatTempFn,
   pillar: Pillar,
   seed: string = "default",
+  anglesPool?: readonly DraftAngle[],
 ): Promise<Draft[]> {
-  const angles = pickAngles(pillar, seed, DRAFT_SLOTS.length);
+  const allAngles = anglesPool ?? (await loadDraftAngles());
+  const angles = pickAngles(allAngles, pillar, seed, DRAFT_SLOTS.length);
 
   return Promise.all(
     DRAFT_SLOTS.map(async (slot, i) => {

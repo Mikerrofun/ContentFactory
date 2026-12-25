@@ -1,20 +1,8 @@
 // Сборка сообщений system + user для этапа перегенерации.
+// Все правила режимов (surgical/deep) и правило работы с якорем живут в одном Regeneration_Prompt в БД.
 import type { ChatMessage } from "@/features/generation/BodyGeneration/lib/chat-types";
 import { numberParagraphs } from "@/features/validation/Validation/steps/analyst/metrics";
-import type { PreparedRegenerationInput, RegenerationMode } from "../types/regeneration.types";
-
-function modeInstruction(mode: RegenerationMode): string {
-  if (mode === "deep") {
-    return [
-      "Режим редактуры: `deep` (глубокая правка).",
-      "У поста системные или тяжёлые проблемы: сохраняя главную мысль, угол подачи и все проверенные факты из бандла, ты можешь существенно перестраивать переходы, связки и проблемные блоки по тексту, чтобы пост снова читался цельно и живо.",
-    ].join("\n");
-  }
-  return [
-    "Режим редактуры: `surgical` (бережная точечная правка).",
-    "Правь проблемные абзацы и при необходимости целиком подправляй ближайшие соседние абзацы ради органичной сшивки стыков, не переписывая остальные чистые части поста.",
-  ].join("\n");
-}
+import type { PreparedRegenerationInput } from "../types/regeneration.types";
 
 export function buildRegenerationMessages(
   prepared: PreparedRegenerationInput,
@@ -29,8 +17,7 @@ export function buildRegenerationMessages(
     `- Пиллар: ${prepared.pillar}`,
     `- Тема: ${prepared.topic ?? "не указана"}`,
     `- Формат: ${prepared.format ?? "не указан"}`,
-    "",
-    modeInstruction(prepared.mode),
+    `- Режим редактуры: ${prepared.mode}`,
   ];
 
   if (prepared.bestExamples.length > 0) {
@@ -54,9 +41,7 @@ export function buildRegenerationMessages(
   } else if (prepared.contextKind === "anchor" && prepared.contextText) {
     parts.push(
       "",
-      "## Якорь поста (основа структуры; факты из других чанков бандла в посте не трогать)",
-      "Ниже дан только якорь поста. Остальные факты, цифры и детали, которые уже присутствуют в исходном посте, взяты из других чанков бандла по этому якорю и проверены — менять и удалять их запрещено.",
-      "",
+      "## Якорь поста (режим surgical без groundedness; остальные факты из поста не трогать)",
       prepared.contextText,
     );
   }

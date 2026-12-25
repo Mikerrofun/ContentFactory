@@ -46,20 +46,29 @@ function baseDeps(): PipelineDeps {
   };
 }
 
-test("runPipeline: runValidation бросает -> результат G7 и done сохранены, failed нет", async () => {
+test("runPipeline: runValidation бросает -> Вариант А строгости: run=failed без дублирования деталей в PipelineRun.stepErrors", async () => {
   const events: PipelineEvent[] = [];
-  let failedStatus: string | null = null;
-  const out = await runPipeline("PROOF", {
-    ...baseDeps(),
-    updateRun: async (_id, patch) => { if (patch.status === "failed") failedStatus = patch.error ?? null; },
-    recordCost: async () => {},
-    runValidation: async () => { throw new Error("analyst boom"); },
-    onEvent: (evt) => { events.push(evt); },
-  });
-  assert.equal(out.result.body, "Тело поста");
-  assert.equal(failedStatus, null);
-  assert.equal(events.some((e) => e.type === "done"), true);
-  assert.equal(events.some((e) => e.type === "error"), false);
+  let failedError: string | null = null;
+  let failedStepErrors: unknown = undefined;
+  await assert.rejects(
+    runPipeline("PROOF", {
+      ...baseDeps(),
+      updateRun: async (_id, patch) => {
+        if (patch.status === "failed") {
+          failedError = patch.error ?? null;
+          failedStepErrors = patch.stepErrors;
+        }
+      },
+      recordCost: async () => {},
+      runValidation: async () => { throw new Error("analyst boom"); },
+      onEvent: (evt) => { events.push(evt); },
+    }),
+    /analyst boom/,
+  );
+  assert.equal(failedError, "[validation] analyst boom");
+  assert.equal(failedStepErrors, null, "ошибки валидации не должны дублироваться в PipelineRun.stepErrors");
+  assert.equal(events.some((e) => e.type === "done"), false);
+  assert.equal(events.some((e) => e.type === "error"), true);
   const validated = events.find((e) => e.type === "validated");
   assert.ok(validated);
   if (validated.type === "validated") {

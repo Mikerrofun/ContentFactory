@@ -70,6 +70,7 @@ export interface RunPunctuationOutput {
   score: number | null;
   durationMs: number;
   model: string | null;
+  fallback?: boolean;
   promptVersion: string | null;
   cost: number;
   attempts: number;
@@ -91,6 +92,7 @@ export interface PersistPunctuationInput {
 
 export interface PunctuationDeps {
   chat?: ChatFn;
+  signal?: AbortSignal;
   // DI-слот загрузки промпта из PromptGenerationsFiles (по умолчанию loadPunctuationPrompt).
   loadPrompt?: () => Promise<{ text: string; version: string }>;
   // DI-слот записи результата в PunctuationRun (по умолчанию savePunctuationRun).
