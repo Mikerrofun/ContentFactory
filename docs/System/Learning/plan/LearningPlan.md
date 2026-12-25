@@ -18,13 +18,13 @@
 
 ```text
 [Этап 0: BeforeLearning — фундамент данных]
-  PromptRevision (история промптов + откат)
-  PipelineRun (+ modelProfile, source, durationMs, costs+models)
-  Post (единая точка записи финала после Punctuation + Title)
+  PromptRevision (единая история промптов + 8 вынесенных из кода)
+  PipelineRun (+ finalTitle/finalBody, modelProfile, source, durationMs, costs 7 шагов, stepErrors, promptSnapshot)
+  ValidationRun (+ автономные costs 7 подэтапов, durationMs, error/stepErrors, targetKind enum, postId) + чистка схемы Post
         │
         ▼
 [Этап 4: Недельный крон 7×3 + Pending Depletion]
-  Крон собирает 7 слотов (разные пиллары) × 3 варианта (близкие якоря / микс моделей)
+  Крон собирает 7 слотов (разные пиллары) × 3 варианта PipelineRun (близкие якоря / микс моделей)
   → фиксирует предварительное использование чанков в staging-таблице (без повторов)
         │
         ▼
@@ -55,7 +55,7 @@
 
 | Порядок | Подэтап | Документ | Что решает (кратко) | Зависит от |
 |---|---|---|---|---|
-| **0** | **Подготовка системы до обучения (`BeforeLearning`)** | [BeforeLearningPlan.md](./00-BeforeLearning/BeforeLearningPlan.md) | Запись финала пайплайна в `Post`; `modelProfile`, `source`, `durationMs` и фактические модели в `PipelineRun.costs`; история текстов промптов `PromptRevision` + откат; индексы и серверные агрегации. | Текущий пайплайн |
+| **0** | **Подготовка системы до обучения (`BeforeLearning`)** | [BeforeLearningPlan.md](./00-BeforeLearning/BeforeLearningPlan.md) + [BeforeLearningNavigationPlan.md](./00-BeforeLearning/BeforeLearningNavigationPlan.md) | Запись `finalTitle`/`finalBody` в `PipelineRun` + чистка схемы `Post` (без записи из `runPipeline`); `modelProfile`, `source`, `durationMs`, честные раздельные `costs` и `stepErrors` в `PipelineRun` и автономном `ValidationRun` (без дублирования); `DraftJudge.winnerAngleId`; `PromptRevision` + вынос 8 хардкод-промптов + `promptSnapshot`; индексы и серверные агрегации. | Текущий пайплайн |
 | **1** | **Разделение фронтенда Dev / User + Вход** | [FrontendSplitAndAuthPlan.md](./01-FrontendSplitAndAuth/FrontendSplitAndAuthPlan.md) | Разведение Dev-панели (`/dev`, `/dev/compare`) и User Studio (3 вкладки: `Посты`, `Статистика`, `Самообучение`); вход по паролям в `.env` / будущим инвайт-кодам; сохранение режима в cookie; мини-профиль с правами и переключением режима. | — (можно делать сразу после Этапа 0) |
 | **2** | **Система статистики (витрина данных)** | [StatisticsPlan.md](./02-Statistics/StatisticsPlan.md) | Живая вкладка «Статистика»: FinOps/цены/прогноз недели ×21, надёжность и падения по шагам, качество валидации, win-rate углов `DraftJudge`, сравнение профилей и версий промптов, запас чанков + пустые слоты под будущие метрики обучения. | Этап 0, Этап 1 |
 | **3** | **Рабочее место копирайтера (сеты ×3 и правки)** | [EditorialWorkspacePlan.md](./03-EditorialWorkspace/EditorialWorkspacePlan.md) | Оживление вкладки «Посты»: сеты из 3 постов (в т.ч. разные модели `Gemini / ClaudeHub / Base`), слепое сравнение, ранжирование **1-2-3**, кнопка «Все 3 не подходят», редактор карточки, сохранение `Post.final`, зональный diff и формирование `Episode`. | Этап 0, Этап 1 |
@@ -63,7 +63,7 @@
 | **5** | **Движок самообучения (3 слоя + автоподбивка промптов)** | [SelfLearningEnginePlan.md](./05-SelfLearningEngine/SelfLearningEnginePlan.md) | Оживление вкладки «Самообучение» после накопления 20–30 живых правок: `Episode → Rule / Weight`, `DraftJudge.preferences`, повторная валидация `human_final`, пополнение `BEST (isHumanFinal=true)`, предложения автоподбивки промптов с ручным Approve / Veto / Rollback. | Этапы 0–4 + накопленные данные |
 
 > **Почему порядок именно `0 → 1 → 2 → 3 → 4 → 5`:**
-> - **Этап 0 (`BeforeLearning`)** запускает накопление истории промптов (`PromptRevision`), фактических моделей, длительности и готовых текстов в `Post` **уже сегодня**, пока система докручивается вручную.
+> - **Этап 0 (`BeforeLearning`)** запускает накопление истории промптов (`PromptRevision`), фактических моделей, честных цен, ошибок, длительности и готовых текстов в `PipelineRun` (`finalTitle`/`finalBody`) **уже сегодня**, пока система докручивается вручную — не засоряя таблицу `Post` тестовыми прогонами.
 > - **Этапы 1–2 (Разделение фронта + Статистика)** дают единую витрину: сразу видно экономику, ошибки, качество по версиям промптов и профилям — и заранее зафиксированы «пустые слоты» под метрики обучения, от которых проектируются этапы 3–5.
 > - **Этапы 3–4 (Рабочее место + Depletion/Крон)** переводят систему в боевую работу копирайтера и начинают копить чистые `Episode` (ранжирование 1-2-3 + правки).
 > - **Этап 5 (Самообучение)** включается только на реальных накопленных данных (без гадания на пустой базе).
@@ -73,10 +73,11 @@
 ## 3. Сводка статуса ключевых решений
 
 ### Принятые (зафиксированы во всех подпланах)
-- **Финал автопайплайна** (после `Regeneration` + `Punctuation` + `Title`) пишется в таблицу **`Post`** — она же хранит происхождение (`dev | cron`) и последующие правки копирайтера (`final`).
+- **Финал автопайплайна** (после `Regeneration` + `Punctuation` + `Title`) пишется в **`PipelineRun` (`finalTitle` + `finalBody`)**; таблица **`Post`** в Этапе 0 только очищается от legacy-мусора миграцией и оживает на Этапе 3 — туда попадают **только выбранные копирайтером победители** (с их правками `final`).
+- **Цены и ошибки без дублирования по единому контракту:** `PipelineRun.costs` (7 шагов) и `ValidationRun.costs` (7 подэтапов) используют один и тот же взаимозаменяемый формат `StepCostsMap` (и одни и те же `normalizeStepCosts`/`sumStepCosts`); `ValidationRun` хранит свои `costs`, `durationMs`, `error` и `stepErrors` автономно (для переиспользования на `Post` и в калибровках), а в API и аналитике они совмещаются по `pipelineRunId`.
 - **Токены не храним** — в статистике опираемся на **деньги (USD)** и **длительность прогона**.
 - **Фактические модели шагов** записываются **после завершения шага** (с учётом fallback'ов) в структуру `PipelineRun.costs`, а общий тег конфигурации — в `PipelineRun.modelProfile`.
-- **Промпты версионируются по паттерну указателя (Langfuse / Docker):** `PromptRevision` хранит уникальные тексты без дублей (включая все вынесенные из кода промпты с `.md`-бэкапом), при откате `activeRevisionId` переводится на нужную версию + пишется событие в `PromptSwitchLog`, а новая правка всегда получает `MAX(version) + 1`.
+- **Промпты версионируются по минималистичному паттерну указателя (Langfuse / Docker):** всего 1 новая таблица `PromptRevision` (уникальные тексты по `contentHash`, `baseVersion` для безопасного отката, `switchEvents` для аудита откатов; без `PromptSwitchLog` и с удалением мёртвой `PromptFileUsage`), прямой указатель `activeRevisionId` в рабочих таблицах, `MAX(version) + 1` для новой правки и `promptSnapshot` на `PipelineRun` + `Post`.
 - **Доступ разделён на `dev` и `user`:** пароли из `.env` (позже инвайт-коды), сохранение активного режима в `cookie` с авто-редиректом при повторном входе, переключение режима и просмотр прав в мини-профиле.
 - **Первой «живой» вкладкой User-кабинета становится «Статистика»** (вкладки «Посты» и «Самообучение» сначала создаются как пустые каркасы).
 - **Выбор копирайтера в сете из 3 — полное ранжирование 1-е / 2-е / 3-е место** (вместо простого выбора 1 из 3) + обязательная кнопка **«Все 3 не подходят»** с причиной.
@@ -87,6 +88,6 @@
 
 ### Ещё на уточнении (детализированы в соответствующих подпланах)
 - Конкретная URL-схема (`/` vs `/studio/*`, `/dev` vs текущий корень) и компоновка навигации User-кабинета (верхние вкладки vs левый сайдбар) — см. [FrontendSplitAndAuthPlan.md](./01-FrontendSplitAndAuth/FrontendSplitAndAuthPlan.md).
-- Формат хранения `costs` (с `onCost`, `fallback`, `attempts` и 7 подэтапами `validation`), единый `PipelineRun.stepErrors`, чистка legacy-полей `Post`, приоритет `Post` над `PipelineRun` и единые enum'ы `RunSource` / `ValidationTargetKind` — **утверждены** в [BeforeLearningPlan.md](./00-BeforeLearning/BeforeLearningPlan.md).
+- Формат хранения `costs` (с `onCost`, `fallback`, `attempts` и 7 подэтапами `validation`), раздельные `PipelineRun.stepErrors` и `ValidationRun.stepErrors` (без дублирования), запись финала в `PipelineRun.finalBody`/`finalTitle`, чистка legacy-полей `Post` и единые enum'ы `RunSource` / `ValidationTargetKind` — **утверждены** в [BeforeLearningPlan.md](./00-BeforeLearning/BeforeLearningPlan.md).
 - Точные коэффициенты списания `depletion` по типам чанков (`case` / `knowledge` / `fact` / `swipe`) и длительность `cooldown` для невыбранных вариантов — см. [DepletionAndCronPlan.md](./04-DepletionAndCron/DepletionAndCronPlan.md).
 - Числовые пороги движка обучения: размер окна `N` правок (10 или 20), порог `support` (3), коэффициент демпфирования весов `η`, шкала силы влияния (1–5) — см. [SelfLearningEnginePlan.md](./05-SelfLearningEngine/SelfLearningEnginePlan.md).
