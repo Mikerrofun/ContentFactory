@@ -440,7 +440,7 @@ v7  (baseVersion = null)   ← исходная хорошая версия
 - **CLI-входы:** `src/features/pipeline/index.ts` (`main()`) и `src/features/pipeline/scripts/run-batch.ts` принимают/пробрасывают `source` и `modelProfile`.
 
 ### 4.3. Протокол миграций БД
-- По [DB_MIGRATIONS.md](../../../DB_MIGRATIONS.md) `prisma migrate dev` и `prisma db push` виснут на пулере Supabase `:6543`.
+- По [DB_MIGRATIONS.md](../../../../DB_MIGRATIONS.md) `prisma migrate dev` и `prisma db push` виснут на пулере Supabase `:6543`.
 - Все миграции Этапа 0 выполняются **строго по ручному протоколу**: `prisma validate` → локальный `prisma migrate diff` → `prisma/migrations/<ts>_<name>/migration.sql` (плюс `CREATE INDEX ... USING GIN` для `promptSnapshot`) → применение одной `pg`-транзакцией с таймаутами → запись checksum в `_prisma_migrations` → `prisma generate`.
 
 ### 4.4. Серверный слой агрегации (фундамент для «Статистики»)
@@ -598,7 +598,7 @@ erDiagram
 
 1. **Трек 0 (сначала, 1 агент — общий контракт БД):**
    - Правка `prisma/schema.prisma`: enum'ы (`RunSource`, `PostReviewStatus`, `ValidationTargetKind`), чистка `Post`, расширение `PipelineRun` (`source`, `modelProfile`, `finalTitle`, `finalBody`, `stepErrors`, `promptSnapshot`, `durationMs`, `finishedAt`), `ValidationRun` (`postId`, `targetKind` enum, `costs`, `durationMs`, `error`, `stepErrors`), `DraftJudge` (`winnerAngleId`, `winnerInstruction`), новая таблица `PromptRevision`, `activeRevisionId` в рабочих таблицах промптов, удаление мёртвой `PromptFileUsage`, индексы (включая `GIN` по `promptSnapshot`).
-   - Миграция строго по ручному протоколу [DB_MIGRATIONS.md](../../../DB_MIGRATIONS.md) + `npx prisma generate`.
+   - Миграция строго по ручному протоколу [DB_MIGRATIONS.md](../../../../DB_MIGRATIONS.md) + `npx prisma generate`.
 
 2. **Трек 1 (Агент A — Промпты, `PromptRevision` и вынос 8 хардкодов):**
    - Сервис промптов: нормализация, `contentHash`, `MAX(version) + 1` под `FOR UPDATE`, `baseVersion`, `switchEvents`, `rollback()`, защита от забытого `.md`, валидация словарей маркеров / `Draft_Angles`.
