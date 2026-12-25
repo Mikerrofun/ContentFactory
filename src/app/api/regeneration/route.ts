@@ -1,7 +1,10 @@
 // GET ?pipelineRunId= — последняя запись RegenerationRun по pipelineRunId.
 import { prisma } from "@/db/prisma";
+import { requireDevSession } from "@/shared/lib/auth/server";
 
 export async function GET(req: Request) {
+  const denied = await requireDevSession();
+  if (denied) return denied;
   const pipelineRunId = new URL(req.url).searchParams.get("pipelineRunId");
   if (!pipelineRunId) {
     return Response.json({ error: "pipelineRunId обязателен" }, { status: 400 });

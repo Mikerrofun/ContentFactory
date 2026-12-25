@@ -25,7 +25,8 @@ import { RunLauncher } from "./RunLauncher";
 import { RunGrid } from "./RunGrid";
 import { LoadRunsDialog } from "./LoadRunsDialog";
 import { Badge } from "./common/Badge";
-import { ThemeToggle } from "./common/ThemeToggle";
+import { ThemeToggle } from "@/shared/components/ThemeToggle";
+import { MiniProfile } from "@/features/auth/ui/MiniProfile";
 
 export function Dashboard() {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
@@ -85,7 +86,7 @@ export function Dashboard() {
               <Feather size={18} strokeWidth={1.8} />
             </div>
             <h1 className="min-w-0 truncate font-display text-base font-semibold leading-tight text-ink">
-              ContentFactory <span className="hidden font-normal text-ink-3 sm:inline">· Pipeline Run</span>
+              ContentFactory <span className="hidden font-normal text-ink-3 sm:inline">· Dev Workbench</span>
             </h1>
           </div>
 
@@ -101,6 +102,7 @@ export function Dashboard() {
             <Badge tone="neutral" className="hidden sm:inline-flex">
               {formatRunsCount(runs.length)}
             </Badge>
+            <MiniProfile contour="dev" />
             <ThemeToggle />
             <button
               type="button"

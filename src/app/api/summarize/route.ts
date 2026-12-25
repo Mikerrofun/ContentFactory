@@ -3,6 +3,7 @@
 // Модель и провайдер прибиты здесь (хардкод): GLM-5.3-flash на wafer/us → pareto-inference/nvfp4.
 // В БД ничего не пишет — чистый stateless-вызов LLM через общий SSE-транспорт.
 import { chatText } from "@/shared/lib/llm";
+import { requireDevSession } from "@/shared/lib/auth/server";
 
 const MODEL = "z-ai/glm-5.3-flash";
 const PROVIDER = { order: ["wafer/us", "pareto-inference/nvfp4"], allow_fallbacks: false };
@@ -14,6 +15,8 @@ const SYSTEM_PROMPT =
   "Ты — редактор. Сожми объяснение в 1–2 коротких предложения по-русски. Только суть, без воды, оценок и повторов.";
 
 export async function POST(req: Request) {
+  const denied = await requireDevSession();
+  if (denied) return denied;
   let text = "";
   try {
     const body = (await req.json()) as { text?: string };

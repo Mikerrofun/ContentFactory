@@ -1,10 +1,13 @@
 // GET /api/runs — список прогонов из БД (read-only) для вкладки «Сравнение».
 // Метаданные + якорь (id/type/topic); полный прогон — GET /api/runs/[id].
 import { prisma } from "@/db/prisma";
+import { requireDevSession } from "@/shared/lib/auth/server";
 
 const LIST_LIMIT = 100;
 
 export async function GET() {
+  const denied = await requireDevSession();
+  if (denied) return denied;
   try {
     const runs = await prisma.pipelineRun.findMany({
       orderBy: { createdAt: "desc" },
