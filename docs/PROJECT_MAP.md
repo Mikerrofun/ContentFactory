@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 25.12.2026): 204 `.md` в `docs/` (1 `PROJECT_MAP.md` + 39 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 162 индивидуальных файла, перечисленных по точным путям в §2–§11, + 2 служебных вне карты).
+Покрытие (пересчёт 25.12.2026): 210 `.md` в `docs/` (1 `PROJECT_MAP.md` + 39 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 168 индивидуальных файлов, перечисленных по точным путям в §2–§11, + 2 служебных вне карты).
 
 ## 0. Легенда типов
 
@@ -44,9 +44,9 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (163 строки, без служебного `.gitkeep`):
-✅ Актуально 12 · ✅ Реализован 19 · ⚠️ Частично устарело 44 · ⚠️ Частично реализован 15 ·
-❌ Устарело 7 · 📋 Не реализован 12 · 🗄 Архив 17 · 📦 37.
+Сводка аудита по строкам таблиц §2–§11 (170 строк, без служебного `.gitkeep`):
+✅ Актуально 13 · ✅ Реализован 21 · ⚠️ Частично устарело 44 · ⚠️ Частично реализован 15 ·
+❌ Устарело 7 · 📋 Не реализован 10 · 🗄 Архив 18 · 📦 42.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
 
@@ -111,7 +111,7 @@ docs/
 └── (eval/report, runs)         ← авто-генерируемые отчёты и прогоны (см. §10)
 ```
 
-Пустые подпапки (только `.gitkeep` — заметок этого типа пока нет): `System/Architecture/feature`, `System/Architecture/refactoring`, `System/Retrieval/refactoring`, `System/Eval/refactoring`, `System/Pipeline/plan`, `System/Pipeline/refactoring`, `System/Validation/AnalyticAgent/refactoring`, `System/Metrics/feature`, `System/Metrics/refactoring`, `System/Learning/feature`, `System/Learning/refactoring`, `System/Accounting/feature`, `System/Accounting/refactoring`, `System/Prompt/feature`, `System/Prompt/refactoring`, `System/SystemFiles/feature`, `System/SystemFiles/refactoring`. Полностью заполнены все три типа (`feature/`, `plan/`, `refactoring/`) у `Chunking`, `Generation`, `Validation` и `frontend`.
+Пустые подпапки (только `.gitkeep` — заметок этого типа пока нет): `System/Architecture/feature`, `System/Architecture/refactoring`, `System/Retrieval/refactoring`, `System/Eval/refactoring`, `System/Pipeline/plan`, `System/Pipeline/refactoring`, `System/Validation/AnalyticAgent/refactoring`, `System/Metrics/feature`, `System/Metrics/refactoring`, `System/Learning/refactoring`, `System/Accounting/feature`, `System/Accounting/refactoring`, `System/Prompt/feature`, `System/Prompt/refactoring`, `System/SystemFiles/feature`, `System/SystemFiles/refactoring`. Полностью заполнены все три типа (`feature/`, `plan/`, `refactoring/`) у `Chunking`, `Generation`, `Validation` и `frontend`.
 
 Быстрые маршруты:
 - «Что за проект» → `TZ/brief.md`, `System/Architecture/plan/MainPlan.md` (исторический зонт).
@@ -127,7 +127,7 @@ docs/
 - «Цены прогона» → `System/Pipeline/feature/PipelineCostsFeature.md`.
 - «Фронт/SSE» → `System/frontend/feature/FrontendPipelineFeature.md`; сравнение прогонов → `System/frontend/feature/CompareRunsFeature.md`; визуальная система «Editorial Studio» → `System/frontend/refactoring/FrontendRedesignRefactoring.md`.
 - «Качество/стиль/правила» → `System/Metrics/plan/MetricsPlan.md` (план), тексты — `Info_ForGeneration/` + `Facts:Case:Best/{PILLARS,VOICE,STANDARD,GUARDRAILS}.md`.
-- «Самообучение, BeforeLearning, User Studio и статистика» → `System/Learning/plan/LearningPlan.md` (мастер-карта 6 подэтапов: `00-BeforeLearning` → `01-FrontendSplitAndAuth` → `02-Statistics` → `03-EditorialWorkspace` → `04-DepletionAndCron` → `05-SelfLearningEngine`).
+- «Самообучение, BeforeLearning, User Studio и статистика» → `System/Learning/plan/LearningPlan.md` (мастер-карта 6 подэтапов: `00-BeforeLearning` → `01-FrontendSplitAndAuth` → `02-Statistics` → `03-EditorialWorkspace` → `04-DepletionAndCron` → `05-SelfLearningEngine`); реализованный Этап 0 (`BeforeLearning`) → `System/Learning/feature/BeforeLearningFeature.md`.
 
 ---
 
@@ -302,6 +302,7 @@ docs/
 | `System/Punctuation/feature/PunctuationFeature.md` | ✅ Актуально | — | Техническая заметка самостоятельного подстраховочного этапа орфографии, пунктуации и типографики (`src/features/punctuation/`, 20.12.2026): идемпотентный микро-проход пробелов, stateful-ретраи Span-Edit JSON (порог 30%), гварды (`dash-guard`, `word-guard`, `Number-Lock`, локальность Левенштейна), скоринг `clean`/`done`/`failed`, `PunctuationRun` без дублирования текста, `GET /api/punctuation`, SSE `punctuated`, `PunctuationBlock` и реконструкция в `/compare`. |
 | `System/SystemFiles/plan/RefactoringSystemFilesPlan.md` | ✅ Реализован | — (код, 14 промпт-файлов, пересид `PromptGenerationsFiles` и тесты выполнены; контрольные живые прогоны — за владельцем) | План рефакторинга системных файлов и этапа генерации G1–G5 (19.12.2026): SRP-чистка 14 промпт-файлов, отцепление 4 файлов из Body и `biomarkers` из Title, KV-кэш порядок `02..07 → 00 → 01 → 09` без `08`, `DRAFTS_MAX_TOKENS=164000`, `finish_reason==="length"`, `t=0.7/0.85/0.95`, строгий `resolveWinner`, фиксы `cleaner/guard.ts` и `llm.ts`, замена `relace/fp4`→`pareto-inference/nvfp4`. |
 | `System/SystemFiles/plan/RefactoringSystemFilesFeature.md` | ⚠️ Частично устарело | в §2/§3/§4.3/§5 `runGeneration` включает `G6: generateTitle` и `makeChat` (`case: "title"`) — с 20.12 шаг `title` вынесен из `runGeneration` в `runPipeline` после `Regeneration` (`PipelineStepsFeature.md`) | Техническая заметка рефакторинга системных промпт-файлов и этапа генерации G1–G5 (19.12.2026): отцепление 4 файлов из `SECTION_SOURCES` и `biomarkers` из Title, KV-кэш порядок `02..07 → 00 → 01 → 09` без `08`, вынос приоритета `GUARDRAILS` в `roleSection`, `DRAFTS_MAX_TOKENS=164000` + `PROVIDER_MAX_TOKENS_CAP`, `finish_reason==="length"`, `t=0.7/0.85/0.95` и правки `DRAFT_ANGLES`, строгий одноцифровой `resolveWinner`, фиксы `cleaner/guard.ts` и `llm.ts`, замена `relace/fp4` → `pareto-inference/nvfp4`, сокращение статики (Body −28.3%, Title −25.0%) и пересид 14 файлов в `PromptGenerationsFiles`. |
+| `System/Learning/feature/BeforeLearningFeature.md` | ✅ Актуально | — | Техническая заметка Этапа 0 (`BeforeLearning`, 25.12.2026): финал в `PipelineRun` (`finalTitle`/`finalBody`) + чистка `Post`; единый `StepCostsMap` и раздельные `stepErrors` без дублирования (`PipelineRun` vs автономный `ValidationRun`), Вариант А строгости, `DraftJudge.winnerAngleId`/`winnerInstruction`, `zombie-guard.ts` (`AbortSignal`/shutdown/Stale Sweep); `PromptRevision` (`activeRevisionId`, `contentHash`, `baseVersion`, `switchEvents`, `MAX+1`), вынос базовых промптов в БД + `.md` (32 файла, `prompts:export`), `promptSnapshot` и серверный слой `src/features/analytics/`. |
 
 ### Plan-only зоны и Prompt (кода нет — только спеки, в каждой шапка-баннер)
 
@@ -309,8 +310,8 @@ docs/
 |---|---|---|---|
 | `System/Metrics/plan/MetricsPlan.md` | 📋 План не реализован | 17 метрик в коде нет (только eval-шкалы 0–3) | 17 метрик: формулы/пороги/веса. В коде только retrieval-eval (4 шкалы 0–3); имён метрик спеки в `src/` нет. |
 | `System/Learning/plan/LearningPlan.md` | 📋 План не реализован | `prisma.post/rule/weight/episode` в коде не используются (0 обращений) | Мастер-карта системы самообучения и редакционного контура (переработана 25.12.2026): сквозной поток данных, порядок 6 подэтапов (`00-BeforeLearning` → `05-SelfLearningEngine`), реестр принятых и открытых решений. |
-| `System/Learning/plan/00-BeforeLearning/BeforeLearningPlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 0 (`BeforeLearning`, 25.12.2026): запись финала пайплайна (`finalTitle`/`finalBody`) в `PipelineRun` + чистка схемы `Post` миграцией (без записи из `runPipeline`); честные раздельные `costs` и `stepErrors` в `PipelineRun` (7 шагов) и автономном `ValidationRun` (7 подэтапов + `durationMs`) без дублирования, `DraftJudge.winnerAngleId`, `AbortSignal`/Stale Sweep; вынос 8 хардкод-промптов + `PromptRevision` (`activeRevisionId`, `contentHash`, `baseVersion`, `switchEvents`, `MAX+1`), `PipelineRun.promptSnapshot` (удаление `PromptFileUsage`), индексы и серверные агрегации. |
-| `System/Learning/plan/00-BeforeLearning/BeforeLearningNavigationPlan.md` | 📋 План не реализован | — (навигатор и требования реализации для агентов; кода нет) | Парный навигатор реализации Этапа 0 (`BeforeLearning`, 25.12.2026): карта затрагиваемых файлов по трекам (Трек 0/1/2 + стыковка), ссылка на `PROJECT_MAP.md` и `DB_MIGRATIONS.md`, сквозные flow без готового кода, правила переиспользования FSD, организация типов/конфигов/комментариев и минимальный чек-лист тестирования. |
+| `System/Learning/plan/00-BeforeLearning/BeforeLearningPlan.md` | ✅ Реализован | 5 новых `.md`-файлов вместо 8 (`Body_Base_Prompt`/`Title_Base_Prompt` объединены по `## role`/`## output`, режимы регенерации в `Regeneration_Prompt`, всего 32 файла); `maybeSweepStaleRuns` вызывается в `analytics` перед чтением | Этап 0 (`BeforeLearning`, 25.12.2026): запись финала пайплайна (`finalTitle`/`finalBody`) в `PipelineRun` + чистка схемы `Post` миграцией (без записи из `runPipeline`); честные раздельные `costs` и `stepErrors` в `PipelineRun` (7 шагов) и автономном `ValidationRun` (7 подэтапов + `durationMs`) без дублирования, `DraftJudge.winnerAngleId`, `AbortSignal`/Stale Sweep; вынос базовых промптов + `PromptRevision` (`activeRevisionId`, `contentHash`, `baseVersion`, `switchEvents`, `MAX+1`), `PipelineRun.promptSnapshot` (удаление `PromptFileUsage`), индексы и серверные агрегации. Реализация — `System/Learning/feature/BeforeLearningFeature.md`. |
+| `System/Learning/plan/00-BeforeLearning/BeforeLearningNavigationPlan.md` | ✅ Реализован | — (фактическая реализация зафиксирована в `System/Learning/feature/BeforeLearningFeature.md`) | Парный навигатор реализации Этапа 0 (`BeforeLearning`, 25.12.2026): карта затрагиваемых файлов по трекам (Трек 0/1/2 + стыковка), ссылка на `PROJECT_MAP.md` и `DB_MIGRATIONS.md`, сквозные flow без готового кода, правила переиспользования FSD, организация типов/конфигов/комментариев и минимальный чек-лист тестирования. |
 | `System/Learning/plan/01-FrontendSplitAndAuth/FrontendSplitAndAuthPlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 1 (финализирован 25.12.2026): минимальное разделение фронтенда на Dev (`/dev`, `/dev/compare`, все текущие API включая `/api/summarize`) и User Studio (`/studio/posts`, `/studio/stats`, `/studio/learning` — нижний скруглённый свитчер, изолированные мок-примеры без БД/API), `USER_ACCESS_PASSWORD`/`DEV_ACCESS_PASSWORD`/`SESSION_SECRET` в отдельном auth-конфиге (не ломает CLI), `HttpOnly` cookie на 30 дней + `cf_mode`, Next.js 16 `src/proxy.ts` + `requireDevSession()`, `ThemeToggle` в `src/shared/components/`, мини-профиль с `User ⇄ Dev`. |
 | `System/Learning/plan/02-Statistics/StatisticsPlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 2 (25.12.2026): полная система статистики (первая живая вкладка User Studio) — 5 живых блоков (FinOps/скорость/прогноз недели ×21, надёжность и падения по шагам, качество чекеров/углов `DraftJudge`/версий промптов, запас чанков, реестр прогонов) + 2 зарезервированных блока под метрики копирайтера и самообучения. |
 | `System/Learning/plan/03-EditorialWorkspace/EditorialWorkspacePlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 3 (25.12.2026): рабочее место копирайтера (вкладка «Посты») — недельные сеты ×3 (в т.ч. мульти-модельные `Base/Gemini/ClaudeHub`), слепое сравнение, полное ранжирование 1-е/2-е/3-е место, кнопка «Все 3 не подходят» с причиной, редактор карточки, запись `Post.final`, зональный diff (`ending` и др.), детекция отмен правок перегенератора и формирование `Episode`. |
@@ -350,7 +351,7 @@ docs/
 
 ### Промпты/правила — `Info_ForGeneration/` (сидятся в БД; без изменений)
 
-Сид-списки: `src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts` (19 файлов → `PromptGenerationsFiles`, из них 15 в `Info_ForGeneration/` + 4 в `Facts:Case:Best/`) и `src/features/validation/scripts/seed-validation-files.ts` (8 файлов → `ValidationFiles`).
+Сид-списки (единый реестр `src/features/prompts/config/prompt-files.config.ts`, 32 файла): `src/features/generation/BodyGeneration/scripts/seed-prompt-files.ts` (23 файла → `PromptGenerationsFiles`, из них 19 в `Info_ForGeneration/` + 4 в `Facts:Case:Best/`) и `src/features/validation/scripts/seed-validation-files.ts` (9 файлов → `ValidationFiles`).
 
 | Файл | Тип | Актуальность/реализация | Что устарело | Сидится |
 |---|---|---|---|---|
@@ -378,6 +379,11 @@ docs/
 | `Info_ForGeneration/Skills/SKILL.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (Humanizer v4) |
 | `Info_ForGeneration/Skills/copy-writing-principles.md` | Промпт | 📦 Сырьё/промпт в коде | — | да |
 | `Info_ForGeneration/Skills/SKILL(Title_generation).md` | Промпт | 📦 Сырьё/промпт в коде | — | да (title-скилл) |
+| `Info_ForGeneration/Body_Base_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles`, 25.12.2026: секции `## role` и `## output` для Body G1, плейсхолдеры `{{pillar}}`/`{{description}}`) |
+| `Info_ForGeneration/Draft_Angles.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles`, 25.12.2026: JSON-пул 6 углов подачи для `generateDrafts` G3, валидируется Zod) |
+| `Info_ForGeneration/Judge_Base_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles`, 25.12.2026: системный промпт слепого судьи черновиков G5) |
+| `Info_ForGeneration/Title_Base_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`PromptGenerationsFiles`, 25.12.2026: секции `## role` и `## output` для Title, плейсхолдеры `{{maxChars}}`/`{{pillar}}`/`{{format}}`/`{{topic}}`) |
+| `Info_ForGeneration/Eval_Judge_Prompt.md` | Промпт | 📦 Сырьё/промпт в коде | — | да (`ValidationFiles`, 25.12.2026: системный промпт EvalKit, плейсхолдер `{{promptVersion}}`; сид — `seed-validation-files.ts`) |
 
 ### Данные для ручной чистки промптов
 
