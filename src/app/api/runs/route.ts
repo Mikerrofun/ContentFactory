@@ -2,6 +2,7 @@
 // Совмещает PipelineRun.costs + ValidationRun.costs и выполняет троттлированный Stale Sweep.
 import { listPipelineRuns, type PostTypeFilter } from "@/features/analytics";
 import type { RunSource, RunStatus } from "@/features/pipeline/lib/pipeline-run";
+import { requireDevSession } from "@/shared/lib/auth/server";
 
 const SOURCES: readonly RunSource[] = ["dev", "cron", "calibration"];
 const STATUSES: readonly RunStatus[] = ["pending", "retrieved", "evaluated", "generated", "failed"];
@@ -20,6 +21,8 @@ function parseNonNegInt(raw: string | null): number | undefined {
 }
 
 export async function GET(req: Request) {
+  const denied = await requireDevSession();
+  if (denied) return denied;
   try {
     const sp = new URL(req.url).searchParams;
     const rawSource = sp.get("source");

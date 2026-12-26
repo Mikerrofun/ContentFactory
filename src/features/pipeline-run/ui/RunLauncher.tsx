@@ -1,13 +1,13 @@
 // Лаунчер: режим (exact/random/batch), пиллар, список якорей (группы по pillar), запуск.
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Brain, Cpu, Crosshair, GitCompareArrows, Layers, Play, Rocket, Shuffle, Sparkles } from "lucide-react";
 import type { AnchorsByPillar, ModelProfile, Pillar, RunMode } from "../model/types";
 import { MAX_RUNS, PILLAR_LEGEND } from "../config";
 import { MODEL_PROFILE_MANIFEST } from "@/config/model-profiles-manifest";
 import { fetchAnchors } from "../api/anchors";
-import { startRuns, type RunHandle } from "../api/sse";
+import { startRuns } from "../api/sse";
 import { upsert } from "../model/store";
 import { ComparePicker } from "./compare/ComparePicker";
 import { SegmentedControl } from "./common/SegmentedControl";
@@ -44,7 +44,7 @@ const MODEL_PROFILES = MODEL_PROFILE_MANIFEST.map((p) => ({
   icon: PROFILE_ICONS[p.id],
 }));
 
-export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void }) {
+export function RunLauncher({ onStreamClosed }: { onStreamClosed?: (runIds: string[]) => void }) {
   const [tab, setTab] = useState<"run" | "compare">("run");
   const [mode, setMode] = useState<RunMode>("exact");
   const [modelProfile, setModelProfile] = useState<ModelProfile>("base");
@@ -57,7 +57,6 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
   const [anchorsRetry, setAnchorsRetry] = useState(0);
   const [anchorId, setAnchorId] = useState<string>("");
   const [count, setCount] = useState(3);
-  const handles = useRef<RunHandle[]>([]);
   const anchorRingId = useId();
 
   useEffect(() => {
@@ -77,13 +76,6 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
     return () => ctrl.abort();
   }, [anchorsRetry]);
 
-  useEffect(() => {
-    const ref = handles;
-    return () => {
-      ref.current.forEach((h) => h.abort());
-    };
-  }, []);
-
   const retryAnchors = () => {
     setAnchorsStatus("loading");
     setAnchorsError(null);
@@ -100,15 +92,16 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: () => void })
         : mode === "exact"
           ? { mode, pillar, anchorIds: anchorId ? [anchorId] : undefined, modelProfile }
           : { mode, pillar, modelProfile };
-    const handle = startRuns(input, {
+    // SSE-стрим живёт на уровне модулей (sse.ts + store.ts), поэтому переходы
+    // /dev ↔ /studio ↔ /dev/compare не рвут активный прогон (отмена — только кнопкой ×).
+    startRuns(input, {
       onEvent: upsert,
-      onDone: () => onStreamClosed?.(),
-      onError: (m) => {
+      onDone: (runIds) => onStreamClosed?.(runIds),
+      onError: (m, runIds) => {
         console.error("[pipeline-run]", m);
-        onStreamClosed?.();
+        onStreamClosed?.(runIds);
       },
     });
-    handles.current.push(handle);
   };
 
   return (

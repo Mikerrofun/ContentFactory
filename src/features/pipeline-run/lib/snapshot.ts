@@ -224,7 +224,7 @@ export async function buildSnapshotHtml(): Promise<string> {
       ? comparesHtml
       : `<div class="snap-compares-empty">
   <p class="snap-compares-empty-title">Сохранённых сравнений пока нет</p>
-  <p class="snap-compares-empty-text">Открой /compare, выбери два прогона и нажми «Сравнить с GLM 5.3» — разбор сохранится в этом браузере и попадёт в следующий снапшот.</p>
+  <p class="snap-compares-empty-text">Открой /dev/compare, выбери два прогона и нажми «Сравнить с GLM 5.3» — разбор сохранится в этом браузере и попадёт в следующий снапшот.</p>
 </div>`;
 
   const css = `${await inlineFonts(collectCss())}\n${EXTRA_CSS}\n${SNAP_CSS}\n${compares.css}`;

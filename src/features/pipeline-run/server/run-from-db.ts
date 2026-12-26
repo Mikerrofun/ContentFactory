@@ -3,8 +3,10 @@
 // promptFiles — из PipelineRun.promptSnapshot (вместо удалённой PromptFileUsage),
 // ValidationRun — строго с фильтром targetKind: "generated", совмещая PipelineRun.costs + ValidationRun.costs.
 import { prisma } from "@/db/prisma";
-import { mergePipelineAndValidationCosts, sumStepCosts } from "@/shared/lib/costs";
+import { mergePipelineAndValidationCosts, normalizeStepCostsMap, sumStepCosts } from "@/shared/lib/costs";
 import { applyPunctuationEdits, type ApplicablePunctuationDiff } from "@/shared/lib/punctuation/apply-edits";
+import { configuredPromptFileNames } from "@/features/generation/lib/prompt-file-usage";
+import { TITLE_FILE_NAMES } from "@/features/generation/title/config/title.config";
 
 export interface RunFromDbPayload {
   id: string;
@@ -78,6 +80,10 @@ export interface RunFromDbPayload {
     error: string | null;
     stepErrors: unknown;
   } | null;
+  titleMeta: {
+    model: string | null;
+    files: Array<{ name: string; version: string }>;
+  } | null;
   regeneration: {
     id: string;
     status: string;
@@ -107,17 +113,27 @@ function asRecord(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-function promptFilesFromSnapshot(snapshot: unknown): Array<{ name: string; version: string }> {
+function promptFilesFromSnapshot(
+  snapshot: unknown,
+  onlyNames?: readonly string[],
+): Array<{ name: string; version: string }> {
   const rec = asRecord(snapshot);
   if (!rec) return [];
+  const generation = asRecord(rec.generation);
+  if (!generation) return [];
   const out: Array<{ name: string; version: string }> = [];
-  for (const registryKey of ["generation", "validation"] as const) {
-    const bucket = asRecord(rec[registryKey]);
-    if (!bucket) continue;
-    for (const [name, ver] of Object.entries(bucket)) {
+  if (onlyNames && onlyNames.length > 0) {
+    for (const name of onlyNames) {
+      const ver = generation[name];
       if (typeof ver === "number" || typeof ver === "string") {
         out.push({ name, version: String(ver) });
       }
+    }
+    return out;
+  }
+  for (const [name, ver] of Object.entries(generation)) {
+    if (typeof ver === "number" || typeof ver === "string") {
+      out.push({ name, version: String(ver) });
     }
   }
   return out;
@@ -152,7 +168,14 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
   const validation = run.validations[0] ?? null;
   const regeneration = run.regenerations[0] ?? null;
   const punctuation = run.punctuations[0] ?? null;
-  const promptFiles = promptFilesFromSnapshot(run.promptSnapshot);
+  const bodyPromptFiles = promptFilesFromSnapshot(run.promptSnapshot, configuredPromptFileNames());
+  const promptFiles = bodyPromptFiles.length > 0 ? bodyPromptFiles : promptFilesFromSnapshot(run.promptSnapshot);
+  const titleCostEntry = normalizeStepCostsMap(run.costs, ["title"]).title;
+  const titleFiles = promptFilesFromSnapshot(run.promptSnapshot, TITLE_FILE_NAMES);
+  const titleMeta =
+    titleCostEntry?.model || titleFiles.length > 0
+      ? { model: titleCostEntry?.model ?? null, files: titleFiles }
+      : null;
   const mergedCosts = mergePipelineAndValidationCosts(run.costs, validation?.costs);
 
   return {
@@ -237,6 +260,7 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
           stepErrors: validation.stepErrors ?? null,
         }
       : null,
+    titleMeta,
     regeneration: regeneration
       ? {
           id: regeneration.id,

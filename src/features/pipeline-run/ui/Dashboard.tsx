@@ -12,6 +12,7 @@ import {
   markRunningAsError,
   removeRun,
   subscribe,
+  syncRunFromDb,
   toggleExpanded,
 } from "../model/store";
 import {
@@ -20,7 +21,9 @@ import {
   listSavedCompares,
   subscribe as subscribeCompares,
 } from "../model/compare-store";
-import { abortRun } from "../api/sse";
+import { abortRun, hasActiveStream } from "../api/sse";
+import { fetchRunFromDb } from "../api/runs";
+import { runFromDbToLoaded } from "../model/from-db";
 import { RunLauncher } from "./RunLauncher";
 import { RunGrid } from "./RunGrid";
 import { LoadRunsDialog } from "./LoadRunsDialog";
@@ -28,18 +31,67 @@ import { Badge } from "./common/Badge";
 import { ThemeToggle } from "@/shared/components/ThemeToggle";
 import { MiniProfile } from "@/features/auth/ui/MiniProfile";
 
+const POLL_INTERVAL_MS = 4_000;
+
 export function Dashboard() {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const compareMap = useSyncExternalStore(subscribeCompares, getCompareSnapshot, getCompareSnapshot);
   const compareCount = listSavedCompares(compareMap).length;
   const runs = Object.values(snapshot.runs).sort((a, b) => a.runId.localeCompare(b.runId));
   const totalCost = runs.reduce((acc, r) => acc + sumStepCosts(r.costs), 0);
+  const orphanRunningKey = runs
+    .filter((r) => r.status === "running" && !hasActiveStream(r.runId))
+    .map((r) => r.runId)
+    .join(",");
 
   // Гидратация только на клиенте — иначе hydration mismatch.
   useEffect(() => {
     hydrateFromStorage();
     hydrateCompares();
   }, []);
+
+  // Страховка после F5 (или загрузки незавершённого прогона из БД): если карточка
+  // в статусе running, но живого SSE-соединения нет — подтягиваем прогресс из БД.
+  useEffect(() => {
+    if (!orphanRunningKey) return;
+    const ids = orphanRunningKey.split(",").filter(Boolean);
+    if (ids.length === 0) return;
+
+    const ctrl = new AbortController();
+    let inFlight = false;
+
+    const pollOnce = async () => {
+      if (inFlight || ctrl.signal.aborted) return;
+      inFlight = true;
+      try {
+        await Promise.allSettled(
+          ids.map(async (id) => {
+            if (hasActiveStream(id)) return;
+            try {
+              const raw = await fetchRunFromDb(id, { signal: ctrl.signal });
+              if (ctrl.signal.aborted || hasActiveStream(id)) return;
+              syncRunFromDb(runFromDbToLoaded(raw));
+            } catch (e) {
+              if (ctrl.signal.aborted) return;
+              const msg = e instanceof Error ? e.message : String(e);
+              if (msg.includes("404")) {
+                markRunningAsError("Прогон не найден в БД", [id]);
+              }
+            }
+          }),
+        );
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void pollOnce();
+    const timer = setInterval(() => void pollOnce(), POLL_INTERVAL_MS);
+    return () => {
+      ctrl.abort();
+      clearInterval(timer);
+    };
+  }, [orphanRunningKey]);
 
   const [snapshotBusy, setSnapshotBusy] = useState(false);
   const [loadOpen, setLoadOpen] = useState(false);
@@ -144,7 +196,7 @@ export function Dashboard() {
       </header>
 
       <div className="mx-auto w-full max-w-[1600px] flex-1 space-y-5 p-4 md:p-6">
-        <RunLauncher onStreamClosed={() => markRunningAsError("поток закрыт (прогон прерван)")} />
+        <RunLauncher onStreamClosed={(runIds) => markRunningAsError("поток закрыт (прогон прерван)", runIds)} />
 
         <RunGrid
           runs={runs}

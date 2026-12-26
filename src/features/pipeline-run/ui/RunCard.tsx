@@ -33,7 +33,8 @@ function renderBody(run: RunState, stepId: StepId) {
     case "assembled":
       return run.steps.assembled ? <AssembledBlock data={run.steps.assembled} /> : null;
     case "cleaned":
-      // У прогона из БД дифф-блоков cleaner нет — рисуем промпты G1/G2 из loadedFromDb.
+      // Живые diff-блоки cleaner имеют приоритет; у прогона из БД их нет — рисуем промпты G1/G2 из loadedFromDb.
+      if (run.steps.cleaned) return <CleanedBlock data={run.steps.cleaned} />;
       if (run.loadedFromDb) {
         return (
           <CleanedFromDbBlock
@@ -42,7 +43,7 @@ function renderBody(run: RunState, stepId: StepId) {
           />
         );
       }
-      return run.steps.cleaned ? <CleanedBlock data={run.steps.cleaned} /> : null;
+      return null;
     case "drafts":
       return run.steps.drafts ? <DraftsBlock data={run.steps.drafts} /> : null;
     case "judge":
@@ -123,8 +124,9 @@ export function RunCard({
 }) {
   const runExp = expanded[run.runId] ?? {};
   const loaded = run.loadedFromDb;
-  // У карточки из БД статус берём из PipelineRun.status (generated/failed/…), а не из live-стора.
-  const st = loaded ? dbStatusMeta(loaded.dbStatus) : RUN_STATUS[run.status];
+  // Для активного прогона (в т.ч. при авто-синхронизации после F5) показываем «выполняется»;
+  // для завершённой/упавшей карточки из БД — статус из PipelineRun.status.
+  const st = loaded && run.status !== "running" ? dbStatusMeta(loaded.dbStatus) : RUN_STATUS[run.status];
 
   // Скачивание карточки: раскрыть всё → перерисовка → restore.
   const prepareCardCopy = async () => {

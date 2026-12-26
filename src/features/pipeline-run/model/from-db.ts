@@ -88,6 +88,12 @@ export interface RunFromDb {
     verdict: string | null;
     summary: unknown;
     costs?: unknown;
+    error?: string | null;
+    stepErrors?: unknown;
+  } | null;
+  titleMeta?: {
+    model: string | null;
+    files: Array<{ name: string; version: string }>;
   } | null;
   regeneration?: {
     id: string;
@@ -230,22 +236,33 @@ function lastAnalysisEntry(analysis: unknown): unknown {
   return analysis[analysis.length - 1] ?? null;
 }
 
+const POST_CLEANED_STATUSES = new Set(["cleaned", "drafted", "judged", "titled", "done"]);
+
+function isCleanedDone(post: RunFromDb["post"]): boolean {
+  if (!post) return false;
+  return Boolean(post.prompt) || POST_CLEANED_STATUSES.has(post.status);
+}
+
 function normalizeValidation(raw: RunFromDb["validation"]): ValidationData | null {
   if (!raw) return null;
   const entry = normalizeEntry(lastAnalysisEntry(raw.analysis), raw.checks, raw.verdict, raw.summary, raw.costs);
-  if (!entry) return null;
-  const subSteps = mergeEntryIntoSubSteps(emptySubSteps(), entry);
+  const error = typeof raw.error === "string" && raw.error.trim() ? raw.error.trim() : null;
+  if (!entry && !error) return null;
+  const subSteps = entry ? mergeEntryIntoSubSteps(emptySubSteps(), entry) : emptySubSteps();
+  if (error && !entry?.passport) {
+    subSteps.analyst = { ...subSteps.analyst, status: "error", error };
+  }
   return {
-    model: entry.model,
-    cost: entry.cost,
-    hasPassport: !!entry.passport,
-    error: null,
-    passport: entry.passport,
-    checks: entry.checks,
-    summary: entry.summary,
-    verdict: entry.verdict,
-    promptVersion: entry.promptVersion,
-    round: entry.round,
+    model: entry?.model ?? null,
+    cost: entry?.cost ?? null,
+    hasPassport: !!entry?.passport,
+    error,
+    passport: entry?.passport ?? null,
+    checks: entry?.checks ?? [],
+    summary: entry?.summary ?? null,
+    verdict: entry?.verdict ?? null,
+    promptVersion: entry?.promptVersion ?? null,
+    round: entry?.round ?? null,
     fetchState: "loaded",
     fetchError: null,
     subSteps,
@@ -300,7 +317,8 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
   mark("assembled", !!steps.assembled);
 
   // Cleaned: diff-блоки в БД не хранятся — шаг рендерится отдельным блоком (promptDraft vs prompt).
-  mark("cleaned", !!(raw.post?.prompt || raw.post?.promptDraft));
+  // Готовым считаем только после G2 (есть prompt или post.status >= cleaned), а не по promptDraft от G1.
+  mark("cleaned", isCleanedDone(raw.post));
 
   if (raw.post?.draftJudge) {
     const drafts = normalizeDrafts(raw.post.draftJudge.drafts);
@@ -316,7 +334,13 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
 
   const validation = normalizeValidation(raw.validation);
   if (validation) steps.validation = validation;
-  mark("validation", !!steps.validation);
+  stepStatus.validation = validation
+    ? validation.error
+      ? "error"
+      : "done"
+    : failed
+      ? "error"
+      : "pending";
 
   const regeneration = raw.regeneration ? normalizeRegeneration(raw.regeneration) : null;
   if (regeneration) steps.regeneration = regeneration;
@@ -338,7 +362,11 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
   const resolvedTitle = raw.finalTitle?.trim() || raw.post?.title?.trim() || "";
   const hasTitle = Boolean(resolvedTitle);
   if (hasTitle) {
-    steps.title = { title: resolvedTitle, model: "", files: [] } satisfies TitleData;
+    steps.title = {
+      title: resolvedTitle,
+      model: raw.titleMeta?.model ?? "",
+      files: raw.titleMeta?.files ?? [],
+    } satisfies TitleData;
   }
   mark("title", !!steps.title);
 
@@ -436,8 +464,8 @@ export function runFromDbToLoaded(raw: RunFromDb): RunState {
   mark("assembled", !!steps.assembled);
 
   // Cleaned: дифф-блоки cleaner в БД не хранятся — тело рисует CleanedFromDbBlock
-  // из run.loadedFromDb.promptDraft/prompt, статус шага зависит от их наличия.
-  mark("cleaned", !!(raw.post?.prompt || raw.post?.promptDraft));
+  // из run.loadedFromDb.promptDraft/prompt, статус шага — только после завершения G2.
+  mark("cleaned", isCleanedDone(raw.post));
 
   if (raw.post?.draftJudge) {
     const drafts = normalizeDrafts(raw.post.draftJudge.drafts);
@@ -451,9 +479,18 @@ export function runFromDbToLoaded(raw: RunFromDb): RunState {
   mark("drafts", !!steps.drafts);
   mark("judge", !!steps.judge);
 
+  const isRunning = raw.status !== "generated" && raw.status !== "failed";
   const validation = normalizeValidation(raw.validation);
   if (validation) steps.validation = validation;
-  mark("validation", !!steps.validation);
+  if (validation) {
+    stepStatus.validation = validation.error
+      ? "error"
+      : validation.verdict !== null || !isRunning
+        ? "done"
+        : "active";
+  } else {
+    stepStatus.validation = "pending";
+  }
 
   const regeneration = raw.regeneration ? normalizeRegeneration(raw.regeneration) : null;
   if (regeneration) steps.regeneration = regeneration;
@@ -474,7 +511,11 @@ export function runFromDbToLoaded(raw: RunFromDb): RunState {
   const resolvedTitle = raw.finalTitle?.trim() || raw.post?.title?.trim() || "";
   const hasTitle = Boolean(resolvedTitle);
   if (hasTitle) {
-    steps.title = { title: resolvedTitle, model: "", files: [] } satisfies TitleData;
+    steps.title = {
+      title: resolvedTitle,
+      model: raw.titleMeta?.model ?? "",
+      files: raw.titleMeta?.files ?? [],
+    } satisfies TitleData;
   }
   mark("title", !!steps.title);
 
@@ -503,6 +544,21 @@ export function runFromDbToLoaded(raw: RunFromDb): RunState {
 
   for (const stepId of STEP_ORDER) {
     if (!stepStatus[stepId]) stepStatus[stepId] = "pending";
+  }
+
+  // Для ещё выполняющегося прогона (синхронизация после F5) подсвечиваем текущий шаг как active,
+  // чтобы было видно, на каком этапе пайплайн сейчас, а все готовые шаги оставались кликабельны.
+  if (isRunning && !STEP_ORDER.some((s) => stepStatus[s] === "active")) {
+    let lastDoneIdx = -1;
+    for (let i = 0; i < STEP_ORDER.length; i += 1) {
+      if (stepStatus[STEP_ORDER[i]] === "done") lastDoneIdx = i;
+    }
+    for (let i = lastDoneIdx + 1; i < STEP_ORDER.length; i += 1) {
+      if (stepStatus[STEP_ORDER[i]] === "pending") {
+        stepStatus[STEP_ORDER[i]] = "active";
+        break;
+      }
+    }
   }
 
   return {

@@ -22,10 +22,14 @@ export function abortRun(runId: string): void {
   }
 }
 
+export function hasActiveStream(runId: string): boolean {
+  return controllers.has(runId);
+}
+
 interface StartRunsHandlers {
   onEvent: (evt: SSEEvent) => void;
-  onDone?: () => void;
-  onError?: (message: string) => void;
+  onDone?: (runIds: string[]) => void;
+  onError?: (message: string, runIds: string[]) => void;
 }
 
 
@@ -59,15 +63,25 @@ function parseFrame(frame: string): SSEEvent | null {
 
 export function startRuns(input: StartRunsInput, handlers: StartRunsHandlers): RunHandle {
   const controller = new AbortController();
+  const startedRunIds = new Set<string>();
   let buffer = "";
   let closed = false;
 
   const onEvent = (evt: SSEEvent): void => {
-    if (evt.type === "run_start") controllers.set(evt.runId, controller);
+    if (evt.type === "run_start") {
+      startedRunIds.add(evt.runId);
+      controllers.set(evt.runId, controller);
+    }
     if (evt.type === "done" || evt.type === "error") controllers.delete(evt.runId);
     handlers.onEvent(evt);
-    // Цена validation пишется в PipelineRun.costs один раз в конце — на подэтапах не дёргаем GET.
-    if (evt.type !== "validation_step" && evt.runId && evt.runId !== "run") void fetchRunCosts(evt.runId);
+    // Подтягиваем совмещённые costs (PipelineRun + ValidationRun) после шагов и завершённых подэтапов валидации.
+    if (
+      evt.runId &&
+      evt.runId !== "run" &&
+      (evt.type !== "validation_step" || evt.status === "done" || evt.status === "error")
+    ) {
+      void fetchRunCosts(evt.runId);
+    }
     // validation_step (done) — сигнал: перечитываем analysis/checks из БД.
     // При started/error статус карточки обновляется мгновенно из handlers.onEvent(evt).
     if (evt.type === "validation_step" && evt.status === "done" && evt.runId && evt.runId !== "run") {
@@ -93,7 +107,7 @@ export function startRuns(input: StartRunsInput, handlers: StartRunsHandlers): R
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {
-        handlers.onError?.(`HTTP ${res.status}`);
+        handlers.onError?.(`HTTP ${res.status}`, [...startedRunIds]);
         return;
       }
       const reader = res.body.getReader();
@@ -108,9 +122,13 @@ export function startRuns(input: StartRunsInput, handlers: StartRunsHandlers): R
         const evt = parseFrame(buffer);
         if (evt) onEvent(evt);
       }
-      handlers.onDone?.();
+      handlers.onDone?.([...startedRunIds]);
     } catch (e) {
-      if (!closed) handlers.onError?.((e as Error).message);
+      if (!closed) handlers.onError?.((e as Error).message, [...startedRunIds]);
+    } finally {
+      for (const id of startedRunIds) {
+        if (controllers.get(id) === controller) controllers.delete(id);
+      }
     }
   })();
 

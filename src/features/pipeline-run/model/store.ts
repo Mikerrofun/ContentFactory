@@ -151,11 +151,13 @@ export function hydrateFromStorage(): void {
 }
 
 
-export function markRunningAsError(message: string): void {
+export function markRunningAsError(message: string, onlyRunIds?: string[]): void {
+  const scope = onlyRunIds ? new Set(onlyRunIds) : null;
+  if (scope && scope.size === 0) return;
   let changed = false;
   const runs: Record<string, RunState> = {};
   for (const [id, run] of Object.entries(state.runs)) {
-    if (run.status !== "running") {
+    if (run.status !== "running" || (scope && !scope.has(id))) {
       runs[id] = run;
       continue;
     }
@@ -232,8 +234,8 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
       return { ...run, steps: { ...run.steps, validation: data } };
     }
     case "validated": {
-      // Shadow: даже error-исход — done у шага (пост сохранён, прогон идёт дальше до final);
-      // ошибка видна плашкой внутри блока, а не статусом шага.
+      // Вариант А строгости: ошибка валидации роняет прогон (stepStatus.validation = "error"),
+      // regeneration и punctuation не запускаются.
       const current = run.steps.validation ?? emptyValidationData();
       const subSteps = { ...current.subSteps };
       for (const step of VALIDATION_STEP_ORDER) {
@@ -252,9 +254,8 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
         fetchError: null,
         subSteps,
       };
-      // При ошибке валидации regeneration пропускается, но punctuation запускается всегда.
       const nextStatuses = evt.error
-        ? { ...run.stepStatus, validation: "done" as StepStatus, punctuation: "active" as StepStatus }
+        ? { ...run.stepStatus, validation: "error" as StepStatus }
         : advance(run.stepStatus, "validation");
       return { ...run, steps: { ...run.steps, validation: data }, stepStatus: nextStatuses };
     }
@@ -523,6 +524,22 @@ export function addLoadedRuns(runs: RunState[]): void {
   const nextRuns = { ...state.runs };
   for (const run of runs) nextRuns[run.runId] = run;
   commit({ ...state, runs: nextRuns });
+}
+
+// Авто-синхронизация «осиротевшего» running-прогона из БД (после F5 или ручной загрузки
+// незавершённого прогона): сохраняем mode и live diff-блоки cleaner, если они уже были.
+export function syncRunFromDb(synced: RunState): void {
+  const existing = state.runs[synced.runId];
+  if (!existing) return;
+  const nextRun: RunState = {
+    ...synced,
+    mode: existing.mode,
+    steps: {
+      ...synced.steps,
+      ...(existing.steps.cleaned ? { cleaned: existing.steps.cleaned } : {}),
+    },
+  };
+  commit({ ...state, runs: { ...state.runs, [synced.runId]: nextRun } });
 }
 
 export function clearAll(): void {

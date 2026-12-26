@@ -72,7 +72,7 @@ export function ValidationBlock({
             <div className="px-4">
               <Badge tone="red">ошибка валидации: {data.error}</Badge>
               <div className="mt-1 text-[11px] text-ink-3">
-                Shadow: пост сохранён как после G7, прогон продолжился до Final.
+                Валидация завершилась с ошибкой — прогон остановлен.
               </div>
             </div>
           ) : null}
@@ -105,7 +105,7 @@ export function ValidationBlock({
                 <div className="px-4">
                   <Badge tone="red">ошибка аналитика: {data.error}</Badge>
                   <div className="mt-1 text-[11px] text-ink-3">
-                    Shadow: пост сохранён как после G7, прогон продолжился до Final.
+                    Валидация завершилась с ошибкой — прогон остановлен.
                   </div>
                 </div>
               ) : null}
