@@ -1,5 +1,6 @@
 // Стор прогонов (useSyncExternalStore, localStorage). Цены в событиях нет — только costs из GET.
 import { flattenStepCosts, LEGACY_ALL_COST_STEPS } from "@/shared/lib/costs";
+import { normalizeStepErrors } from "@/shared/lib/step-errors";
 import { STEP_ORDER, STORAGE_KEY, VALIDATION_STEP_ORDER } from "../config";
 import {
   emptySubStep,
@@ -79,12 +80,29 @@ function normalizeRun(id: string, raw: unknown): RunState | null {
         } as ValidationData,
       }
     : steps;
+  const loadedFromDb = isRecord(raw.loadedFromDb)
+    ? ({
+        ...raw.loadedFromDb,
+        source: typeof raw.loadedFromDb.source === "string" ? raw.loadedFromDb.source : null,
+        modelProfile:
+          typeof raw.loadedFromDb.modelProfile === "string" ? raw.loadedFromDb.modelProfile : null,
+        durationMs:
+          typeof raw.loadedFromDb.durationMs === "number" &&
+          Number.isFinite(raw.loadedFromDb.durationMs)
+            ? raw.loadedFromDb.durationMs
+            : null,
+        finishedAt:
+          typeof raw.loadedFromDb.finishedAt === "string" ? raw.loadedFromDb.finishedAt : null,
+        stepErrors: normalizeStepErrors(raw.loadedFromDb.stepErrors),
+      } as RunState["loadedFromDb"])
+    : undefined;
   return {
     ...(raw as unknown as RunState),
     runId: typeof raw.runId === "string" && raw.runId ? raw.runId : id,
     costs: normalizeCosts(raw.costs),
     steps: normalizedSteps,
     stepStatus,
+    ...(loadedFromDb ? { loadedFromDb } : { loadedFromDb: undefined }),
   };
 }
 

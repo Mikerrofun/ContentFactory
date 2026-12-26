@@ -229,7 +229,7 @@ export function RunCard({
       </div>
 
       {run.error ? <ErrorBanner message={run.error} /> : null}
-      {loaded && loaded.stepErrors.length > 0 ? <LoadedStepErrors errors={loaded.stepErrors} /> : null}
+      {loaded?.stepErrors?.length ? <LoadedStepErrors errors={loaded.stepErrors} /> : null}
 
       <div className="space-y-2 p-3">
         {STEP_ORDER.map((stepId) => (
