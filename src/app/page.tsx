@@ -1,9 +1,7 @@
-import { Dashboard } from "@/features/pipeline-run";
+import { redirect } from "next/navigation";
 
+// Корень «/» обрабатывается в src/proxy.ts (сессия + cf_mode).
+// Здесь — только безопасный запасной вариант, если proxy не сработал.
 export default function Home() {
-  return (
-    <main className="min-h-screen bg-background text-ink">
-      <Dashboard />
-    </main>
-  );
+  redirect("/login");
 }

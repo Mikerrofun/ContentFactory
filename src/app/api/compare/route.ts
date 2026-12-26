@@ -4,6 +4,7 @@
 // сервер сам собирает полные дампы из БД (как «копировать карточку») и сравнивает.
 import { getRunFromDb, serializeRunForCompare } from "@/features/pipeline-run/server/run-from-db";
 import { chatText } from "@/shared/lib/llm";
+import { requireDevSession } from "@/shared/lib/auth/server";
 
 const MODEL = "z-ai/glm-5.3-flash";
 // allow_fallbacks: true — вызов тяжёлый, при недоступности wafer/us и pareto-inference/nvfp4
@@ -25,6 +26,8 @@ const SYSTEM_PROMPT = [
 ].join("\n");
 
 export async function POST(req: Request) {
+  const denied = await requireDevSession();
+  if (denied) return denied;
   let aId = "";
   let bId = "";
   try {

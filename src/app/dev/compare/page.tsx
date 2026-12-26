@@ -3,11 +3,11 @@ import { Suspense } from "react";
 import { CompareView } from "@/features/pipeline-run/ui/compare/CompareView";
 
 export const metadata: Metadata = {
-  title: "Сравнение прогонов · ContentFactory",
+  title: "Сравнение прогонов",
   description: "Side-by-side сравнение двух прогонов пайплайна из БД с AI-разбором (GLM 5.3)",
 };
 
-export default function ComparePage() {
+export default function DevComparePage() {
   return (
     <main className="min-h-screen bg-background text-ink">
       <Suspense

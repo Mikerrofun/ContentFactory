@@ -9,6 +9,7 @@ import { runWithPromptCache } from "@/shared/lib/prompt-cache";
 import { mergePipelineAndValidationCosts } from "@/shared/lib/costs";
 import type { PipelineEvent, RunMode } from "@/features/pipeline/events";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
+import { requireDevSession } from "@/shared/lib/auth/server";
 
 const PILLARS: Pillar[] = ["PROOF", "METHOD", "TRUST", "HUMAN"];
 const SOURCES: RunSource[] = ["dev", "cron", "calibration"];
@@ -29,6 +30,8 @@ function clampCount(n: unknown): number {
 }
 
 export async function POST(req: Request) {
+  const denied = await requireDevSession();
+  if (denied) return denied;
   let body: RunRequest;
   try {
     body = (await req.json()) as RunRequest;
@@ -132,6 +135,8 @@ export async function POST(req: Request) {
 }
 
 export async function GET(req: Request) {
+  const denied = await requireDevSession();
+  if (denied) return denied;
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return Response.json({ error: "id обязателен" }, { status: 400 });
   try {
@@ -154,6 +159,8 @@ export async function GET(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const denied = await requireDevSession();
+  if (denied) return denied;
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return Response.json({ error: "id обязателен" }, { status: 400 });
   try {

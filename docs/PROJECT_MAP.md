@@ -105,7 +105,7 @@ docs/
 ├── DB_MIGRATIONS.md            ← БД и миграции: пулер 6543, Prisma CLI висит, ручной протокол миграции
 ├── models.md                   ← какие модели/провайдеры OpenRouter для каких задач (реестр кейсов)
 ├── TZ/                         ← исходный бриф и оглавление ТЗ
-├── System/                     ← системные доки: план, архитектура, этапы 1–6, frontend (Pipeline-Run, SSE), Shared (рефакторинги)
+├── System/                     ← системные доки: план, архитектура, этапы 1–6, frontend (Pipeline-Run, SSE, FrontendSplit), Shared (рефакторинги)
 ├── Facts:Case:Best/            ← базовый контент-сырьё (6 типов чанков)
 ├── Info_ForGeneration/         ← промпты, правила, маркеры, скиллы для генерации
 └── (eval/report, runs)         ← авто-генерируемые отчёты и прогоны (см. §10)
@@ -125,7 +125,7 @@ docs/
 - «Заголовки» → `System/Generation/feature/TitleGenerationFeature.md` (вынесен в `runPipeline` после `Regeneration`, см. `PipelineStepsFeature.md`), парсер — `System/Generation/feature/TitleParserFeature.md`.
 - «Модели и провайдеры» → `models.md` (`src/config/model-profiles.ts`, профили `Base | Gemini | ClaudeHub`, UI-манифест — `model-profiles-manifest.ts`); устройство конфига профилей → `System/Pipeline/feature/ModelProfilesFeature.md`.
 - «Цены прогона» → `System/Pipeline/feature/PipelineCostsFeature.md`.
-- «Фронт/SSE» → `System/frontend/feature/FrontendPipelineFeature.md`; сравнение прогонов → `System/frontend/feature/CompareRunsFeature.md`; визуальная система «Editorial Studio» → `System/frontend/refactoring/FrontendRedesignRefactoring.md`.
+- «Фронт/SSE» → `System/frontend/feature/FrontendPipelineFeature.md`; сравнение прогонов → `System/frontend/feature/CompareRunsFeature.md`; визуальная система «Editorial Studio» → `System/frontend/refactoring/FrontendRedesignRefactoring.md`; разделение Dev/Studio + вход по паролям и cookie-сессия → `System/frontend/FrontendSplit/FrontendSplitFeature.md`.
 - «Качество/стиль/правила» → `System/Metrics/plan/MetricsPlan.md` (план), тексты — `Info_ForGeneration/` + `Facts:Case:Best/{PILLARS,VOICE,STANDARD,GUARDRAILS}.md`.
 - «Самообучение, BeforeLearning, User Studio и статистика» → `System/Learning/plan/LearningPlan.md` (мастер-карта 6 подэтапов: `00-BeforeLearning` → `01-FrontendSplitAndAuth` → `02-Statistics` → `03-EditorialWorkspace` → `04-DepletionAndCron` → `05-SelfLearningEngine`); реализованный Этап 0 (`BeforeLearning`) → `System/Learning/feature/BeforeLearningFeature.md`.
 
@@ -261,6 +261,7 @@ docs/
 | `System/frontend/feature/CompareRunsFeature.md` | Feature | ⚠️ Частично устарело | `StepBlock ×9` (сейчас ×10); провайдер `relace/fp4` заменён 19.12 на `pareto-inference/nvfp4`; нет `RegenerationRun`/`RegenerationBlock` и секции `--- REGENERATION ---`; старый порядок (`title` до `validation`) | Сравнение прогонов (15.12.2026): вкладка «Сравнение» в лаунчере, роут `/compare?a=…&b=…` (side-by-side карточки из БД), AI-разбор GLM 5.3 Flash (`POST /api/compare`, кэш `cf.compare.v1`), HTML-снапшот со сравнениями. Read-only: `GET /api/runs`, `GET /api/runs/[id]`. Доработки под перегенерацию и новый порядок `title` см. в `PeregenerationFeature.md` и `PipelineStepsFeature.md`. |
 | `System/frontend/refactoring/FrontendRedesignRefactoring.md` | Рефакторинг (визуальный) | ✅ Актуально | — | Редизайн фронта «Editorial Studio» (14.12.2026, коммит `b1dee8f`): светлая тема — тёплая бумага `#f4f3ee`, сосновый primary `#175e4c`, Spectral (display) + Inter (UI/данные, tabular-nums), токены в `globals.css` (`@theme inline`), иконки `lucide-react`, анимации rise/reveal/pulse-dot + `prefers-reduced-motion`. FrontendV5 (20.12.2026): белая тема (`ThemeToggle`, `[data-theme="white"]`), правки шапок `StepBlock`/`Dashboard`, callout этапов Gemini, container queries, чистка motion-стилей в снапшоте (§9). Только визуал: данные, API-контракты, стор, бизнес-логика и роуты не менялись. |
 | `System/frontend/plan/FrontendPipelinePlan.md` | Plan (частично реализован) | ⚠️ Частично реализован | «в БД ничего не пишем»→пишется `PipelineRun.costs`; `cost` убран из SSE; cleaner-токены 25000 (не 15000); шагов стало 10 (`validation`, `regeneration`, `title` перед `final`) | Полный план фичи реализован с изменениями: цена пишется в `PipelineRun.costs` и читается GET'ом, из SSE-событий убрана; `CLEANER_MAX_TOKENS = 25000`, лента расширена до 10 шагов. |
+| `System/frontend/FrontendSplit/FrontendSplitFeature.md` | Feature | ✅ Актуально | — | Фича Этапа 1 (25.12.2026, коммит `2cf7fae`): разделение фронтенда на Dev Workbench (`/dev`, `/dev/compare`) и User Studio (`/studio/stats`, `/studio/posts`, `/studio/learning` на моках); вход по паролям `.env` (роли `user`/`dev`), подписанная HttpOnly cookie `cf_session` (HMAC-SHA256, 30 дней) + `cf_mode`, `src/proxy.ts`, `/api/auth/{login,logout,mode,session}`, `requireDevSession()` в Dev API, `MiniProfile` в обоих контурах. Код — `src/shared/lib/auth/`, `src/features/auth/`, `src/features/studio/`, `src/proxy.ts`. |
 
 ## 9. Validation, Calibration, Peregeneration, SystemFiles и Plan-only зоны
 
