@@ -1,6 +1,6 @@
 "use client";
 // Вкладка «Сравнение» в лаунчере: список прогонов из БД, выбор ровно двух,
-// переход на /compare?a=…&b=…. Read-only: ничего не пишет в БД.
+// переход на /dev/compare?a=…&b=…. Read-only: ничего не пишет в БД.
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
@@ -41,7 +41,7 @@ export function ComparePicker() {
   };
 
   const openSaved = (entry: SavedCompare) => {
-    router.push(`/compare?a=${encodeURIComponent(entry.aId)}&b=${encodeURIComponent(entry.bId)}`);
+    router.push(`/dev/compare?a=${encodeURIComponent(entry.aId)}&b=${encodeURIComponent(entry.bId)}`);
   };
 
   useEffect(() => {
@@ -78,7 +78,7 @@ export function ComparePicker() {
   const ready = selected.length === MAX_SELECTED;
   const compare = () => {
     if (!ready) return;
-    router.push(`/compare?a=${encodeURIComponent(selected[0])}&b=${encodeURIComponent(selected[1])}`);
+    router.push(`/dev/compare?a=${encodeURIComponent(selected[0])}&b=${encodeURIComponent(selected[1])}`);
   };
 
   return (

@@ -15,8 +15,8 @@ const spectral = Spectral({
 });
 
 export const metadata: Metadata = {
-  title: "ContentFactory · Pipeline Run",
-  description: "Живой стрим шагов пайплайна генерации и проверки текстов (SSE)",
+  title: { default: "ContentFactory", template: "%s · ContentFactory" },
+  description: "ContentFactory — редакционный конвейер: User Studio и Dev Workbench",
 };
 
 export const viewport: Viewport = {

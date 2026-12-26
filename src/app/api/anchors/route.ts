@@ -1,6 +1,7 @@
 // GET /api/anchors — якоря (case/knowledge) из Chunk, сгруппированы/отсортированы по пиллару.
 // Без text (метаданные). У knowledge pillar — массив (1–3), поэтому якорь попадает в каждую группу.
 import { prisma } from "@/db/prisma";
+import { requireDevSession } from "@/shared/lib/auth/server";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 
 const PILLARS: Pillar[] = ["PROOF", "METHOD", "TRUST", "HUMAN"];
@@ -27,6 +28,8 @@ function parsePillars(raw: unknown): string[] {
 }
 
 export async function GET() {
+  const denied = await requireDevSession();
+  if (denied) return denied;
   try {
     const rows = await prisma.chunk.findMany({
       where: { type: { in: ["case", "knowledge"] } },

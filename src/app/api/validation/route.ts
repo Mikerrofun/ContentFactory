@@ -1,6 +1,7 @@
 // GET ?pipelineRunId= — последний паспорт, заключения чекеров, сводка синтезатора и вердикт из ValidationRun
 // (читаются напрямую из analysis/checks/summary/verdict); в SSE едут только сигналы (validated, validation_step).
 import { prisma } from "@/db/prisma";
+import { requireDevSession } from "@/shared/lib/auth/server";
 
 // ValidationRun.analysis — Json: массив { round, model, cost, promptVersion, passport }.
 // Отдаём последний элемент (раунд 1; второй раунд позже допишется в ту же строку).
@@ -10,6 +11,8 @@ function lastEntry(analysis: unknown): unknown {
 }
 
 export async function GET(req: Request) {
+  const denied = await requireDevSession();
+  if (denied) return denied;
   const pipelineRunId = new URL(req.url).searchParams.get("pipelineRunId");
   if (!pipelineRunId) return Response.json({ error: "pipelineRunId обязателен" }, { status: 400 });
   try {

@@ -9,7 +9,8 @@ import { fetchRunFromDb } from "../../api/runs";
 import { runFromDbToCompare, type CompareRun } from "../../model/from-db";
 import { CompareRunCard } from "./CompareRunCard";
 import { AiCompareBlock } from "./AiCompareBlock";
-import { ThemeToggle } from "../common/ThemeToggle";
+import { ThemeToggle } from "@/shared/components/ThemeToggle";
+import { MiniProfile } from "@/features/auth/ui/MiniProfile";
 
 type LoadState =
   | { phase: "loading" }
@@ -58,7 +59,7 @@ export function CompareView() {
         <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-3 px-4 py-2.5 md:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <Link
-              href="/"
+              href="/dev"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
               aria-label="Назад к прогонам"
               title="Назад к прогонам"
@@ -67,7 +68,7 @@ export function CompareView() {
             </Link>
             <div className="min-w-0">
               <h1 className="truncate font-display text-base font-semibold leading-tight text-ink sm:text-lg">
-                Сравнение прогонов <span className="hidden font-normal text-ink-3 sm:inline">· /compare</span>
+                Сравнение прогонов <span className="hidden font-normal text-ink-3 sm:inline">· /dev/compare</span>
               </h1>
               <p className="hidden truncate text-[11px] leading-tight text-ink-3 sm:block">
                 Side-by-side из БД · AI-разбор GLM 5.3
@@ -81,6 +82,7 @@ export function CompareView() {
               <span aria-hidden="true">↔</span>
               <span className="max-w-[180px] truncate font-mono">{bId || "?"}</span>
             </div>
+            <MiniProfile contour="dev" />
             <ThemeToggle />
           </div>
         </div>
@@ -114,7 +116,7 @@ export function CompareView() {
                 Повторить
               </button>
               <Link
-                href="/"
+                href="/dev"
                 className="rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-2 transition-colors hover:text-ink"
               >
                 К прогонам

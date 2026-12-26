@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 25.12.2026): 204 `.md` в `docs/` (1 `PROJECT_MAP.md` + 39 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 162 индивидуальных файла, перечисленных по точным путям в §2–§11, + 2 служебных вне карты).
+Покрытие (пересчёт 25.12.2026): 205 `.md` в `docs/` (1 `PROJECT_MAP.md` + 39 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 163 индивидуальных файла, перечисленных по точным путям в §2–§11, + 2 служебных вне карты).
 
 ## 0. Легенда типов
 
@@ -44,8 +44,8 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (163 строки, без служебного `.gitkeep`):
-✅ Актуально 12 · ✅ Реализован 19 · ⚠️ Частично устарело 44 · ⚠️ Частично реализован 15 ·
+Сводка аудита по строкам таблиц §2–§11 (164 строки, без служебного `.gitkeep`):
+✅ Актуально 13 · ✅ Реализован 19 · ⚠️ Частично устарело 44 · ⚠️ Частично реализован 15 ·
 ❌ Устарело 7 · 📋 Не реализован 12 · 🗄 Архив 17 · 📦 37.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
@@ -105,7 +105,7 @@ docs/
 ├── DB_MIGRATIONS.md            ← БД и миграции: пулер 6543, Prisma CLI висит, ручной протокол миграции
 ├── models.md                   ← какие модели/провайдеры OpenRouter для каких задач (реестр кейсов)
 ├── TZ/                         ← исходный бриф и оглавление ТЗ
-├── System/                     ← системные доки: план, архитектура, этапы 1–6, frontend (Pipeline-Run, SSE), Shared (рефакторинги)
+├── System/                     ← системные доки: план, архитектура, этапы 1–6, frontend (Pipeline-Run, SSE, FrontendSplit), Shared (рефакторинги)
 ├── Facts:Case:Best/            ← базовый контент-сырьё (6 типов чанков)
 ├── Info_ForGeneration/         ← промпты, правила, маркеры, скиллы для генерации
 └── (eval/report, runs)         ← авто-генерируемые отчёты и прогоны (см. §10)
@@ -125,7 +125,7 @@ docs/
 - «Заголовки» → `System/Generation/feature/TitleGenerationFeature.md` (вынесен в `runPipeline` после `Regeneration`, см. `PipelineStepsFeature.md`), парсер — `System/Generation/feature/TitleParserFeature.md`.
 - «Модели и провайдеры» → `models.md` (`src/config/model-profiles.ts`, профили `Base | Gemini | ClaudeHub`, UI-манифест — `model-profiles-manifest.ts`); устройство конфига профилей → `System/Pipeline/feature/ModelProfilesFeature.md`.
 - «Цены прогона» → `System/Pipeline/feature/PipelineCostsFeature.md`.
-- «Фронт/SSE» → `System/frontend/feature/FrontendPipelineFeature.md`; сравнение прогонов → `System/frontend/feature/CompareRunsFeature.md`; визуальная система «Editorial Studio» → `System/frontend/refactoring/FrontendRedesignRefactoring.md`.
+- «Фронт/SSE» → `System/frontend/feature/FrontendPipelineFeature.md`; сравнение прогонов → `System/frontend/feature/CompareRunsFeature.md`; визуальная система «Editorial Studio» → `System/frontend/refactoring/FrontendRedesignRefactoring.md`; разделение Dev/Studio + вход по паролям и cookie-сессия → `System/frontend/FrontendSplit/FrontendSplitFeature.md`.
 - «Качество/стиль/правила» → `System/Metrics/plan/MetricsPlan.md` (план), тексты — `Info_ForGeneration/` + `Facts:Case:Best/{PILLARS,VOICE,STANDARD,GUARDRAILS}.md`.
 - «Самообучение, BeforeLearning, User Studio и статистика» → `System/Learning/plan/LearningPlan.md` (мастер-карта 6 подэтапов: `00-BeforeLearning` → `01-FrontendSplitAndAuth` → `02-Statistics` → `03-EditorialWorkspace` → `04-DepletionAndCron` → `05-SelfLearningEngine`).
 
@@ -261,6 +261,7 @@ docs/
 | `System/frontend/feature/CompareRunsFeature.md` | Feature | ⚠️ Частично устарело | `StepBlock ×9` (сейчас ×10); провайдер `relace/fp4` заменён 19.12 на `pareto-inference/nvfp4`; нет `RegenerationRun`/`RegenerationBlock` и секции `--- REGENERATION ---`; старый порядок (`title` до `validation`) | Сравнение прогонов (15.12.2026): вкладка «Сравнение» в лаунчере, роут `/compare?a=…&b=…` (side-by-side карточки из БД), AI-разбор GLM 5.3 Flash (`POST /api/compare`, кэш `cf.compare.v1`), HTML-снапшот со сравнениями. Read-only: `GET /api/runs`, `GET /api/runs/[id]`. Доработки под перегенерацию и новый порядок `title` см. в `PeregenerationFeature.md` и `PipelineStepsFeature.md`. |
 | `System/frontend/refactoring/FrontendRedesignRefactoring.md` | Рефакторинг (визуальный) | ✅ Актуально | — | Редизайн фронта «Editorial Studio» (14.12.2026, коммит `b1dee8f`): светлая тема — тёплая бумага `#f4f3ee`, сосновый primary `#175e4c`, Spectral (display) + Inter (UI/данные, tabular-nums), токены в `globals.css` (`@theme inline`), иконки `lucide-react`, анимации rise/reveal/pulse-dot + `prefers-reduced-motion`. FrontendV5 (20.12.2026): белая тема (`ThemeToggle`, `[data-theme="white"]`), правки шапок `StepBlock`/`Dashboard`, callout этапов Gemini, container queries, чистка motion-стилей в снапшоте (§9). Только визуал: данные, API-контракты, стор, бизнес-логика и роуты не менялись. |
 | `System/frontend/plan/FrontendPipelinePlan.md` | Plan (частично реализован) | ⚠️ Частично реализован | «в БД ничего не пишем»→пишется `PipelineRun.costs`; `cost` убран из SSE; cleaner-токены 25000 (не 15000); шагов стало 10 (`validation`, `regeneration`, `title` перед `final`) | Полный план фичи реализован с изменениями: цена пишется в `PipelineRun.costs` и читается GET'ом, из SSE-событий убрана; `CLEANER_MAX_TOKENS = 25000`, лента расширена до 10 шагов. |
+| `System/frontend/FrontendSplit/FrontendSplitFeature.md` | Feature | ✅ Актуально | — | Фича Этапа 1 (25.12.2026, коммит `2cf7fae`): разделение фронтенда на Dev Workbench (`/dev`, `/dev/compare`) и User Studio (`/studio/stats`, `/studio/posts`, `/studio/learning` на моках); вход по паролям `.env` (роли `user`/`dev`), подписанная HttpOnly cookie `cf_session` (HMAC-SHA256, 30 дней) + `cf_mode`, `src/proxy.ts`, `/api/auth/{login,logout,mode,session}`, `requireDevSession()` в Dev API, `MiniProfile` в обоих контурах. Код — `src/shared/lib/auth/`, `src/features/auth/`, `src/features/studio/`, `src/proxy.ts`. |
 
 ## 9. Validation, Calibration, Peregeneration, SystemFiles и Plan-only зоны
 
@@ -311,7 +312,7 @@ docs/
 | `System/Learning/plan/LearningPlan.md` | 📋 План не реализован | `prisma.post/rule/weight/episode` в коде не используются (0 обращений) | Мастер-карта системы самообучения и редакционного контура (переработана 25.12.2026): сквозной поток данных, порядок 6 подэтапов (`00-BeforeLearning` → `05-SelfLearningEngine`), реестр принятых и открытых решений. |
 | `System/Learning/plan/00-BeforeLearning/BeforeLearningPlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 0 (`BeforeLearning`, 25.12.2026): запись финала пайплайна (`finalTitle`/`finalBody`) в `PipelineRun` + чистка схемы `Post` миграцией (без записи из `runPipeline`); честные раздельные `costs` и `stepErrors` в `PipelineRun` (7 шагов) и автономном `ValidationRun` (7 подэтапов + `durationMs`) без дублирования, `DraftJudge.winnerAngleId`, `AbortSignal`/Stale Sweep; вынос 8 хардкод-промптов + `PromptRevision` (`activeRevisionId`, `contentHash`, `baseVersion`, `switchEvents`, `MAX+1`), `PipelineRun.promptSnapshot` (удаление `PromptFileUsage`), индексы и серверные агрегации. |
 | `System/Learning/plan/00-BeforeLearning/BeforeLearningNavigationPlan.md` | 📋 План не реализован | — (навигатор и требования реализации для агентов; кода нет) | Парный навигатор реализации Этапа 0 (`BeforeLearning`, 25.12.2026): карта затрагиваемых файлов по трекам (Трек 0/1/2 + стыковка), ссылка на `PROJECT_MAP.md` и `DB_MIGRATIONS.md`, сквозные flow без готового кода, правила переиспользования FSD, организация типов/конфигов/комментариев и минимальный чек-лист тестирования. |
-| `System/Learning/plan/01-FrontendSplitAndAuth/FrontendSplitAndAuthPlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 1 (25.12.2026): разделение фронтенда на Dev (`/dev`, `/dev/compare`) и User Studio (3 вкладки: `Посты`, `Статистика`, `Самообучение`), вход по паролям `.env` (задел под инвайт-коды), cookie-режим с авто-редиректом, мини-профиль с правами и переключателем `User ⇄ Dev`, серверная защита Dev API. |
+| `System/Learning/plan/01-FrontendSplitAndAuth/FrontendSplitAndAuthPlan.md` | ✅ Реализован (25.12.2026) | — (контур-сплит на мок-данных: этапы 2/3/5 подключают реальные данные и удаляют `src/features/studio/mocks/`) | Этап 1 (25.12.2026): разделение фронтенда на Dev (`/dev`, `/dev/compare`) и User Studio (`/studio/stats`, `/studio/posts`, `/studio/learning` на мок-данных), вход по паролям `.env` (`USER_ACCESS_PASSWORD`, `DEV_ACCESS_PASSWORD`, `SESSION_SECRET`), подписанная HttpOnly-cookie на 30 дней, `src/proxy.ts` + `requireDevSession()` на Dev API, cookie `cf_mode` с авто-редиректом, мини-профиль с правами и переключателем `User ⇄ Dev`, `ThemeToggle` в `src/shared/components/`. |
 | `System/Learning/plan/02-Statistics/StatisticsPlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 2 (25.12.2026): полная система статистики (первая живая вкладка User Studio) — 5 живых блоков (FinOps/скорость/прогноз недели ×21, надёжность и падения по шагам, качество чекеров/углов `DraftJudge`/версий промптов, запас чанков, реестр прогонов) + 2 зарезервированных блока под метрики копирайтера и самообучения. |
 | `System/Learning/plan/03-EditorialWorkspace/EditorialWorkspacePlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 3 (25.12.2026): рабочее место копирайтера (вкладка «Посты») — недельные сеты ×3 (в т.ч. мульти-модельные `Base/Gemini/ClaudeHub`), слепое сравнение, полное ранжирование 1-е/2-е/3-е место, кнопка «Все 3 не подходят» с причиной, редактор карточки, запись `Post.final`, зональный diff (`ending` и др.), детекция отмен правок перегенератора и формирование `Episode`. |
 | `System/Learning/plan/04-DepletionAndCron/DepletionAndCronPlan.md` | 📋 План не реализован | — (план архитектуры и потоков данных; кода нет) | Этап 4 (25.12.2026): двухфазный учёт износа чанков через staging-таблицу предварительных списаний (`ChunkDepletionLedger`: `pending → committed` для 1-го места / `reverted` для 2–3-го и брака) и идемпотентный недельный крон 7×3 с чередованием пилларов по дням и близкими якорями внутри сета. |
