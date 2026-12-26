@@ -65,9 +65,12 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   }
 }
 
-export async function fetchRunsList(opts: { signal?: AbortSignal } = {}): Promise<RunsListPage> {
+const DEFAULT_RUNS_LIMIT = 100;
+
+export async function fetchRunsList(opts: { signal?: AbortSignal; limit?: number } = {}): Promise<RunsListPage> {
+  const limit = opts.limit ?? DEFAULT_RUNS_LIMIT;
   const body = await withRetry(
-    () => fetchJson<{ runs?: RunListItem[]; total?: number }>("/api/runs", opts.signal),
+    () => fetchJson<{ runs?: RunListItem[]; total?: number }>(`/api/runs?limit=${limit}`, opts.signal),
     {
       attempts: RETRY_DEFAULTS.attempts,
       backoffMs: RETRY_DEFAULTS.backoffMs,

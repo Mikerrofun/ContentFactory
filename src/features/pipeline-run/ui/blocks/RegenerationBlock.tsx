@@ -146,7 +146,7 @@ export function RegenerationBlock({
               Перегенерированный текст
             </div>
             <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words bg-primary-softer/25 px-3 py-2.5 font-display text-[13px] leading-relaxed text-ink">
-              {data.regeneratedText ?? (data.status === "failed" ? "Перегенерация не применилась (используется исходный текст G7)" : "—")}
+              {data.regeneratedText ?? (data.status === "failed" ? "Перегенерация завершилась с ошибкой — прогон остановлен" : "—")}
             </pre>
           </div>
         </div>

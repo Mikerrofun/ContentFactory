@@ -290,6 +290,23 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
 
     emitStep({ step, status: "started" });
     let result: CheckerResult | null = null;
+    let costRecorded = false;
+    const persistCheckerCost = async () => {
+      if (costRecorded) return;
+      const combinedModel =
+        result?.model || (modelA || modelB ? `${modelA ?? "—"} + ${modelB ?? "—"}` : null);
+      const checkerEntryCost: StepCostEntry = {
+        cost: Math.max(totalCost, result?.cost ?? 0),
+        model: combinedModel,
+        fallback: Boolean(result?.fallback || usedFallback),
+        attempts: Math.max(attempts, result?.attempts ?? 0),
+        durationMs: Date.now() - startedAt,
+      };
+      if (checkerEntryCost.cost > 0 || (checkerEntryCost.attempts ?? 0) > 0 || result) {
+        costRecorded = true;
+        await recordSubCost(step, checkerEntryCost).catch(() => {});
+      }
+    };
     try {
       result = await withStepDeadline(
         step,
@@ -301,27 +318,18 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       const entry = toEntry(result);
       completedChecks.push(entry);
       await enqueueWrite({ checks: [...completedChecks] });
+      await persistCheckerCost();
       emitStep({ step, status: "done" });
       return entry;
     } catch (e) {
       groupCtrl.abort();
       const message = (e as Error).message;
+      await persistCheckerCost();
       emitStep({ step, status: "error", error: message });
       throw e;
     } finally {
-      // Фиксируем плоскую стоимость чекера (включая частичную при падении/отмене) атомарным JSONB-merge, без slots.
-      const combinedModel =
-        result?.model || (modelA || modelB ? `${modelA ?? "—"} + ${modelB ?? "—"}` : null);
-      const checkerEntryCost: StepCostEntry = {
-        cost: Math.max(totalCost, result?.cost ?? 0),
-        model: combinedModel,
-        fallback: Boolean(result?.fallback || usedFallback),
-        attempts: Math.max(attempts, result?.attempts ?? 0),
-        durationMs: Date.now() - startedAt,
-      };
-      if (checkerEntryCost.cost > 0 || (checkerEntryCost.attempts ?? 0) > 0 || result) {
-        await recordSubCost(step, checkerEntryCost).catch(() => {});
-      }
+      // Страховка на случай отмены/неожиданного выхода: фиксируем плоскую стоимость чекера без slots.
+      await persistCheckerCost();
     }
   };
 

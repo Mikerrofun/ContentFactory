@@ -147,10 +147,12 @@ export function mergeEntryIntoSubSteps(
     const step = check.checkerId as ValidationStepId;
     if (!(step in next)) continue;
     const prev = next[step];
+    const nextCheck =
+      prev.check && (prev.check.cost != null || check.cost == null) ? prev.check : check;
     next[step] = {
       ...prev,
       status: prev.status === "error" ? "error" : "done",
-      check: prev.check ?? check,
+      check: nextCheck,
       model: prev.model ?? check.model,
       cost: prev.cost ?? check.cost,
       promptVersion: prev.promptVersion ?? check.promptVersion,
@@ -158,10 +160,14 @@ export function mergeEntryIntoSubSteps(
   }
   if (entry.summary) {
     const prev = next.synthesizer;
+    const nextSummary =
+      prev.summary && (prev.summary.cost != null || entry.summary.cost == null)
+        ? prev.summary
+        : entry.summary;
     next.synthesizer = {
       ...prev,
       status: prev.status === "error" ? "error" : "done",
-      summary: prev.summary ?? entry.summary,
+      summary: nextSummary,
       model: prev.model ?? entry.summary.model,
       cost: prev.cost ?? entry.summary.cost,
       promptVersion: prev.promptVersion ?? entry.summary.promptVersion,
