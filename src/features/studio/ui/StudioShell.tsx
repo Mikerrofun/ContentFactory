@@ -3,13 +3,15 @@
 // контент и нижняя панель-свитчер.
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { MotionConfig } from "motion/react";
+import { usePathname } from "next/navigation";
+import { MotionConfig, motion } from "motion/react";
 import { Feather } from "lucide-react";
 import { ThemeToggle } from "@/shared/components/ThemeToggle";
 import { MiniProfile } from "@/features/auth/ui/MiniProfile";
 import { StudioDock } from "./StudioDock";
 
 export function StudioShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex min-h-screen flex-col">
@@ -38,7 +40,16 @@ export function StudioShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-32 pt-6 md:px-6 md:pt-9">{children}</main>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-32 pt-6 md:px-6 md:pt-9">
+          <motion.div
+            key={pathname}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {children}
+          </motion.div>
+        </main>
 
         <StudioDock />
       </div>

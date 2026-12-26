@@ -15,13 +15,21 @@ import type {
   TitleData,
   TraceStage,
   ValidationData,
+  ValidationStepId,
+  ValidationSubStepView,
 } from "./types";
-import { STEP_ORDER } from "../config";
+import { STEP_ORDER, VALIDATION_STEP_ORDER } from "../config";
 import { normalizeEntry } from "../api/validation";
 import { normalizeRegeneration } from "../api/regeneration";
 import { normalizePunctuation } from "../api/punctuation";
 import { applyPunctuationEdits } from "@/shared/lib/punctuation/apply-edits";
-import { flattenStepCosts, LEGACY_ALL_COST_STEPS } from "@/shared/lib/costs";
+import { flattenStepCosts, LEGACY_ALL_COST_STEPS, VALIDATION_COST_STEPS } from "@/shared/lib/costs";
+import {
+  normalizeStepErrors,
+  type PipelineErrorStep,
+  type StepErrorEntry,
+  type ValidationErrorStep,
+} from "@/shared/lib/step-errors";
 import { emptySubSteps, mergeEntryIntoSubSteps } from "./validation-steps";
 
 // Зеркало RunFromDbPayload из server/run-from-db.ts (фронт бэкенд не импортирует).
@@ -36,8 +44,11 @@ export interface RunFromDb {
   finalTitle?: string | null;
   finalBody?: string | null;
   error: string | null;
+  stepErrors?: unknown;
   costs: unknown;
+  promptSnapshot?: unknown;
   durationMs?: number | null;
+  finishedAt?: string | null;
   createdAt: string;
   anchor: { id: string; type: string; topic: string | null } | null;
   bundle: {
@@ -71,6 +82,8 @@ export interface RunFromDb {
     promptFiles: Array<{ name: string; version: string }>;
     draftJudge: {
       winnerLabel: string;
+      winnerAngleId?: string | null;
+      winnerInstruction?: string | null;
       promptFileVersion: string;
       drafts: unknown;
       steps: Array<{
@@ -88,6 +101,7 @@ export interface RunFromDb {
     verdict: string | null;
     summary: unknown;
     costs?: unknown;
+    durationMs?: number | null;
     error?: string | null;
     stepErrors?: unknown;
   } | null;
@@ -236,6 +250,29 @@ function lastAnalysisEntry(analysis: unknown): unknown {
   return analysis[analysis.length - 1] ?? null;
 }
 
+// ValidationRun.stepErrors → подэтапы: упавший подэтап без результата становится
+// error с текстом причины; успешные (done) подэтапы не трогаем — их ошибки были ретраями.
+function applyValidationErrors(
+  subSteps: Record<ValidationStepId, ValidationSubStepView>,
+  raw: unknown,
+): Record<ValidationStepId, ValidationSubStepView> {
+  const errors = normalizeStepErrors<ValidationErrorStep>(raw);
+  if (errors.length === 0) return subSteps;
+  const next = { ...subSteps };
+  for (const err of errors) {
+    const stepId = err.step as ValidationStepId;
+    const prev = next[stepId];
+    if (!prev || prev.status === "done") continue;
+    next[stepId] = {
+      ...prev,
+      status: "error",
+      error: prev.error ?? err.message,
+      model: prev.model ?? err.model ?? null,
+    };
+  }
+  return next;
+}
+
 const POST_CLEANED_STATUSES = new Set(["cleaned", "drafted", "judged", "titled", "done"]);
 
 function isCleanedDone(post: RunFromDb["post"]): boolean {
@@ -247,11 +284,26 @@ function normalizeValidation(raw: RunFromDb["validation"]): ValidationData | nul
   if (!raw) return null;
   const entry = normalizeEntry(lastAnalysisEntry(raw.analysis), raw.checks, raw.verdict, raw.summary, raw.costs);
   const error = typeof raw.error === "string" && raw.error.trim() ? raw.error.trim() : null;
-  if (!entry && !error) return null;
-  const subSteps = entry ? mergeEntryIntoSubSteps(emptySubSteps(), entry) : emptySubSteps();
-  if (error && !entry?.passport) {
-    subSteps.analyst = { ...subSteps.analyst, status: "error", error };
+  const stepErrors = normalizeStepErrors<ValidationErrorStep>(raw.stepErrors);
+  // Валидация могла упасть до записи analysis/checks — строка в БД всё равно есть,
+  // и причину (error или stepErrors) нужно показать в блоке.
+  if (!entry && stepErrors.length === 0 && !error) return null;
+  const base = entry ? mergeEntryIntoSubSteps(emptySubSteps(), entry) : emptySubSteps();
+  const subSteps = applyValidationErrors(base, raw.stepErrors);
+  // Ошибка без паспорта должна быть видна на подэтапе аналитика, даже если stepErrors
+  // не содержит записи (старые строки БД).
+  if (error && !entry?.passport && subSteps.analyst.status !== "error") {
+    subSteps.analyst = { ...subSteps.analyst, status: "error", error: subSteps.analyst.error ?? error };
   }
+  // Цена подэтапа есть в ValidationRun.costs даже у упавшей валидации без analysis.
+  const stepCosts = flattenStepCosts(raw.costs, VALIDATION_COST_STEPS);
+  for (const stepId of VALIDATION_STEP_ORDER) {
+    const sub = subSteps[stepId];
+    if (sub.cost === null && stepCosts[stepId] !== undefined) {
+      subSteps[stepId] = { ...sub, cost: stepCosts[stepId] };
+    }
+  }
+  const hasStepError = Object.values(subSteps).some((s) => s.status === "error");
   return {
     model: entry?.model ?? null,
     cost: entry?.cost ?? null,
@@ -266,7 +318,25 @@ function normalizeValidation(raw: RunFromDb["validation"]): ValidationData | nul
     fetchState: "loaded",
     fetchError: null,
     subSteps,
+    // Строка валидации без единого результата и с ошибкой — это упавший шаг.
+    failed: Boolean(error) || (!entry && hasStepError),
   };
+}
+
+// PipelineRun.stepErrors → статусы шагов: фатальная ошибка шага, у которого в БД
+// ничего не сохранилось, должна выглядеть ошибкой, а не «ожиданием».
+function applyPipelineStepErrors(
+  stepStatus: Record<StepId, StepStatus>,
+  raw: unknown,
+): StepErrorEntry[] {
+  const errors = normalizeStepErrors<PipelineErrorStep>(raw);
+  const known = new Set<string>(STEP_ORDER);
+  for (const err of errors) {
+    if (!err.fatal || !known.has(err.step)) continue;
+    const stepId = err.step as StepId;
+    if (stepStatus[stepId] === "pending") stepStatus[stepId] = "error";
+  }
+  return errors;
 }
 
 const PILLARS: Pillar[] = ["PROOF", "METHOD", "TRUST", "HUMAN"];
@@ -325,6 +395,8 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
     steps.drafts = { legend: deriveLegend(drafts), drafts } satisfies DraftsData;
     steps.judge = {
       winnerLabel: raw.post.draftJudge.winnerLabel,
+      winnerAngleId: raw.post.draftJudge.winnerAngleId ?? null,
+      winnerInstruction: raw.post.draftJudge.winnerInstruction ?? null,
       promptFileVersion: raw.post.draftJudge.promptFileVersion,
       steps: raw.post.draftJudge.steps,
     } satisfies JudgeData;
@@ -335,7 +407,7 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
   const validation = normalizeValidation(raw.validation);
   if (validation) steps.validation = validation;
   stepStatus.validation = validation
-    ? validation.error
+    ? validation.error || validation.failed
       ? "error"
       : "done"
     : failed
@@ -400,6 +472,7 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
   for (const stepId of STEP_ORDER) {
     if (!stepStatus[stepId]) stepStatus[stepId] = "pending";
   }
+  applyPipelineStepErrors(stepStatus, raw.stepErrors);
 
   return {
     state: {
@@ -472,6 +545,8 @@ export function runFromDbToLoaded(raw: RunFromDb): RunState {
     steps.drafts = { legend: deriveLegend(drafts), drafts } satisfies DraftsData;
     steps.judge = {
       winnerLabel: raw.post.draftJudge.winnerLabel,
+      winnerAngleId: raw.post.draftJudge.winnerAngleId ?? null,
+      winnerInstruction: raw.post.draftJudge.winnerInstruction ?? null,
       promptFileVersion: raw.post.draftJudge.promptFileVersion,
       steps: raw.post.draftJudge.steps,
     } satisfies JudgeData;
@@ -483,7 +558,7 @@ export function runFromDbToLoaded(raw: RunFromDb): RunState {
   const validation = normalizeValidation(raw.validation);
   if (validation) steps.validation = validation;
   if (validation) {
-    stepStatus.validation = validation.error
+    stepStatus.validation = validation.error || validation.failed
       ? "error"
       : validation.verdict !== null || !isRunning
         ? "done"
@@ -545,6 +620,7 @@ export function runFromDbToLoaded(raw: RunFromDb): RunState {
   for (const stepId of STEP_ORDER) {
     if (!stepStatus[stepId]) stepStatus[stepId] = "pending";
   }
+  const pipelineErrors = applyPipelineStepErrors(stepStatus, raw.stepErrors);
 
   // Для ещё выполняющегося прогона (синхронизация после F5) подсвечиваем текущий шаг как active,
   // чтобы было видно, на каком этапе пайплайн сейчас, а все готовые шаги оставались кликабельны.
@@ -576,6 +652,11 @@ export function runFromDbToLoaded(raw: RunFromDb): RunState {
       dbStatus: raw.status,
       promptDraft: raw.post?.promptDraft ?? null,
       prompt: raw.post?.prompt ?? null,
+      source: raw.source ?? null,
+      modelProfile: raw.modelProfile ?? null,
+      durationMs: raw.durationMs ?? null,
+      finishedAt: raw.finishedAt ?? null,
+      stepErrors: pipelineErrors,
     },
   };
 }

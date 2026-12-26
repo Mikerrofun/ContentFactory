@@ -3,15 +3,26 @@
 import { RetryableError, RETRY_DEFAULTS, isRetryableStatus, withRetry } from "@/shared/lib/net/with-retry";
 import type { RunFromDb } from "../model/from-db";
 
+// Зеркало PipelineRunListItem из features/analytics (GET /api/runs): costs уже
+// совмещены с ValidationRun.costs, добавлены source/modelProfile/finalTitle/durationMs.
 export interface RunListItem {
   id: string;
+  source: string;
+  modelProfile: string | null;
   type: string;
   anchorId: string | null;
   topic: string | null;
   status: string;
+  finalTitle: string | null;
+  durationMs: number | null;
   costs: unknown;
   createdAt: string;
   anchor: { id: string; type: string; topic: string | null } | null;
+}
+
+export interface RunsListPage {
+  runs: RunListItem[];
+  total: number;
 }
 
 const ATTEMPT_TIMEOUT_MS = 60_000;
@@ -56,17 +67,19 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 
 const DEFAULT_RUNS_LIMIT = 100;
 
-export async function fetchRunsList(opts: { signal?: AbortSignal; limit?: number } = {}): Promise<RunListItem[]> {
+export async function fetchRunsList(opts: { signal?: AbortSignal; limit?: number } = {}): Promise<RunsListPage> {
   const limit = opts.limit ?? DEFAULT_RUNS_LIMIT;
   const body = await withRetry(
-    () => fetchJson<{ runs?: RunListItem[] }>(`/api/runs?limit=${limit}`, opts.signal),
+    () => fetchJson<{ runs?: RunListItem[]; total?: number }>(`/api/runs?limit=${limit}`, opts.signal),
     {
       attempts: RETRY_DEFAULTS.attempts,
       backoffMs: RETRY_DEFAULTS.backoffMs,
       signal: opts.signal,
     },
   );
-  return Array.isArray(body.runs) ? body.runs : [];
+  const runs = Array.isArray(body.runs) ? body.runs : [];
+  const total = typeof body.total === "number" && Number.isFinite(body.total) ? body.total : runs.length;
+  return { runs, total };
 }
 
 export async function fetchRunFromDb(id: string, opts: { signal?: AbortSignal } = {}): Promise<RunFromDb> {

@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Info, X } from "lucide-react";
-import type { ExpandedState, RunState, StepId } from "../model/types";
+import { ChevronRight, Info, X } from "lucide-react";
+import type { ExpandedState, LoadedRunMeta, RunState, StepId } from "../model/types";
 import { formatCost, MODE_LABELS, STEP_ORDER, sumStepCosts } from "../config";
 import { expandRun } from "../model/store";
 import { emptyValidationData } from "../model/validation-steps";
@@ -22,7 +22,7 @@ import { RegenerationBlock } from "./blocks/RegenerationBlock";
 import { PunctuationBlock } from "./blocks/PunctuationBlock";
 import { FinalBlock } from "./blocks/FinalBlock";
 import { CleanedFromDbBlock } from "./compare/CleanedFromDbBlock";
-import { dbStatusMeta, formatRunDate } from "./compare/db-status";
+import { dbStatusMeta, formatDurationMs, formatRunDate } from "./compare/db-status";
 
 function renderBody(run: RunState, stepId: StepId) {
   switch (stepId) {
@@ -111,6 +111,32 @@ function ErrorBanner({ message }: { message: string }) {
   );
 }
 
+// Журнал ошибок шагов из PipelineRun.stepErrors — свёрнут, чтобы не шуметь в шапке.
+function LoadedStepErrors({ errors }: { errors: LoadedRunMeta["stepErrors"] }) {
+  return (
+    <details className="border-b border-warning/25 bg-warning-soft/70">
+      <summary className="flex cursor-pointer items-center gap-2 px-4 py-2 text-[11px] font-medium text-warning">
+        <ChevronRight size={12} strokeWidth={2} className="chev" aria-hidden="true" />
+        журнал ошибок шагов · {errors.length}
+      </summary>
+      <ul className="max-h-52 space-y-1 overflow-auto px-4 pb-3 text-[11px] leading-relaxed text-ink-2">
+        {errors.map((err, i) => (
+          <li key={`${err.step}-${err.at}-${i}`} className="break-words">
+            <span className="font-mono font-semibold text-ink">{err.step}</span>
+            <span className={err.fatal ? "ml-1.5 text-error" : "ml-1.5 text-warning"}>
+              {err.fatal ? "fatal" : "retry"}
+            </span>
+            {typeof err.attempts === "number" ? (
+              <span className="ml-1.5 text-ink-3">· попыток: {err.attempts}</span>
+            ) : null}
+            <span className="block text-ink-2">{err.message}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function RunCard({
   run,
   expanded,
@@ -153,8 +179,13 @@ export function RunCard({
                 <>
                   <Badge tone="blue">{run.pillar}</Badge>
                   <Badge tone="neutral">{run.anchorId ?? "—"}</Badge>
+                  {loaded.source && loaded.source !== "dev" ? (
+                    <Badge tone="violet">{loaded.source}</Badge>
+                  ) : null}
+                  {loaded.modelProfile ? <Badge tone="neutral">{loaded.modelProfile}</Badge> : null}
                   <span className="text-[10px] tabular-nums text-ink-3">
                     из БД · {formatRunDate(loaded.createdAt)}
+                    {formatDurationMs(loaded.durationMs) ? ` · ${formatDurationMs(loaded.durationMs)}` : ""}
                   </span>
                 </>
               ) : (
@@ -198,6 +229,7 @@ export function RunCard({
       </div>
 
       {run.error ? <ErrorBanner message={run.error} /> : null}
+      {loaded && loaded.stepErrors.length > 0 ? <LoadedStepErrors errors={loaded.stepErrors} /> : null}
 
       <div className="space-y-2 p-3">
         {STEP_ORDER.map((stepId) => (

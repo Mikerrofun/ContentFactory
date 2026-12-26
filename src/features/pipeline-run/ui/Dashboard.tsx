@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { MotionConfig } from "motion/react";
+import { MotionConfig, motion } from "motion/react";
 import { Database, Download, Feather, Trash2 } from "lucide-react";
 import type { StepId } from "../model/types";
 import { formatCost, formatRunsCount, sumStepCosts } from "../config";
@@ -195,7 +195,12 @@ export function Dashboard() {
         </div>
       </header>
 
-      <div className="mx-auto w-full max-w-[1600px] flex-1 space-y-5 p-4 md:p-6">
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+        className="mx-auto w-full max-w-[1600px] flex-1 space-y-5 p-4 md:p-6"
+      >
         <RunLauncher onStreamClosed={(runIds) => markRunningAsError("поток закрыт (прогон прерван)", runIds)} />
 
         <RunGrid
@@ -205,7 +210,7 @@ export function Dashboard() {
           onRemove={handleRemove}
           onLoadRuns={() => setLoadOpen(true)}
         />
-      </div>
+      </motion.div>
 
       {loadOpen ? <LoadRunsDialog onClose={() => setLoadOpen(false)} /> : null}
     </div>

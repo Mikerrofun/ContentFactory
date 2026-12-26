@@ -1,4 +1,5 @@
 import type { ModelProfileId } from "@/config/model-profiles";
+import type { StepErrorEntry } from "@/shared/lib/step-errors";
 export type ModelProfile = ModelProfileId;
 export type RunMode = "exact" | "random" | "batch";
 export type Pillar = "PROOF" | "METHOD" | "TRUST" | "HUMAN";
@@ -116,6 +117,9 @@ export interface JudgeData {
   winnerLabel: string;
   promptFileVersion: string;
   steps: JudgeStepView[];
+  // В БД судья сохраняет угол и инструкцию победившего драфта; в живом SSE их нет.
+  winnerAngleId?: string | null;
+  winnerInstruction?: string | null;
 }
 
 export interface TitleData {
@@ -309,6 +313,8 @@ export interface ValidationData {
   cost: number | null;
   hasPassport: boolean;
   error: string | null;
+  // Валидация упала целиком (нет результата, но есть error/stepErrors в БД).
+  failed?: boolean;
   // Паспорт подгружается GET'ом по pipelineRunId; до загрузки — null + fetchState=loading.
   passport: PassportView | null;
   // Все чекеры из ValidationRun.checks; не дублируются в SSE.
@@ -428,12 +434,18 @@ export type StepDataMap = {
 };
 
 // Метаданные прогона, подгруженного из БД (кнопка «Загрузить из БД»):
-// дата и статус для шапки карточки + промпты G1/G2 (дифф-блоки cleaner в БД не хранятся).
+// дата, статус, источник/профиль/длительность для шапки карточки + промпты G1/G2
+// (дифф-блоки cleaner в БД не хранятся) + журнал ошибок шагов пайплайна.
 export interface LoadedRunMeta {
   createdAt: string;
   dbStatus: string;
   promptDraft: string | null;
   prompt: string | null;
+  source: string | null;
+  modelProfile: string | null;
+  durationMs: number | null;
+  finishedAt: string | null;
+  stepErrors: StepErrorEntry[];
 }
 
 export interface RunState {

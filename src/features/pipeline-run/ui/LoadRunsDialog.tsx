@@ -10,7 +10,7 @@ import { runFromDbToLoaded } from "../model/from-db";
 import { addLoadedRuns, getSnapshot, subscribe } from "../model/store";
 import { formatCost, pluralizeRu, sumStepCosts } from "../config";
 import { Badge } from "./common/Badge";
-import { dbStatusMeta, formatRunDate } from "./compare/db-status";
+import { dbStatusMeta, formatDurationMs, formatRunDate } from "./compare/db-status";
 import { cn } from "@/shared/lib/utils";
 
 const MAX_PARALLEL = 3;
@@ -24,6 +24,7 @@ export function LoadRunsDialog({ onClose }: { onClose: () => void }) {
   const onScreenIds = new Set(Object.keys(snapshot.runs));
 
   const [runs, setRuns] = useState<RunListItem[]>([]);
+  const [total, setTotal] = useState(0);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [listError, setListError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
@@ -53,9 +54,10 @@ export function LoadRunsDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const ctrl = new AbortController();
     fetchRunsList({ signal: ctrl.signal })
-      .then((list) => {
+      .then(({ runs: list, total: count }) => {
         if (ctrl.signal.aborted) return;
         setRuns(list);
+        setTotal(count);
         setStatus("ready");
         setListError(null);
       })
@@ -169,7 +171,7 @@ export function LoadRunsDialog({ onClose }: { onClose: () => void }) {
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
           <p className="min-w-0 text-[11px] text-ink-3">
             {status === "ready"
-              ? `Прогонов в БД: ${runs.length}${selected.length > 0 ? ` · выбрано ${selected.length}` : ""}`
+              ? `Прогонов в БД: ${total}${total > runs.length ? ` · показано ${runs.length}` : ""}${selected.length > 0 ? ` · выбрано ${selected.length}` : ""}`
               : "Список прогонов из БД"}
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -257,13 +259,23 @@ export function LoadRunsDialog({ onClose }: { onClose: () => void }) {
                             <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", st.dot)} />
                             {st.label}
                           </span>
+                          {run.source && run.source !== "dev" ? <Badge tone="violet">{run.source}</Badge> : null}
+                          {run.modelProfile ? <Badge tone="neutral">{run.modelProfile}</Badge> : null}
                           {onScreen ? <Badge tone="neutral">на экране</Badge> : null}
                         </span>
+                        {run.finalTitle?.trim() ? (
+                          <span
+                            className="mt-0.5 block truncate text-[11px] font-medium text-ink"
+                            title={run.finalTitle}
+                          >
+                            {run.finalTitle}
+                          </span>
+                        ) : null}
                         <span className="mt-0.5 block truncate text-[11px] text-ink-2">
                           якорь: <span className="font-mono">{run.anchorId ?? "—"}</span>
                           {anchorLabel && anchorLabel !== run.anchorId ? ` · ${anchorLabel}` : ""}
                         </span>
-                        {run.topic?.trim() ? (
+                        {run.topic?.trim() && run.topic.trim() !== run.finalTitle?.trim() ? (
                           <span className="mt-0.5 block truncate text-[10px] text-ink-3" title={run.topic}>
                             {run.topic}
                           </span>
@@ -274,6 +286,11 @@ export function LoadRunsDialog({ onClose }: { onClose: () => void }) {
                         <span className="text-[11px] font-semibold tabular-nums text-primary">
                           {formatCost(sumStepCosts(run.costs as Partial<Record<string, number>> | null))}
                         </span>
+                        {formatDurationMs(run.durationMs) ? (
+                          <span className="text-[10px] tabular-nums text-ink-3">
+                            {formatDurationMs(run.durationMs)}
+                          </span>
+                        ) : null}
                       </span>
                     </label>
                   </li>
