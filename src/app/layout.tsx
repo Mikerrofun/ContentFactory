@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Spectral } from "next/font/google";
+import { ContourTransitionProvider } from "@/shared/components/ContourTransition";
 import "./globals.css";
 
 const inter = Inter({
@@ -35,7 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-        {children}
+        <ContourTransitionProvider>{children}</ContourTransitionProvider>
       </body>
     </html>
   );

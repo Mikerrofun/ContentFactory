@@ -35,7 +35,8 @@
     "test:regeneration": "node --import tsx --test src/features/regeneration/__tests__/*.test.ts",
     "test:punctuation": "node --import tsx --test src/features/punctuation/__tests__/*.test.ts",
     "prompts:export": "tsx src/features/prompts/scripts/export-prompts.ts",
-    "describe:best": "tsx src/features/validation/scripts/describe-best.ts"
+    "describe:best": "tsx src/features/validation/scripts/describe-best.ts",
+    "test:pipeline-run": "node --import tsx --test src/features/pipeline-run/__tests__/*.test.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.123",

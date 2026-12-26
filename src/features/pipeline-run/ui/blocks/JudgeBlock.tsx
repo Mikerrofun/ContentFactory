@@ -90,7 +90,15 @@ export function JudgeBlock({ data }: { data: JudgeData }) {
       <div className="flex flex-wrap items-center gap-1.5 px-4">
         <Badge tone="neutral">судья слепой (t/угол не видит)</Badge>
         <Badge tone="violet">правила v{data.promptFileVersion}</Badge>
+        {data.winnerAngleId ? <Badge tone="green">угол победителя: {data.winnerAngleId}</Badge> : null}
       </div>
+
+      {data.winnerInstruction ? (
+        <div className="mx-4 rounded-lg border border-line bg-primary-softer/60 px-3 py-2 text-[11px] leading-relaxed text-ink-2">
+          <span className="font-semibold text-ink">Инструкция победителя: </span>
+          {data.winnerInstruction}
+        </div>
+      ) : null}
 
       <div className="space-y-3 px-4">
         {data.steps.map((s, i) => (

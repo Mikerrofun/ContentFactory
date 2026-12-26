@@ -47,7 +47,7 @@ export function ComparePicker() {
   useEffect(() => {
     const ctrl = new AbortController();
     fetchRunsList({ signal: ctrl.signal })
-      .then((list) => {
+      .then(({ runs: list }) => {
         if (ctrl.signal.aborted) return;
         setRuns(list);
         setStatus("ready");
