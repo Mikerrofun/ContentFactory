@@ -24,9 +24,12 @@ export const SECTION_HEADERS: Record<string, string> = {
   "09": "output",
 };
 
+export const BODY_BASE_PROMPT_FILE = "Body_Base_Prompt";
+
 // source-id → имена файлов в БД (PromptGenerationsFiles.name).
+// Body_Base_Prompt хранит и секцию 00 (## role), и секцию 09 (## output) в одном файле.
 export const SECTION_SOURCES: Record<string, string[]> = {
-  "00": [],
+  "00": [BODY_BASE_PROMPT_FILE],
   "01": [],
   "02": ["GUARDRAILS", "LESSONS", "humanizer", "anti_markers"],
   "03": ["VOICE", "VOICE_FINGERPRINT"],

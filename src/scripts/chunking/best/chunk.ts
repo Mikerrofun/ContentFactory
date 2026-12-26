@@ -7,7 +7,6 @@ import {
   SOURCE_BEST,
   HEADER_RE,
   BODY_MARKER_RE,
-  FORMAT_LABEL_RE,
   PLACEHOLDER_RE,
   PILLAR_VALUES,
 } from "./config";
@@ -122,27 +121,12 @@ export function pillarForBlock(block: string): string {
   return extractPillar(block) ?? "HUMAN";
 }
 
-// format: значение строки `Формат:` (или следующей, если пусто). Плейсхолдер → null.
-function extractFormat(block: string): string | null {
-  const lines = block.split("\n");
-  for (let i = 0; i < lines.length; i += 1) {
-    const m = lines[i].match(FORMAT_LABEL_RE);
-    if (!m) continue;
-    let val = (m[1] ?? "").trim();
-    if (!val && i + 1 < lines.length) val = lines[i + 1].trim();
-    if (!val || PLACEHOLDER_RE.test(val)) return null;
-    return val;
-  }
-  return null;
-}
-
 function toChunk(post: RawPost, id: string): BestChunk {
   return {
     id,
     type: "best",
     text: post.block,
     pillar: pillarForBlock(post.block),
-    format: extractFormat(post.block),
     sourcePath: SOURCE_BEST,
     sScheme: null,
     closingType: null,

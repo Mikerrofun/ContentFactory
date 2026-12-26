@@ -25,7 +25,7 @@ function bundle(): BundleResult {
     composition: { anchor: 1, knowledge: 0, case: 0, fact: 0, best: 0, swipe: 0, audience: 0 },
     counters: { recallCore: 0, recallSpices: 0, union: 0, dedup: 0, gate: 0, mmr: 0, rerankOut: 0, context: 0 },
     truncated: false,
-    anchor: { id: "A", profile: { id: "A", type: "knowledge", text: "t", topic: "тема", pillars: [], sScheme: null, closingType: null, format: "A", fearClosed: [], markers: null, emotion: null, depletion: 0, embedding: null, factEmbeddings: null } },
+    anchor: { id: "A", profile: { id: "A", type: "knowledge", text: "t", topic: "тема", pillars: [], sScheme: null, closingType: null, fearClosed: [], markers: null, emotion: null, depletion: 0, embedding: null, factEmbeddings: null } },
     proxy: { typeCoverage: 0, perType: { knowledge: 0, case: 0, fact: 0, best: 0, swipe: 0, audience: 0 }, nearDupSurvived: 0, paragraphDupSurvived: 0 },
   };
 }
@@ -46,20 +46,29 @@ function baseDeps(): PipelineDeps {
   };
 }
 
-test("runPipeline: runValidation бросает -> результат G7 и done сохранены, failed нет", async () => {
+test("runPipeline: runValidation бросает -> Вариант А строгости: run=failed без дублирования деталей в PipelineRun.stepErrors", async () => {
   const events: PipelineEvent[] = [];
-  let failedStatus: string | null = null;
-  const out = await runPipeline("PROOF", {
-    ...baseDeps(),
-    updateRun: async (_id, patch) => { if (patch.status === "failed") failedStatus = patch.error ?? null; },
-    recordCost: async () => {},
-    runValidation: async () => { throw new Error("analyst boom"); },
-    onEvent: (evt) => { events.push(evt); },
-  });
-  assert.equal(out.result.body, "Тело поста");
-  assert.equal(failedStatus, null);
-  assert.equal(events.some((e) => e.type === "done"), true);
-  assert.equal(events.some((e) => e.type === "error"), false);
+  let failedError: string | null = null;
+  let failedStepErrors: unknown = undefined;
+  await assert.rejects(
+    runPipeline("PROOF", {
+      ...baseDeps(),
+      updateRun: async (_id, patch) => {
+        if (patch.status === "failed") {
+          failedError = patch.error ?? null;
+          failedStepErrors = patch.stepErrors;
+        }
+      },
+      recordCost: async () => {},
+      runValidation: async () => { throw new Error("analyst boom"); },
+      onEvent: (evt) => { events.push(evt); },
+    }),
+    /analyst boom/,
+  );
+  assert.equal(failedError, "[validation] analyst boom");
+  assert.equal(failedStepErrors, null, "ошибки валидации не должны дублироваться в PipelineRun.stepErrors");
+  assert.equal(events.some((e) => e.type === "done"), false);
+  assert.equal(events.some((e) => e.type === "error"), true);
   const validated = events.find((e) => e.type === "validated");
   assert.ok(validated);
   if (validated.type === "validated") {

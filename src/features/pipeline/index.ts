@@ -1,4 +1,7 @@
-// Оркестратор прогона: PipelineRun → retrieve → eval → Generation → Validation → Regeneration → Punctuation → title.
+// Оркестратор прогона (11 шагов):
+// warmup prompt-cache → PipelineRun(promptSnapshot/source/modelProfile) → retrieve → eval → Generation
+// → Validation (автономный ValidationRun, Вариант А) → Regeneration (Вариант А) → Punctuation (нефатальный)
+// → Title → финализация PipelineRun(finalTitle, finalBody, durationMs, finishedAt).
 import "dotenv/config";
 import { prisma } from "@/features/retrieval/lib/prisma";
 import { retrieveBundle } from "@/features/retrieval";
@@ -11,9 +14,13 @@ import { runValidation } from "@/features/validation/Validation";
 import { runRegeneration } from "@/features/regeneration";
 import { runPunctuation } from "@/features/punctuation";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
-import { runWithPromptCache } from "@/shared/lib/prompt-cache";
-import { createPipelineRun, recordPipelineRunCost, updatePipelineRun } from "./lib/pipeline-run";
+import { runWithPromptCache, warmupPromptCacheAndSnapshot, type PromptSnapshot } from "@/shared/lib/prompt-cache";
+import { getModelProfile, runWithModelProfile, type ModelProfile } from "@/shared/lib/llm/model-profile-context";
+import { isModelProfile } from "@/config/model-profiles";
+import type { PipelineErrorStep, PipelineStepError } from "@/shared/lib/step-errors";
+import { createPipelineRun, recordPipelineRunCost, updatePipelineRun, type RunSource } from "./lib/pipeline-run";
 import { saveRetrievalBundle } from "./lib/persist-bundle";
+import { registerActiveRun } from "./lib/zombie-guard";
 import { toEvalContext } from "./types";
 import type { PipelineDeps, PipelineOutput, Pillar } from "./types";
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
@@ -25,13 +32,15 @@ async function withStepDeadline<T>(
   name: string,
   ms: number,
   fn: (signal: AbortSignal) => Promise<T>,
+  parentSignal?: AbortSignal,
 ): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
+  const signal = parentSignal ? AbortSignal.any([ctrl.signal, parentSignal]) : ctrl.signal;
   try {
-    return await fn(ctrl.signal);
+    return await fn(signal);
   } catch (e) {
-    if (ctrl.signal.aborted) {
+    if (ctrl.signal.aborted && !parentSignal?.aborted) {
       throw new Error(`${name}: превышен дедлайн шага (${Math.round(ms / 60000)} мин)`);
     }
     throw e;
@@ -40,11 +49,24 @@ async function withStepDeadline<T>(
   }
 }
 
+function checkAborted(signal: AbortSignal | undefined, step: RunStep | "run"): void {
+  if (signal?.aborted) {
+    throw new Error(`[${step}] Превышен общий таймаут прогона`);
+  }
+}
+
+function toPipelineErrorStep(step: RunStep | "run"): PipelineErrorStep | null {
+  if (step === "validation") return null;
+  if (step === "final" || step === "run") return "timeout";
+  return step;
+}
+
 export function runPipeline(pillar: Pillar, deps: PipelineDeps = {}, anchorOverride?: string): Promise<PipelineOutput> {
   return runWithPromptCache(() => executePipeline(pillar, deps, anchorOverride));
 }
 
 async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverride?: string): Promise<PipelineOutput> {
+  const startedAt = Date.now();
   const pickAnchor = deps.pickAnchor ?? pickAnchorByPillar;
   const retrieve = deps.retrieve ?? retrieveBundle;
   const makeGeneration = deps.runGeneration ?? runGeneration;
@@ -59,27 +81,39 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
   const loadTitleRefs = deps.loadTitleRefs ?? loadTitleFileRefs;
   const persistTitle = deps.savePostTitle ?? ((id, title) => savePostTitle(id, title));
   const recordCost = deps.recordCost ?? recordPipelineRunCost;
-  // Eval всегда пишет EvalRun (force) — trace нужен всегда.
-  const runEval = deps.eval ?? ((result, trace, pipelineRunId) => evalRetrieve(result, trace, {}, { force: true, pipelineRunId }));
+  const runEval =
+    deps.eval ?? ((result, trace, pipelineRunId) => evalRetrieve(result, trace, {}, { force: true, pipelineRunId }));
 
   const trace = true;
+  const source: RunSource = deps.source ?? "dev";
+  const modelProfile = deps.modelProfile ?? getModelProfile();
+  const stepErrors: PipelineStepError[] = [];
 
   let lastStep: RunStep | "run" = "run";
   const emit = (evt: PipelineEvent): void => {
     deps.onEvent?.(evt);
   };
 
+  // Прогрев prompt-cache до старта шагов: все 11 шагов работают на одном консистентном снимке,
+  // и promptSnapshot сразу фиксируется в PipelineRun (даже если прогон упадёт на раннем шаге).
+  const promptSnapshot: PromptSnapshot | null = deps.warmupPromptCache
+    ? await deps.warmupPromptCache()
+    : !deps.createRun
+      ? await warmupPromptCacheAndSnapshot()
+      : null;
+
   const anchorId = anchorOverride ?? (await pickAnchor(pillar));
 
-  // PipelineRun до retrieval — крах оставит failed-след.
-  const runId = await createRun({ pillar, anchorId });
+  // PipelineRun до retrieval — крах оставит failed-след с source/modelProfile/promptSnapshot.
+  const runId = await createRun({ pillar, anchorId, source, modelProfile, promptSnapshot });
+  const unregisterActive = !deps.createRun ? registerActiveRun(runId, () => lastStep, startedAt) : () => {};
   emit({ type: "run_start", runId, mode: deps.mode ?? "exact", pillar, anchorId });
 
   try {
+    checkAborted(deps.signal, "bundle");
     lastStep = "bundle";
     const bundle = await retrieve({ anchorId, trace });
     const topic = bundle.anchor.profile.topic;
-    const format = bundle.anchor.profile.format;
 
     emit({
       type: "bundle",
@@ -93,14 +127,23 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
       trace: bundle.trace ?? null,
     });
 
-
     await saveBundle(runId, bundle);
-    await updateRun(runId, { status: "retrieved", topic, format });
+    await updateRun(runId, { status: "retrieved", topic });
 
-    // Строго по шагам: eval завершается (событие/цена/статус) до старта генерации.
+    // ── 2. Eval ──
+    checkAborted(deps.signal, "eval");
     lastStep = "eval";
+    const evalStartedAt = Date.now();
     const evaluation = await runEval(bundle, bundle.trace ?? null, runId);
-    if (typeof evaluation?.cost === "number") await recordCost(runId, "eval", evaluation.cost);
+    if (typeof evaluation?.cost === "number") {
+      await recordCost(runId, "eval", {
+        cost: evaluation.cost,
+        model: evaluation.judgeModel,
+        fallback: evaluation.fallback ?? false,
+        attempts: evaluation.attempts ?? 1,
+        durationMs: evaluation.durationMs ?? Date.now() - evalStartedAt,
+      });
+    }
     emit({
       type: "eval",
       runId,
@@ -115,13 +158,16 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
     });
     await updateRun(runId, { status: "evaluated" });
 
-    // Fail-fast без EvalKit: cleaner чистит бандл по заключению eval — без него генерация
-    // не стартует (цена eval уже записана выше, run упадёт в failed существующим catch).
+    // Fail-fast без EvalKit: cleaner чистит бандл по заключению eval.
     const evalContext = toEvalContext(evaluation);
     if (!evalContext) {
-      throw new Error(`eval: нет EvalKit-контекста для cleaner (ok=${evaluation?.ok ?? "null"}, error=${evaluation?.error ?? "—"})`);
+      throw new Error(
+        `eval: нет EvalKit-контекста для cleaner (ok=${evaluation?.ok ?? "null"}, error=${evaluation?.error ?? "—"})`,
+      );
     }
 
+    // ── 3..6. Generation (G1..G7) ──
+    checkAborted(deps.signal, "assembled");
     lastStep = "assembled";
     const gen = await makeGeneration(
       {
@@ -129,7 +175,6 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
         pillar,
         anchorId,
         topic,
-        format: format ?? null,
         description: topic ?? "",
         bundle,
         trace,
@@ -137,83 +182,69 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
       },
       {
         chat: deps.chat,
-        // Generation эмитит событие по завершении шага — переводим lastStep на СЛЕДУЮЩИЙ шаг,
-        // чтобы падение внутри Generation писалось в error с реальным шагом, а не с "assembled".
+        signal: deps.signal,
         onEvent: (evt) => {
           if (evt.type === "assembled") lastStep = "cleaned";
           else if (evt.type === "cleaned") lastStep = "drafts";
           else if (evt.type === "drafts") lastStep = "judge";
           emit(evt);
         },
+        onStepError: (err) => stepErrors.push(err),
         recordCost: (step, cost) => recordCost(runId, step, cost),
       },
     );
 
-    // Shadow-валидация после G7: аддитивно, в собственном try/catch — падение аналитика
-    // (LLM/JSON/БД) никогда не теряет сгенерированный пост и не помечает прогон failed.
-    let validation: import("@/features/validation/Validation/types/validation-flow.types").RunValidationOutput | undefined;
+    // ── 7. Validation (автономный ValidationRun; Вариант А строгости — падение роняет PipelineRun) ──
+    // Цены и детальные ошибки валидации живут ТОЛЬКО в ValidationRun (не передаём recordCost и не дублируем в PipelineRun.stepErrors).
+    checkAborted(deps.signal, "validation");
+    lastStep = "validation";
+    let validation: import("@/features/validation/Validation/types/validation-flow.types").RunValidationOutput;
     try {
       validation = await doValidation(
         {
           text: gen.body,
           pillar,
           topic: topic ?? null,
-          format: format ?? null,
           generatedPostId: gen.generatedPostId,
           pipelineRunId: runId,
           bundleContext: bundle.context,
         },
         {
           chat: deps.chat,
-          recordCost: (step, cost) => recordCost(runId, step, cost),
+          signal: deps.signal,
           onEvent: emit,
         },
       );
-      if (validation.error) {
-        // Событие validated уже эмитнул оркестратор валидации — pipeline только логирует.
-        console.warn(`[pipeline] валидация завершилась с ошибкой (Shadow): ${validation.error}`);
-      }
     } catch (ve) {
       const message = (ve as Error).message;
-      console.error(`[pipeline] Shadow-валидация упала (пост сохранён): ${message}`);
       emit({ type: "validated", runId, model: null, hasPassport: false, error: message });
-      validation = { validationRunId: null, passport: null, metrics: null, model: null, cost: 0, error: message, checks: [], verdict: null };
+      throw ve;
+    }
+    if (validation.error) {
+      throw new Error(validation.error);
     }
 
-    // Перегенерация после валидации (1 проход): в отдельном try/catch — сбой не теряет
-    // сгенерированный пост G7 и результаты валидации.
+    // ── 8. Regeneration (Вариант А строгости — падение роняет PipelineRun, finalBody не заполняется) ──
+    checkAborted(deps.signal, "regeneration");
+    lastStep = "regeneration";
     let regeneration: import("@/features/regeneration/types/regeneration.types").RunRegenerationOutput | undefined;
-    if (validation && !validation.error && validation.summary) {
+    if (validation.summary) {
+      const regenStartedAt = Date.now();
       try {
         regeneration = await doRegeneration(
           {
             pipelineRunId: runId,
             pillar,
             topic: topic ?? null,
-            format: format ?? null,
             oldText: gen.body,
             verdict: validation.verdict,
             summary: validation.summary,
             bundleContext: bundle.context,
           },
-          { chat: deps.chat },
+          { chat: deps.chat, signal: deps.signal },
         );
-        await recordCost(runId, "regeneration", regeneration.cost);
-        emit({
-          type: "regenerated",
-          runId,
-          status: regeneration.status,
-          mode: regeneration.mode,
-          model: regeneration.model,
-          hasText: Boolean(regeneration.regeneratedText?.trim()),
-          error: regeneration.error,
-        });
-        if (regeneration.error) {
-          console.warn(`[pipeline] перегенерация завершилась с ошибкой: ${regeneration.error}`);
-        }
       } catch (re) {
         const message = (re as Error).message;
-        console.error(`[pipeline] перегенерация упала (пост и валидация сохранены): ${message}`);
         emit({
           type: "regenerated",
           runId,
@@ -223,34 +254,54 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
           hasText: false,
           error: message,
         });
-        regeneration = {
-          regenerationRunId: null,
-          status: "failed",
-          mode: null,
-          usedFullBundle: false,
-          oldText: gen.body,
-          regeneratedText: null,
-          diff: null,
-          inputIssues: validation.summary.issues,
-          bestExampleIds: [],
-          model: null,
-          promptVersion: null,
-          cost: 0,
-          attempts: 0,
-          error: message,
-        };
+        stepErrors.push({
+          step: "regeneration",
+          message,
+          fatal: true,
+          at: new Date().toISOString(),
+        });
+        throw re;
+      }
+
+      await recordCost(runId, "regeneration", {
+        cost: regeneration.cost,
+        model: regeneration.model,
+        fallback: regeneration.fallback ?? false,
+        attempts: regeneration.attempts,
+        durationMs: regeneration.durationMs ?? Date.now() - regenStartedAt,
+      });
+      emit({
+        type: "regenerated",
+        runId,
+        status: regeneration.status,
+        mode: regeneration.mode,
+        model: regeneration.model,
+        hasText: Boolean(regeneration.regeneratedText?.trim()),
+        error: regeneration.error,
+      });
+      if (regeneration.status === "failed") {
+        const message = regeneration.error ?? "regeneration завершилась со статусом failed";
+        stepErrors.push({
+          step: "regeneration",
+          message,
+          fatal: true,
+          attempts: regeneration.attempts,
+          model: regeneration.model,
+          at: new Date().toISOString(),
+        });
+        throw new Error(message);
       }
     }
 
-    // Передача текста строго в памяти (без повторного чтения из БД):
-    // если перегенерация отработала успешно, берём её текст, иначе остаёмся на артефакте G7.
     const textBeforePunctuation =
       regeneration?.status === "done" && regeneration.regeneratedText?.trim()
         ? regeneration.regeneratedText
         : gen.body;
 
-    // Этап орфографии и пунктуации запускается всегда (независимо от исхода validation/regeneration).
-    // Подстраховочный шаг: при любом сбое пайплайн не падает и идёт дальше с textBeforePunctuation.
+    // ── 9. Punctuation (подстраховочный шаг: при сбое не роняем пайплайн, пишем fatal=false в stepErrors) ──
+    checkAborted(deps.signal, "punctuation");
+    lastStep = "punctuation";
+    const punctStartedAt = Date.now();
     let punctuation: import("@/features/punctuation/types/punctuation.types").RunPunctuationOutput;
     try {
       punctuation = await doPunctuation(
@@ -259,9 +310,15 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
           pillar,
           text: textBeforePunctuation,
         },
-        { chat: deps.chat },
+        { chat: deps.chat, signal: deps.signal },
       );
-      await recordCost(runId, "punctuation", punctuation.cost);
+      await recordCost(runId, "punctuation", {
+        cost: punctuation.cost,
+        model: punctuation.model,
+        fallback: punctuation.fallback ?? false,
+        attempts: punctuation.attempts,
+        durationMs: punctuation.durationMs ?? Date.now() - punctStartedAt,
+      });
       emit({
         type: "punctuated",
         runId,
@@ -274,12 +331,27 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
         diff: punctuation.diff,
         error: punctuation.error,
       });
-      if (punctuation.error) {
-        console.warn(`[pipeline] пунктуация завершилась с ошибкой: ${punctuation.error}`);
+      if (punctuation.status === "failed") {
+        const message = punctuation.error ?? "punctuation завершилась со статусом failed";
+        console.warn(`[pipeline] пунктуация завершилась с ошибкой: ${message}`);
+        stepErrors.push({
+          step: "punctuation",
+          message,
+          fatal: false,
+          attempts: punctuation.attempts,
+          model: punctuation.model,
+          at: new Date().toISOString(),
+        });
       }
     } catch (pe) {
       const message = (pe as Error).message;
       console.error(`[pipeline] пунктуация упала (используем входной текст): ${message}`);
+      stepErrors.push({
+        step: "punctuation",
+        message,
+        fatal: false,
+        at: new Date().toISOString(),
+      });
       punctuation = {
         punctuationRunId: null,
         status: "failed",
@@ -287,7 +359,7 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
         diff: null,
         errorCount: 0,
         score: null,
-        durationMs: 0,
+        durationMs: Date.now() - punctStartedAt,
         model: null,
         promptVersion: null,
         cost: 0,
@@ -300,7 +372,7 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
         status: "failed",
         score: null,
         errorCount: 0,
-        durationMs: 0,
+        durationMs: punctuation.durationMs,
         model: null,
         promptVersion: punctuation.promptVersion,
         diff: null,
@@ -308,41 +380,68 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
       });
     }
 
-    // Итоговый текст идёт напрямую в памяти в title, DoneEvent и выход пайплайна (в БД не дублируется).
     const finalBody =
       punctuation.status === "done" && punctuation.correctedText?.trim()
         ? punctuation.correctedText
         : textBeforePunctuation;
 
-    // Заголовок генерируется один раз по итоговому тексту (после Validation, Regeneration и Punctuation).
+    // ── 10. Title (по finalBody, с честным onCost без двойного сложения) ──
+    checkAborted(deps.signal, "title");
     lastStep = "title";
+    const titleStartedAt = Date.now();
     let trackedTitleCost = 0;
+    let titleAttempts = 0;
+    let titleModel: string | null = null;
+    let titleFallback = false;
+    const addTitleCost = (c: number) => {
+      if (Number.isFinite(c) && c >= 0) trackedTitleCost += c;
+    };
+
     let titleOut: TitleOutput;
     try {
-      titleOut = await withStepDeadline("title", TITLE_STEP_TIMEOUT_MS, async (sig) => {
-        const baseChat: ChatFn =
-          deps.chat ?? ((m) => chatWithFallback(m, { case: "title", temperature: 0, signal: sig }));
-        const trackedChat: ChatFn = async (m) => {
-          const r = await baseChat(m);
-          trackedTitleCost += r.cost ?? 0;
-          return r;
-        };
-        return makeTitle(
-          {
-            topic,
-            pillar,
-            format: format ?? null,
-            body: finalBody,
-            files: await loadTitle(),
-            fileRefs: await loadTitleRefs(),
-          },
-          trackedChat,
-        );
-      });
+      titleOut = await withStepDeadline(
+        "title",
+        TITLE_STEP_TIMEOUT_MS,
+        async (sig) => {
+          const baseChat: ChatFn =
+            deps.chat ??
+            ((m) =>
+              chatWithFallback(m, {
+                case: "title",
+                temperature: 0,
+                signal: sig,
+                onCost: addTitleCost,
+              }));
+          const trackedChat: ChatFn = async (m) => {
+            titleAttempts += 1;
+            const r = await baseChat(m);
+            if (deps.chat) addTitleCost(r.cost ?? 0);
+            if (r.model) titleModel = r.model;
+            if (r.fallback) titleFallback = true;
+            return r;
+          };
+          return makeTitle(
+            {
+              topic,
+              pillar,
+              body: finalBody,
+              files: await loadTitle(),
+              fileRefs: await loadTitleRefs(),
+            },
+            trackedChat,
+          );
+        },
+        deps.signal,
+      );
     } catch (te) {
-      // Фиксируем накопленную цену неудачных попыток/таймаута до проброса в общий catch (run=failed).
       if (trackedTitleCost > 0) {
-        await recordCost(runId, "title", trackedTitleCost).catch((ce) => {
+        await recordCost(runId, "title", {
+          cost: trackedTitleCost,
+          model: titleModel,
+          fallback: titleFallback,
+          attempts: titleAttempts,
+          durationMs: Date.now() - titleStartedAt,
+        }).catch((ce) => {
           console.error(`[pipeline] не удалось записать частичную цену шага title: ${(ce as Error).message}`);
         });
       }
@@ -350,10 +449,26 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
     }
 
     await persistTitle(gen.generatedPostId, titleOut.title);
-    await recordCost(runId, "title", Math.max(trackedTitleCost, titleOut.cost));
-    // Ставим status="generated" только после записи заголовка, чтобы в /compare незавершённый
-    // или упавший на title прогон не отображался как готовый.
-    await updateRun(runId, { status: "generated" });
+    await recordCost(runId, "title", {
+      cost: Math.max(trackedTitleCost, titleOut.cost),
+      model: titleOut.model || titleModel,
+      fallback: titleOut.fallback || titleFallback,
+      attempts: titleOut.attempts ?? titleAttempts,
+      durationMs: Date.now() - titleStartedAt,
+    });
+
+    // ── 11. Final → финализация PipelineRun (finalTitle + finalBody + durationMs + finishedAt) ──
+    const finishedAt = new Date();
+    const durationMs = Date.now() - startedAt;
+    await updateRun(runId, {
+      status: "generated",
+      finalTitle: titleOut.title,
+      finalBody,
+      stepErrors: stepErrors.length > 0 ? stepErrors : null,
+      durationMs,
+      finishedAt,
+    });
+
     emit({
       type: "title",
       runId,
@@ -367,7 +482,6 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
       title: titleOut.title,
       body: finalBody,
       pillar,
-      format: format ?? null,
       model: gen.model,
       fallback: gen.fallback,
     };
@@ -382,41 +496,85 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
       status: "done",
     });
 
-    return { id: gen.generatedPostId, anchorId, pillar, topic, format, result, validation, regeneration, punctuation };
+    return { id: gen.generatedPostId, anchorId, pillar, topic, result, validation, regeneration, punctuation };
   } catch (e) {
-    const message = (e as Error).message;
+    const rawMessage = (e as Error).message;
+    const isTimeoutAbort = Boolean(deps.signal?.aborted);
+    const message = isTimeoutAbort ? "Превышен общий таймаут прогона" : rawMessage;
     emit({ type: "error", runId, step: lastStep, message });
     const stepPrefix = `[${lastStep}]`;
     const error = message.startsWith(stepPrefix) ? message : `${stepPrefix} ${message}`;
-    await updateRun(runId, { status: "failed", error });
+
+    // Записываем фатальную ошибку в PipelineRun.stepErrors ТОЛЬКО для собственных шагов пайплайна
+    // (детали валидации живут исключительно в ValidationRun.stepErrors, без дублирования).
+    if (isTimeoutAbort) {
+      stepErrors.push({ step: "timeout", message: error, fatal: true, at: new Date().toISOString() });
+    } else {
+      const errStep = toPipelineErrorStep(lastStep);
+      if (errStep && !stepErrors.some((se) => se.step === errStep && se.fatal)) {
+        stepErrors.push({ step: errStep, message: rawMessage, fatal: true, at: new Date().toISOString() });
+      }
+    }
+
+    const finishedAt = new Date();
+    const durationMs = Date.now() - startedAt;
+    await updateRun(runId, {
+      status: "failed",
+      error,
+      stepErrors: stepErrors.length > 0 ? stepErrors : null,
+      durationMs,
+      finishedAt,
+    });
     throw e;
+  } finally {
+    unregisterActive();
   }
 }
 
+function readStringFlag(argv: string[], name: string): string | undefined {
+  const hit = argv.find((a) => a.startsWith(`${name}=`));
+  return hit ? hit.slice(name.length + 1) : undefined;
+}
+
 async function main() {
-  const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+  const argv = process.argv.slice(2);
+  const args = argv.filter((a) => !a.startsWith("--"));
   const pillarArg = (args[0] ?? "").toUpperCase() as Pillar;
   if (!["PROOF", "METHOD", "TRUST", "HUMAN"].includes(pillarArg)) {
     throw new Error(`Укажи pillar: PROOF | METHOD | TRUST | HUMAN (получено: ${args[0] ?? "—"})`);
   }
   const anchorOverride = args[1];
+  const rawSource = readStringFlag(argv, "--source");
+  const source: RunSource =
+    rawSource === "cron" || rawSource === "calibration" || rawSource === "dev" ? rawSource : "dev";
+  const rawProfile = readStringFlag(argv, "--profile");
+  const profile: ModelProfile = isModelProfile(rawProfile) ? rawProfile : "base";
 
-  const out = await runPipeline(pillarArg, {}, anchorOverride);
+  const out = await runWithModelProfile(profile, () =>
+    runPipeline(pillarArg, { source, modelProfile: profile }, anchorOverride),
+  );
   console.log("=== generated post ===");
   console.log(`id: ${out.id}`);
   console.log(`pillar: ${out.pillar}`);
   console.log(`anchorId: ${out.anchorId}`);
   console.log(`topic: ${out.topic ?? "—"}`);
-  console.log(`format: ${out.format ?? "—"}`);
   console.log("");
   console.log(`ЗАГОЛОВОК: ${out.result.title}`);
   console.log("");
   console.log(out.result.body);
   console.log("=== meta ===");
-  console.log(JSON.stringify({
-    model: out.result.model,
-    fallback: out.result.fallback,
-  }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        model: out.result.model,
+        fallback: out.result.fallback,
+        source,
+        modelProfile: profile,
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 if (process.argv[1] && process.argv[1].endsWith("index.ts")) {

@@ -1,31 +1,52 @@
-// Корень прогона: create/status/costs.
+// Корень прогона: create/status/costs (атомарный JSONB-merge в едином контракте StepCostsMap).
 import { prisma } from "@/db/prisma";
-import type { Prisma } from "@/generated/prisma/client";
+import { withDbRetry } from "@/shared/lib/net/db-retry";
+import { Prisma } from "@/generated/prisma/client";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 import { pillarToPostType } from "@/features/generation/BodyGeneration/lib/persist-generation";
+import type { PromptSnapshot } from "@/shared/lib/prompt-cache";
+import {
+  flattenStepCosts,
+  LEGACY_ALL_COST_STEPS,
+  normalizeStepCostEntry,
+  type StepCostValue,
+} from "@/shared/lib/costs";
+import type { PipelineStepError } from "@/shared/lib/step-errors";
 import { isMissingParentError } from "./prisma-errors";
 import type { CostStep } from "../events";
 
 export type RunStatus = "pending" | "retrieved" | "evaluated" | "generated" | "failed";
+export type RunSource = "dev" | "cron" | "calibration";
 
 export interface CreateRunMeta {
   pillar: Pillar;
   anchorId: string;
+  source?: RunSource;
+  modelProfile?: string | null;
+  promptSnapshot?: PromptSnapshot | null;
 }
 
 export interface UpdateRunPatch {
   status?: RunStatus;
   error?: string | null;
   topic?: string | null;
-  format?: string | null;
+  finalTitle?: string | null;
+  finalBody?: string | null;
+  stepErrors?: PipelineStepError[] | null;
+  durationMs?: number | null;
+  finishedAt?: Date | null;
 }
-
 
 export async function createPipelineRun(meta: CreateRunMeta): Promise<string> {
   const row = await prisma.pipelineRun.create({
     data: {
       type: pillarToPostType(meta.pillar),
       anchorId: meta.anchorId,
+      source: meta.source ?? "dev",
+      modelProfile: meta.modelProfile ?? null,
+      promptSnapshot: meta.promptSnapshot
+        ? (meta.promptSnapshot as unknown as Prisma.InputJsonValue)
+        : Prisma.DbNull,
       status: "pending",
     },
     select: { id: true },
@@ -35,32 +56,27 @@ export async function createPipelineRun(meta: CreateRunMeta): Promise<string> {
 
 export type StepCosts = Partial<Record<CostStep, number>>;
 
-const COST_STEPS: readonly CostStep[] = ["eval", "cleaned", "drafts", "judge", "validation", "regeneration", "punctuation", "title"];
-
+// Обратно совместимый парсер PipelineRun.costs: читает и старые плоские числа, и новые StepCostEntry.
 export function normalizeStepCosts(raw: unknown): StepCosts {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const out: StepCosts = {};
-  for (const step of COST_STEPS) {
-    const v = (raw as Record<string, unknown>)[step];
-    if (typeof v === "number" && Number.isFinite(v) && v >= 0) out[step] = v;
-  }
-  return out;
+  return flattenStepCosts(raw, LEGACY_ALL_COST_STEPS);
 }
 
-// Merge шага в costs. Шаги последовательны — read-modify-write безопасен без транзакции.
-export async function recordPipelineRunCost(id: string, step: CostStep, cost: number): Promise<void> {
-  if (!Number.isFinite(cost) || cost < 0) return;
+// Атомарный JSONB-merge стоимости шага в PipelineRun.costs (единый контракт StepCostsMap).
+export async function recordPipelineRunCost(id: string, step: CostStep, cost: StepCostValue): Promise<void> {
+  const entry = normalizeStepCostEntry(cost);
+  if (!entry) return;
   try {
-    const row = await prisma.pipelineRun.findUnique({ where: { id }, select: { costs: true } });
-    if (!row) {
+    const payload = JSON.stringify(entry);
+    const affected = await withDbRetry(
+      () =>
+        prisma.$executeRaw(
+          Prisma.sql`UPDATE "PipelineRun" SET costs = COALESCE(costs, '{}'::jsonb) || jsonb_build_object(${step}::text, ${payload}::jsonb), "updatedAt" = now() WHERE id = ${id}`,
+        ),
+      { label: `pipelineRun.recordCost:${step}` },
+    );
+    if (affected === 0) {
       console.warn(`[pipeline] PipelineRun ${id} не найден — пропускаю запись цены`);
-      return;
     }
-    const next: StepCosts = { ...normalizeStepCosts(row.costs), [step]: cost };
-    await prisma.pipelineRun.update({
-      where: { id },
-      data: { costs: next as Prisma.InputJsonValue, updatedAt: new Date() },
-    });
   } catch (e) {
     if (isMissingParentError(e)) {
       console.warn(`[pipeline] PipelineRun ${id} не найден — пропускаю запись цены`);
@@ -70,13 +86,22 @@ export async function recordPipelineRunCost(id: string, step: CostStep, cost: nu
   }
 }
 
-
 export async function updatePipelineRun(id: string, patch: UpdateRunPatch): Promise<void> {
   try {
-    await prisma.pipelineRun.update({
-      where: { id },
-      data: { ...patch, updatedAt: new Date() },
-    });
+    const { stepErrors, ...rest } = patch;
+    const data: Prisma.PipelineRunUpdateInput = {
+      ...rest,
+      ...(stepErrors !== undefined
+        ? {
+            stepErrors:
+              stepErrors && stepErrors.length > 0
+                ? (stepErrors as unknown as Prisma.InputJsonValue)
+                : Prisma.DbNull,
+          }
+        : {}),
+      updatedAt: new Date(),
+    };
+    await prisma.pipelineRun.update({ where: { id }, data });
   } catch (e) {
     // Прогон удалён (пользователь снял карточку) — обновлять нечего, не роняем пайплайн.
     if (isMissingParentError(e)) {

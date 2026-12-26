@@ -48,12 +48,12 @@ const ENSEMBLE_B_CASE: Partial<Record<ModelCase, ModelCase>> = {
 };
 
 const PROMPT_PATHS = {
-  base: resolve(process.cwd(), "docs/Info_ForGeneration/Validation_SubAgents_Base_Prompt.md"),
-  guardrails: resolve(process.cwd(), "docs/Facts:Case:Best/GUARDRAILS.md"),
-  compliance: resolve(process.cwd(), "docs/Info_ForGeneration/Validation_Compliance_Prompt.md"),
-  voice_tone: resolve(process.cwd(), "docs/Info_ForGeneration/Validation_Voice_Tone_Prompt.md"),
-  ai_tells: resolve(process.cwd(), "docs/Info_ForGeneration/Validation_AI_Tells_Prompt.md"),
-  structure: resolve(process.cwd(), "docs/Info_ForGeneration/Validation_Structure_Prompt.md"),
+  base: resolve(process.cwd(), "docs/Info_ForGeneration/validation/Validation_SubAgents_Base_Prompt.md"),
+  guardrails: resolve(process.cwd(), "docs/Info_ForGeneration/generation/core/GUARDRAILS.md"),
+  compliance: resolve(process.cwd(), "docs/Info_ForGeneration/validation/Validation_Compliance_Prompt.md"),
+  voice_tone: resolve(process.cwd(), "docs/Info_ForGeneration/validation/Validation_Voice_Tone_Prompt.md"),
+  ai_tells: resolve(process.cwd(), "docs/Info_ForGeneration/validation/Validation_AI_Tells_Prompt.md"),
+  structure: resolve(process.cwd(), "docs/Info_ForGeneration/validation/Validation_Structure_Prompt.md"),
 } as const;
 
 interface PromptAsset {
@@ -96,7 +96,6 @@ interface BestTarget {
   chunkId: string;
   pillar: Pillar;
   topic: string | null;
-  format: string | null;
   inputHash: string;
   text: string;
   passport: TextPassport;
@@ -113,7 +112,6 @@ interface CalibrationPostResult {
     chunkId: string;
     pillar: Pillar;
     topic: string | null;
-    format: string | null;
     inputHash: string;
     passportModel: string | null;
     passportPromptVersion: string | null;
@@ -231,7 +229,7 @@ async function loadTargets(opts: CliOptions): Promise<BestTarget[]> {
     orderBy: { chunkId: "asc" },
     include: {
       chunk: {
-        select: { id: true, pillar: true, topic: true, format: true, text: true },
+        select: { id: true, pillar: true, topic: true, text: true },
       },
     },
   });
@@ -246,7 +244,6 @@ async function loadTargets(opts: CliOptions): Promise<BestTarget[]> {
       chunkId: row.chunkId,
       pillar: pickPillar(row.chunk.pillar),
       topic: row.chunk.topic ?? null,
-      format: row.chunk.format ?? null,
       inputHash: row.inputHash,
       text,
       passport: latest.passport,
@@ -293,7 +290,6 @@ async function runPostCheckers(target: BestTarget, prompts: DiskPrompts): Promis
     passport: target.passport,
     pillar: target.pillar,
     topic: target.topic,
-    format: target.format,
   };
 
   const loadBasePrompt = async () => prompts.base;
@@ -404,7 +400,6 @@ async function runPostCheckers(target: BestTarget, prompts: DiskPrompts): Promis
       chunkId: target.chunkId,
       pillar: target.pillar,
       topic: target.topic,
-      format: target.format,
       inputHash: target.inputHash,
       passportModel: target.passportModel,
       passportPromptVersion: target.passportPromptVersion,

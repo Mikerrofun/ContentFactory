@@ -7,7 +7,7 @@ import type { AnchorProfile, ScoredChunk } from "../types/retrieval.types";
 function chunk(id: string, score: number, type: ScoredChunk["type"] = "knowledge"): ScoredChunk {
   return {
     id, type, text: `t-${id}`, topic: null, pillars: [], sScheme: null,
-    closingType: null, format: null, fearClosed: null, markers: null, emotion: null,
+    closingType: null, fearClosed: null, markers: null, emotion: null,
     depletion: 0, embedding: null, canPublish: null, allowedContext: null, forbidden: null,
     phrase: null, fearType: null, whyItWorks: null, structure: null, patternsToBorrow: null,
     doNotCopy: null, chunkSim: score, score,
@@ -16,7 +16,7 @@ function chunk(id: string, score: number, type: ScoredChunk["type"] = "knowledge
 
 const profile: AnchorProfile = {
   id: "A", type: "knowledge", text: "anchor", topic: null, pillars: [],
-  sScheme: null, closingType: null, format: null, fearClosed: [], markers: null,
+  sScheme: null, closingType: null, fearClosed: [], markers: null,
   emotion: null, depletion: 0, embedding: null, factEmbeddings: null,
 };
 

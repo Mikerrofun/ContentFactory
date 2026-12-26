@@ -21,7 +21,7 @@ import { splitParagraphs } from "@/features/validation/Validation/steps/analyst/
 
 const ROOT = process.cwd();
 const DEFAULT_BENCHMARK_PATH = path.join(ROOT, "data/calibration/punctuation-benchmark/benckmark/punctuation-benchmarkv2.json");
-const PROMPT_PATH = path.join(ROOT, "docs/Info_ForGeneration/Punctuation_Prompt.md");
+const PROMPT_PATH = path.join(ROOT, "docs/Info_ForGeneration/generation/punctuation/Punctuation_Prompt.md");
 const DEFAULT_OUT_DIR = path.join(ROOT, "data/calibration/punctuation-benchmark/runs");
 
 interface ExpectedEdit {

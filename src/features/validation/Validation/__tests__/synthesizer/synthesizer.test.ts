@@ -531,7 +531,6 @@ test("runValidation: запускает синтезатор после чеке
       text: SAMPLE_TEXT,
       pillar: "PROOF",
       topic: "тема",
-      format: "пост",
       generatedPostId: "post-1",
       pipelineRunId: "run-1",
       bundleContext: "доход 500 000 рублей",

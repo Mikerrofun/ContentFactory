@@ -16,7 +16,6 @@ interface RecallRow {
   pillar: unknown;
   sScheme: string | null;
   closingType: string | null;
-  format: string | null;
   fearClosed: unknown;
   markers: unknown;
   emotion: string | null;
@@ -45,7 +44,6 @@ function toChunk(row: RecallRow): ScoredChunk {
     pillars: asStringArray(row.pillar),
     sScheme: row.sScheme,
     closingType: row.closingType,
-    format: row.format,
     fearClosed: numArray(row.fearClosed),
     markers: asMarkers(row.markers),
     emotion: row.emotion,
@@ -84,7 +82,7 @@ export async function recallCore(profile: AnchorProfile): Promise<ScoredChunk[]>
 
   const literal = `[${anchorVec.join(",")}]`;
   const rows = await prisma.$queryRaw<RecallRow[]>`
-    SELECT id, type, text, topic, pillar, "sScheme", "closingType", format,
+    SELECT id, type, text, topic, pillar, "sScheme", "closingType",
            "fearClosed", markers, emotion, depletion,
            "canPublish", "allowedContext", forbidden, phrase, "fearType",
            "whyItWorks", structure, "patternsToBorrow", "doNotCopy",

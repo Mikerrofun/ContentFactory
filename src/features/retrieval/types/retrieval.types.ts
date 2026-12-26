@@ -28,7 +28,6 @@ export interface AnchorProfile {
   pillars: string[]; // 1+ пилларов (у knowledge 1–3)
   sScheme: string | null;
   closingType: string | null;
-  format: string | null;
   fearClosed: number[];
   markers: BestMarkers | null;
   emotion: string | null;
@@ -46,7 +45,6 @@ export interface ScoredChunk {
   pillars: string[];
   sScheme: string | null;
   closingType: string | null;
-  format: string | null;
   fearClosed: number[] | null;
   markers: BestMarkers | null;
   emotion: string | null;

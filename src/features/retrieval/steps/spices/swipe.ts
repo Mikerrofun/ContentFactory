@@ -8,7 +8,6 @@ interface SwipeRow {
   id: string;
   text: string;
   pillar: unknown;
-  format: string | null;
   whyItWorks: unknown;
   structure: unknown;
   patternsToBorrow: unknown;
@@ -18,13 +17,13 @@ interface SwipeRow {
 
 export async function selectSwipe(profile: AnchorProfile): Promise<ScoredChunk[]> {
   const rows = await prisma.$queryRaw<SwipeRow[]>`
-    SELECT id, text, pillar, format, "whyItWorks", structure, "patternsToBorrow", "doNotCopy", "chunkEmbedding"::text AS embedding
+    SELECT id, text, pillar, "whyItWorks", structure, "patternsToBorrow", "doNotCopy", "chunkEmbedding"::text AS embedding
     FROM "Chunk" WHERE type = 'swipe' AND "chunkEmbedding" IS NOT NULL
   `;
   return rows
     .map((r) =>
       makeChunk({
-        id: r.id, type: "swipe", text: r.text, pillars: asStringArray(r.pillar), format: r.format,
+        id: r.id, type: "swipe", text: r.text, pillars: asStringArray(r.pillar),
         whyItWorks: strArray(r.whyItWorks), structure: strArray(r.structure),
         patternsToBorrow: strArray(r.patternsToBorrow), doNotCopy: strArray(r.doNotCopy),
         embedding: parseVector(r.embedding),

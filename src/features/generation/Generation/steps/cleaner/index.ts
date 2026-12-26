@@ -51,8 +51,12 @@ export async function cleanPrompt(
   let pendingRejected: DiffBlock[] | undefined;
   let lastError: string | null = null;
   let lastDiff: string | null = null;
+  let model: string | null = null;
+  let usedFallback = false;
+  let attempts = 0;
 
   for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
+    attempts = attempt;
     const messages = buildCleanerMessages({
       anchorContext: readOnlyAnchor,
       bundleBody: workingBundle,
@@ -66,6 +70,8 @@ export async function cleanPrompt(
     try {
       const llm = await chat(messages);
       raw = llm.text;
+      if (llm.model) model = llm.model;
+      if (llm.fallback) usedFallback = true;
     } catch (e) {
       // Сбой LLM (пустой ответ/лимит/транспорт) НЕ роняет прогон — это неудачная попытка.
       // После исчерпания попыток cleaner откатится к assembled (ok=false).
@@ -107,6 +113,10 @@ export async function cleanPrompt(
         percent: cleanerLossRatio(bundleBody, fullCleanedBody),
         version,
         maxTokens: CLEANER_MAX_TOKENS,
+        model,
+        fallback: usedFallback,
+        attempts,
+        error: null,
       };
     }
 
@@ -132,5 +142,15 @@ export async function cleanPrompt(
   }
 
   // Исчерпаны ретраи — откат на оригинальный assembled-промпт (сигнал ошибки: ok=false).
-  return { text: assembled, ok: false, blocks: [], version, maxTokens: CLEANER_MAX_TOKENS };
+  return {
+    text: assembled,
+    ok: false,
+    blocks: [],
+    version,
+    maxTokens: CLEANER_MAX_TOKENS,
+    model,
+    fallback: usedFallback,
+    attempts,
+    error: lastError,
+  };
 }

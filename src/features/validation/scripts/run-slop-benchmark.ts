@@ -47,14 +47,14 @@ const INPUT_DIR = resolve(process.cwd(), "data/calibration/slop-benchmark/inputs
 const OUT_DIR = resolve(process.cwd(), "data/calibration/slop-benchmark/runs");
 
 const DISK_PROMPTS = {
-  base: resolve(process.cwd(), "docs/Info_ForGeneration/Validation_SubAgents_Base_Prompt.md"),
-  analyst: resolve(process.cwd(), "docs/Info_ForGeneration/Validation_Analyst_Prompt.md"),
-  groundedness: resolve(process.cwd(), "docs/Info_ForGeneration/Validation_Groundedness_Prompt.md"),
-  compliance: resolve(process.cwd(), "docs/Info_ForGeneration/Validation_Compliance_Prompt.md"),
-  voiceTone: resolve(process.cwd(), "docs/Info_ForGeneration/Validation_Voice_Tone_Prompt.md"),
-  aiTells: resolve(process.cwd(), "docs/Info_ForGeneration/Validation_AI_Tells_Prompt.md"),
-  structure: resolve(process.cwd(), "docs/Info_ForGeneration/Validation_Structure_Prompt.md"),
-  guardrails: resolve(process.cwd(), "docs/Facts:Case:Best/GUARDRAILS.md"),
+  base: resolve(process.cwd(), "docs/Info_ForGeneration/validation/Validation_SubAgents_Base_Prompt.md"),
+  analyst: resolve(process.cwd(), "docs/Info_ForGeneration/validation/Validation_Analyst_Prompt.md"),
+  groundedness: resolve(process.cwd(), "docs/Info_ForGeneration/validation/Validation_Groundedness_Prompt.md"),
+  compliance: resolve(process.cwd(), "docs/Info_ForGeneration/validation/Validation_Compliance_Prompt.md"),
+  voiceTone: resolve(process.cwd(), "docs/Info_ForGeneration/validation/Validation_Voice_Tone_Prompt.md"),
+  aiTells: resolve(process.cwd(), "docs/Info_ForGeneration/validation/Validation_AI_Tells_Prompt.md"),
+  structure: resolve(process.cwd(), "docs/Info_ForGeneration/validation/Validation_Structure_Prompt.md"),
+  guardrails: resolve(process.cwd(), "docs/Info_ForGeneration/generation/core/GUARDRAILS.md"),
 } as const;
 
 interface CliOptions {
@@ -254,7 +254,7 @@ async function runSinglePost(
         return r;
       };
       return analyzeText(
-        { text: input.text, pillar: input.pillar, topic: input.topic, format: null },
+        { text: input.text, pillar: input.pillar, topic: input.topic },
         chat,
         { loadAnalystPrompt: () => Promise.resolve(prompts.analyst) },
         markerRules,
@@ -306,7 +306,6 @@ async function runSinglePost(
     passport,
     pillar: input.pillar,
     topic: input.topic,
-    format: null,
   };
   const loadBasePrompt = () => Promise.resolve(prompts.base);
 

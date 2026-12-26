@@ -8,24 +8,18 @@ import { validateCheckerAnswer } from "./validate";
 import { mergeEnsembleIssues } from "./dedup";
 import { computeCheckerScore } from "./score";
 import type { ChatFn, ChatMessage } from "@/shared/lib/llm";
+import type { ValidationErrorStep, ValidationStepError } from "@/shared/lib/step-errors";
 import type { CheckerDeps, CheckerEntry, CheckerResult, LocatedCheckerIssue } from "./types";
 
-// CheckerEntry реэкспортируется для обратной совместимости импортов шага groundedness.
 export type { CheckerEntry };
 
 export interface RunCheckerInput {
   checkerId: string;
   round: number;
-  // Проверяемый текст (цитаты находок привязываются к нему).
   text: string;
-  // Реестр утверждений паспорта: claimId находок валидируется по нему.
   claimIds: ReadonlySet<string>;
-  // Специфичный промт чекера из ValidationFiles.
   loadCheckerPrompt: () => Promise<{ text: string; version: string }>;
-  // Третья часть system (только compliance: полный GUARDRAILS из PromptGenerationsFiles).
-  // Без неё system = base + специфичный, как у groundedness.
   loadExtraSystem?: () => Promise<{ text: string; version: string }>;
-  // Билдер user-сообщения чекера; lastError — текст ошибки предыдущей попытки.
   buildMessages: (lastError: string | null) => ChatMessage[];
 }
 
@@ -36,12 +30,16 @@ async function defaultLoadBasePrompt(): Promise<{ text: string; version: string 
 interface SingleRunOutput {
   located: LocatedCheckerIssue[];
   model: string;
+  fallback: boolean;
   cost: number;
   attempts: number;
+  durationMs: number;
   droppedQuotes: number;
 }
 
 async function runSingleAttemptCycle(params: {
+  checkerId: string;
+  slot: "A" | "B";
   label: string;
   system: string;
   buildMessages: (lastError: string | null) => ChatMessage[];
@@ -50,25 +48,51 @@ async function runSingleAttemptCycle(params: {
   quoteIndex: QuoteIndex;
   chat: ChatFn;
   extract: (raw: string) => string | null;
+  onStepError?: (error: ValidationStepError) => void;
 }): Promise<SingleRunOutput> {
+  const startedAt = Date.now();
   let lastError: string | null = null;
   let lastDropped = 0;
   let totalCost = 0;
   let model = "";
+  let usedFallback = false;
 
   for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
     const messages: ChatMessage[] = [
       { role: "system", content: params.system },
       ...params.buildMessages(lastError),
     ];
-    const llm = await params.chat(messages);
+    let llm;
+    try {
+      llm = await params.chat(messages);
+    } catch (e) {
+      const msg = (e as Error).message;
+      params.onStepError?.({
+        step: params.checkerId as ValidationErrorStep,
+        attempts: attempt,
+        message: `${params.label}: ${msg}`,
+        fatal: true,
+        model: model || null,
+        at: new Date().toISOString(),
+      });
+      throw e;
+    }
     totalCost += llm.cost ?? 0;
     if (llm.model) model = llm.model;
+    if (llm.fallback) usedFallback = true;
 
     const jsonText = params.extract(llm.text);
     if (!jsonText) {
       lastError = "ответ не содержит JSON-объект заключения";
       console.warn(`[validation/${params.label}] попытка ${attempt}: ${lastError}`);
+      params.onStepError?.({
+        step: params.checkerId as ValidationErrorStep,
+        attempts: attempt,
+        message: `${params.label}: ${lastError}`,
+        fatal: attempt === RETRY_DEFAULTS.validateAttempts,
+        model: model || null,
+        at: new Date().toISOString(),
+      });
       continue;
     }
     let parsed: unknown;
@@ -77,6 +101,14 @@ async function runSingleAttemptCycle(params: {
     } catch {
       lastError = "JSON заключения не парсится";
       console.warn(`[validation/${params.label}] попытка ${attempt}: ${lastError}`);
+      params.onStepError?.({
+        step: params.checkerId as ValidationErrorStep,
+        attempts: attempt,
+        message: `${params.label}: ${lastError}`,
+        fatal: attempt === RETRY_DEFAULTS.validateAttempts,
+        model: model || null,
+        at: new Date().toISOString(),
+      });
       continue;
     }
     const verdict = validateCheckerAnswer(parsed, params.text, params.claimIds, params.quoteIndex);
@@ -85,13 +117,23 @@ async function runSingleAttemptCycle(params: {
       return {
         located: verdict.value.located,
         model,
+        fallback: usedFallback,
         cost: totalCost,
         attempts: attempt,
+        durationMs: Date.now() - startedAt,
         droppedQuotes: verdict.droppedQuotes,
       };
     }
     lastError = verdict.error;
     console.warn(`[validation/${params.label}] попытка ${attempt}: невалидное заключение — ${verdict.error}`);
+    params.onStepError?.({
+      step: params.checkerId as ValidationErrorStep,
+      attempts: attempt,
+      message: `${params.label}: ${verdict.error}`,
+      fatal: attempt === RETRY_DEFAULTS.validateAttempts,
+      model: model || null,
+      at: new Date().toISOString(),
+    });
   }
 
   throw new Error(
@@ -117,12 +159,12 @@ export async function runChecker(
     : `${base.text}\n\n---\n\n${specific.text}`;
 
   const quoteIndex = buildQuoteIndex(input.text);
-
-  // x2-ансамбль: два параллельных прогона (Слот A и Слот B), Span-Overlap дедуп и агрегация severity.
   const chatB = deps.chatB ?? chat;
 
   const [resA, resB] = await Promise.all([
     runSingleAttemptCycle({
+      checkerId: input.checkerId,
+      slot: "A",
       label: `${input.checkerId}/A`,
       system,
       buildMessages: input.buildMessages,
@@ -131,8 +173,11 @@ export async function runChecker(
       quoteIndex,
       chat,
       extract,
+      onStepError: deps.onStepError,
     }),
     runSingleAttemptCycle({
+      checkerId: input.checkerId,
+      slot: "B",
       label: `${input.checkerId}/B`,
       system,
       buildMessages: input.buildMessages,
@@ -141,6 +186,7 @@ export async function runChecker(
       quoteIndex,
       chat: chatB,
       extract,
+      onStepError: deps.onStepError,
     }),
   ]);
 
@@ -152,6 +198,7 @@ export async function runChecker(
       issues: mergedIssues,
     },
     model: `${resA.model || "—"} + ${resB.model || "—"}`,
+    fallback: resA.fallback || resB.fallback,
     cost: resA.cost + resB.cost,
     promptVersion: specific.version,
     basePromptVersion: base.version,
@@ -160,7 +207,6 @@ export async function runChecker(
   };
 }
 
-// Успешное заключение -> строка checks[] (метрики агент не возвращает: только score).
 export function toCheckerEntry(input: { checkerId: string; round: number }, result: CheckerResult): CheckerEntry {
   return {
     checkerId: input.checkerId,

@@ -24,7 +24,7 @@ function markerRules(): MarkerRule[] {
   });
 }
 
-const input = { text: golden.text, pillar: "PROOF" as const, topic: null, format: null };
+const input = { text: golden.text, pillar: "PROOF" as const, topic: null };
 
 // 1. Счастливый путь
 test("analyzeText: валидный паспорт, кодовые метрики, model/cost/promptVersion", async () => {
@@ -247,7 +247,7 @@ test("analyzeText: покрытие claims >=90% абзацев принимае
   };
   const chat: ChatFn = async () => ({ text: JSON.stringify(passport90), model: "m", fallback: false, cost: 0.01 });
   const result = await analyzeText(
-    { text: text90, pillar: "PROOF" as const, topic: null, format: null },
+    { text: text90, pillar: "PROOF" as const, topic: null },
     chat,
     { loadAnalystPrompt: loadPrompt },
     [],

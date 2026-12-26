@@ -3,6 +3,7 @@
 // блока metrics агент не возвращает, код его не досчитывает.
 import type { SEVERITIES } from "../../config/validation.config";
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
+import type { ValidationStepError } from "@/shared/lib/step-errors";
 
 export type Severity = (typeof SEVERITIES)[number];
 
@@ -54,10 +55,11 @@ export interface CheckerEntry {
   error: string | null;
 }
 
-// Результат одного запуска чекера (успех раннера): заключение + служебная оболочка.
+// Результат одного запуска чекера (успех раннера): заключение + суммарная служебная оболочка ансамбля.
 export interface CheckerResult {
   conclusion: CheckerConclusion;
   model: string;
+  fallback: boolean;
   cost: number;
   promptVersion: string;
   basePromptVersion: string;
@@ -73,4 +75,5 @@ export interface CheckerDeps {
   extractJsonObject?: (raw: string) => string | null;
   chat?: ChatFn;
   chatB?: ChatFn;
+  onStepError?: (error: ValidationStepError) => void;
 }

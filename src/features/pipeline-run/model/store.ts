@@ -1,4 +1,5 @@
 // Стор прогонов (useSyncExternalStore, localStorage). Цены в событиях нет — только costs из GET.
+import { flattenStepCosts, LEGACY_ALL_COST_STEPS } from "@/shared/lib/costs";
 import { STEP_ORDER, STORAGE_KEY, VALIDATION_STEP_ORDER } from "../config";
 import {
   emptySubStep,
@@ -43,17 +44,9 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 const STEP_STATUSES: StepStatus[] = ["pending", "active", "done", "error"];
 
-// Легаси-снапшоты: поля costs/steps/stepStatus могли отсутствовать целиком
-// (costs появилось позже) — без нормализации RunCard падает на run.costs[…].
+// Легаси-снапшоты и новый StepCostsMap: читаем и плоские числа, и StepCostEntry.
 function normalizeCosts(raw: unknown): StepCosts {
-  if (!isRecord(raw)) return {};
-  const out: StepCosts = {};
-  for (const [key, v] of Object.entries(raw)) {
-    if (typeof v === "number" && Number.isFinite(v) && v >= 0) {
-      (out as Record<string, number>)[key] = v;
-    }
-  }
-  return out;
+  return flattenStepCosts(raw, LEGACY_ALL_COST_STEPS);
 }
 
 function normalizeRun(id: string, raw: unknown): RunState | null {

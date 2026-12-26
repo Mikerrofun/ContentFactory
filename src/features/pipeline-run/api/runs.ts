@@ -8,7 +8,6 @@ export interface RunListItem {
   type: string;
   anchorId: string | null;
   topic: string | null;
-  format: string | null;
   status: string;
   costs: unknown;
   createdAt: string;

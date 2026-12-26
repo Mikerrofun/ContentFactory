@@ -44,7 +44,7 @@ async function main() {
       ? await prisma.retrievalBundle.findUnique({ where: { pipelineRunId: post.pipelineRunId }, select: { context: true } })
       : null;
     const runMeta = post.pipelineRunId
-      ? await prisma.pipelineRun.findUnique({ where: { id: post.pipelineRunId }, select: { topic: true, format: true } })
+      ? await prisma.pipelineRun.findUnique({ where: { id: post.pipelineRunId }, select: { topic: true } })
       : null;
     console.log(`\n=== ${id} | ${post.type} | title: ${post.title} | body=${post.body.length} | bundle=${bundle?.context.length ?? 0} ===`);
     console.log(`--- текст поста ---\n${post.body}\n--- конец текста ---`);
@@ -53,7 +53,6 @@ async function main() {
         text: post.body,
         pillar,
         topic: runMeta?.topic ?? null,
-        format: runMeta?.format ?? null,
         generatedPostId: post.id,
         pipelineRunId: post.pipelineRunId,
         bundleContext: bundle?.context ?? null,

@@ -57,7 +57,6 @@ model Chunk {
   closingType   String?
   isHumanFinal  Boolean   @default(false)
 
-  format           String?
   whyItWorks       Json?
   structure        Json?
   patternsToBorrow Json?
@@ -87,6 +86,8 @@ model Chunk {
 
   @@index([type])
   @@index([pillar])
+  @@index([type, depletion])
+  @@index([type, isHumanFinal])
 }
 
 // ─────────────────────────── ПОСТЫ / ГЕНЕРАЦИИ ───────────────────────────
@@ -116,24 +117,49 @@ enum GeneratedPostStatus {
   failed
 }
 
+enum RunSource {
+  dev
+  cron
+  calibration
+}
+
+enum PostReviewStatus {
+  pending_review
+  approved
+  rejected
+}
+
+enum ValidationTargetKind {
+  generated
+  regenerated
+  human_final
+}
+
 model Post {
-  id            String   @id @default(cuid())
-  type          PostType
-  topic         String?
-  draft         String
-  final         String?
-  verdict       Verdict?
-  tactFlags     Json?
-  metrics       Json?
-  fixHint       String?
-  promptVersion String?
-  styleVersion  String?
-  model         String?
-  chosen        Boolean  @default(false)
-  createdAt     DateTime @default(now())
+  id             String           @id @default(cuid())
+  pipelineRunId  String?          @unique
+  source         RunSource        @default(cron)
+  reviewStatus   PostReviewStatus @default(approved)
+  type           PostType
+  anchorId       String?
+  topic          String?
+  title          String
+  draft          String
+  finalTitle     String?
+  final          String?
+  verdict        Verdict?
+  modelProfile   String?
+  model          String?
+  winnerAngleId  String?
+  promptSnapshot Json?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 
-  episodes Episode[]
+  run         PipelineRun?    @relation(fields: [pipelineRunId], references: [id], onDelete: SetNull)
+  episodes    Episode[]
+  validations ValidationRun[]
 
+  @@index([source, reviewStatus, createdAt])
   @@index([type, createdAt])
 }
 
@@ -221,28 +247,42 @@ enum RunStatus {
 // бандл (RetrievalBundle), eval (EvalRun), пост (GeneratedPost). Создаётся в начале,
 // статус обновляется по шагам; при крахе — failed + error (остаётся след для отладки).
 model PipelineRun {
-  id        String    @id @default(cuid())
-  type      PostType
-  anchorId  String?
-  topic     String?
-  format    String?
-  status    RunStatus @default(pending)
-  error     String?
-  // Цена по шагам (usage.cost); итог не храним — сумма на фронте.
-  costs     Json?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id             String    @id @default(cuid())
+  source         RunSource @default(dev)
+  modelProfile   String?
+  type           PostType
+  anchorId       String?
+  topic          String?
+  status         RunStatus @default(pending)
+  finalTitle     String?
+  finalBody      String?
+  error          String?
+  // Лог ошибок/ретраев только шагов пайплайна (детали валидации живут в ValidationRun.stepErrors).
+  stepErrors     Json?
+  // Цена по 7 собственным шагам (единый контракт StepCostsMap; валидация — в ValidationRun.costs).
+  costs          Json?
+  promptSnapshot Json?
+  durationMs     Int?
+  finishedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   // Дочерние артефакты (FK на детях: pipelineRunId → PipelineRun, ON DELETE CASCADE).
   bundle        RetrievalBundle?
   eval          EvalRun?
   post          GeneratedPost?
+  approvedPost  Post?
   validations   ValidationRun[]
   regenerations RegenerationRun[]
   punctuations  PunctuationRun[]
 
+  @@index([source, createdAt])
+  @@index([source, status, createdAt])
+  @@index([status, createdAt])
+  @@index([modelProfile, createdAt])
   @@index([type, createdAt])
   @@index([anchorId])
+  @@index([promptSnapshot], type: Gin)
 }
 
 // Собранный бандл контекста (то, что раньше НЕ писалось в БД). Один прогон → один бандл.
@@ -303,13 +343,16 @@ model EvalRun {
 // По строке на файл промпта (правила голоса/постов). Скрипт генерации читает все
 // строки и собирает промпт. Версионируем файлы через fileVersion (промпт-версии нет).
 model PromptGenerationsFiles {
-  id          String   @id @default(cuid())
-  name        String   @unique
-  text        String
-  fileVersion String   @default("1")
-  order       Int?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id               String   @id @default(cuid())
+  name             String   @unique
+  text             String
+  fileVersion      String   @default("1")
+  order            Int?
+  activeRevisionId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  activeRevision PromptRevision? @relation("GenerationActiveRevision", fields: [activeRevisionId], references: [id], onDelete: SetNull)
 
   @@index([order])
 }
@@ -318,15 +361,42 @@ model PromptGenerationsFiles {
 // редактор). Точное зеркало PromptGenerationsFiles, но своя таблица этапа:
 // в PromptGenerationsFiles промпты валидации не кладём и оттуда не читаем.
 model ValidationFiles {
-  id          String   @id @default(cuid())
-  name        String   @unique
-  text        String
-  fileVersion String   @default("1")
-  order       Int?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id               String   @id @default(cuid())
+  name             String   @unique
+  text             String
+  fileVersion      String   @default("1")
+  order            Int?
+  activeRevisionId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  activeRevision PromptRevision? @relation("ValidationActiveRevision", fields: [activeRevisionId], references: [id], onDelete: SetNull)
 
   @@index([order])
+}
+
+// Неизменяемая история уникальных текстов промптов (паттерн указателя activeRevisionId).
+// baseVersion хранит родителя правки для безопасного отката после ветвления; switchEvents — аудит откатов.
+model PromptRevision {
+  id           String   @id @default(cuid())
+  registry     String
+  name         String
+  version      Int
+  baseVersion  Int?
+  text         String
+  contentHash  String
+  diffFromPrev String?
+  changeSource String
+  comment      String?
+  switchEvents Json?
+  createdAt    DateTime @default(now())
+
+  activeGenerationFiles PromptGenerationsFiles[] @relation("GenerationActiveRevision")
+  activeValidationFiles ValidationFiles[]        @relation("ValidationActiveRevision")
+
+  @@unique([registry, name, version])
+  @@unique([registry, name, contentHash])
+  @@index([registry, name, createdAt])
 }
 
 // ─────────────────────── GENERATED POSTS (сырая генерация) ───────────────────────
@@ -340,7 +410,6 @@ model GeneratedPost {
   type          PostType
   anchorId      String?
   topic         String?
-  format        String?
   title         String
   body          String
   model         String
@@ -351,10 +420,9 @@ model GeneratedPost {
   status        GeneratedPostStatus @default(pending)
   createdAt     DateTime            @default(now())
 
-  promptFiles PromptFileUsage[]
-  draftJudge  DraftJudge?
-  validation  ValidationRun?
-  run         PipelineRun?      @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
+  draftJudge DraftJudge?
+  validation ValidationRun?
+  run        PipelineRun?   @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
 
   @@index([type, createdAt])
 }
@@ -369,10 +437,14 @@ model DraftJudge {
   promptFileVersion String
   drafts            Json
   winnerLabel       String
+  winnerAngleId     String?
+  winnerInstruction String?
   createdAt         DateTime @default(now())
 
   generatedPost GeneratedPost    @relation(fields: [generatedPostId], references: [id], onDelete: Cascade)
   steps         DraftJudgeStep[]
+
+  @@index([winnerAngleId])
 }
 
 // Один шаг сравнения двух драфтов (label left/right) → победитель + обоснование.
@@ -390,20 +462,6 @@ model DraftJudgeStep {
   @@index([draftJudgeId])
 }
 
-// Какие промпт-файлы (имя + версия) скармливали LLM при генерации поста.
-// Без текста — только ссылка/имя и версия, чтобы знать «из чего» генерировали.
-model PromptFileUsage {
-  id              String   @id @default(cuid())
-  generatedPostId String
-  name            String
-  version         String
-  createdAt       DateTime @default(now())
-
-  post GeneratedPost @relation(fields: [generatedPostId], references: [id], onDelete: Cascade)
-
-  @@index([generatedPostId])
-}
-
 // ─────────────────────── ВАЛИДАЦИЯ (Этап 2) ───────────────────────
 
 // Один прогон валидации текста после сквозной генерации (G1–G7).
@@ -414,11 +472,11 @@ model PromptFileUsage {
 // Отходит от GeneratedPost/PipelineRun (FK, Cascade); generatedPostId @unique —
 // один прогон валидации на один сгенерированный пост (human_final — позже, без FK).
 model ValidationRun {
-  id              String   @id @default(cuid())
-  generatedPostId String?  @unique
+  id              String               @id @default(cuid())
+  generatedPostId String?              @unique
   pipelineRunId   String?
-  // Происхождение текста: generated (из G7) | regenerated (после перегенерации) | human_final (финал копирайтера).
-  targetKind      String   @default("generated")
+  postId          String?
+  targetKind      ValidationTargetKind @default(generated)
   inputText       String
   inputHash       String
   type            PostType
@@ -430,14 +488,24 @@ model ValidationRun {
   summary         Json?
   // Итоговый вердикт считает код (не среднее): fail < 0.3 ≤ warn < 0.7 ≤ pass.
   verdict         Verdict?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  // Автономная стоимость валидации по единому контракту StepCostsMap (7 подэтапов, плоский StepCostEntry без slots).
+  costs           Json?
+  durationMs      Int?
+  error           String?
+  // Детальный лог ошибок и ретраев 7 подэтапов валидации (не дублируются в PipelineRun.stepErrors).
+  stepErrors      Json?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
 
   generatedPost GeneratedPost? @relation(fields: [generatedPostId], references: [id], onDelete: Cascade)
   run           PipelineRun?   @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
+  post          Post?          @relation(fields: [postId], references: [id], onDelete: Cascade)
 
   @@index([type, createdAt])
   @@index([pipelineRunId])
+  @@index([pipelineRunId, targetKind])
+  @@index([targetKind, type, createdAt])
+  @@index([postId])
   @@index([createdAt])
 }
 

@@ -57,7 +57,6 @@ export function selectRegenerationMode(
 export function prepareRegenerationInput(params: {
   pillar: Pillar;
   topic: string | null;
-  format: string | null;
   oldText: string;
   verdict: ValidationVerdict | null;
   issues: SynthesizedIssue[];
@@ -99,7 +98,6 @@ export function prepareRegenerationInput(params: {
   return {
     pillar: params.pillar,
     topic: params.topic,
-    format: params.format,
     oldText: params.oldText,
     mode,
     hasGroundednessIssues: groundedness,

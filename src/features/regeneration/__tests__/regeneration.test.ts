@@ -9,6 +9,7 @@ import type { SynthesizedIssue, ValidationSummary } from "@/features/validation/
 import { runPipeline } from "@/features/pipeline";
 import type { BundleResult } from "@/features/retrieval";
 import type { EvalResult } from "@/features/retrieval/eval/types";
+import { extractEntryCost } from "@/shared/lib/costs";
 import type { PipelineEvent } from "@/features/pipeline/events";
 import {
   buildRegenerationMessages,
@@ -76,7 +77,6 @@ test("selectRegenerationMode и prepareRegenerationInput: выбор surgical/de
   const surgicalNoGrounded = prepareRegenerationInput({
     pillar: "PROOF",
     topic: "тема",
-    format: null,
     oldText: SAMPLE_POST,
     verdict: "warn",
     issues: [makeIssue({ checkers: ["voice_tone"], severity: "low", agreedByBoth: false })],
@@ -91,14 +91,13 @@ test("selectRegenerationMode и prepareRegenerationInput: выбор surgical/de
 
   const anchorMsgs = buildRegenerationMessages(surgicalNoGrounded, "SYS", "GUARD");
   assert.ok(anchorMsgs[1].content.includes("Якорь поста"));
-  assert.ok(anchorMsgs[1].content.includes("менять и удалять их запрещено"));
+  assert.ok(anchorMsgs[1].content.includes("остальные факты из поста не трогать"));
   assert.equal(anchorMsgs[1].content.includes("FACT-0001"), false);
 
   // 2. surgical С groundedness -> передаётся ПОЛНЫЙ бандл
   const surgicalWithGrounded = prepareRegenerationInput({
     pillar: "PROOF",
     topic: "тема",
-    format: null,
     oldText: SAMPLE_POST,
     verdict: "warn",
     issues: [makeIssue({ checkers: ["groundedness"], severity: "medium", agreedByBoth: false })],
@@ -205,7 +204,6 @@ test("selectRegenerationMode и prepareRegenerationInput: выбор surgical/de
   const deepNoGrounded = prepareRegenerationInput({
     pillar: "PROOF",
     topic: "тема",
-    format: null,
     oldText: SAMPLE_POST,
     verdict: "fail",
     issues: [makeIssue({ checkers: ["ai_tells"], severity: "high", agreedByBoth: true })],
@@ -225,7 +223,6 @@ test("selectRegenerationMode и prepareRegenerationInput: выбор surgical/de
   const noBundle = prepareRegenerationInput({
     pillar: "PROOF",
     topic: null,
-    format: null,
     oldText: SAMPLE_POST,
     verdict: "warn",
     issues: [makeIssue()],
@@ -250,7 +247,6 @@ test("buildRegenerationMessages: сохранение порядка замеч�
   const prepared = prepareRegenerationInput({
     pillar: "METHOD",
     topic: "разбор",
-    format: null,
     oldText: SAMPLE_POST,
     verdict: "warn",
     issues,
@@ -462,7 +458,6 @@ test("runRegeneration: 0 замечаний -> skipped без LLM; retry с пр
       pipelineRunId: "run-1",
       pillar: "PROOF",
       topic: "тема",
-      format: null,
       oldText: SAMPLE_POST,
       verdict: "pass",
       summary: makeSummary([]),
@@ -513,7 +508,6 @@ test("runRegeneration: 0 замечаний -> skipped без LLM; retry с пр
       pipelineRunId: "run-2",
       pillar: "PROOF",
       topic: "тема",
-      format: null,
       oldText: SAMPLE_POST,
       verdict: "warn",
       summary: makeSummary([makeIssue({ agreedByBoth: true })]),
@@ -539,7 +533,6 @@ test("runRegeneration: 0 замечаний -> skipped без LLM; retry с пр
       pipelineRunId: "run-3",
       pillar: "PROOF",
       topic: "тема",
-      format: null,
       oldText: SAMPLE_POST,
       verdict: "warn",
       summary: makeSummary([makeIssue()]),
@@ -586,7 +579,6 @@ test("runPipeline: интеграция regeneration — финал получа
         pillars: [],
         sScheme: null,
         closingType: null,
-        format: null,
         fearClosed: [],
         markers: null,
         emotion: null,
@@ -650,7 +642,7 @@ test("runPipeline: интеграция regeneration — финал получа
     generateTitle: async () => ({ title: "Заголовок", model: "title-m", fallback: false, files: [], cost: 0 }),
     savePostTitle: async () => {},
     recordCost: async (_id, step, cost) => {
-      costs.push([step, cost]);
+      costs.push([step, extractEntryCost(cost) ?? 0]);
     },
     onEvent: (evt) => events.push(evt),
   });
@@ -666,45 +658,55 @@ test("runPipeline: интеграция regeneration — финал получа
   assert.ok(doneEvt && doneEvt.type === "done");
   assert.equal(doneEvt.body, "Улучшенный текст поста");
 
-  // При сбое перегенерации (throw) пайплайн не падает и отдаёт исходный G7
+  // При сбое перегенерации (Вариант А строгости) пайплайн падает, PipelineRun получает failed + stepErrors
   const eventsFail: PipelineEvent[] = [];
-  const outFail = await runPipeline("PROOF", {
-    pickAnchor: async () => "anc",
-    createRun: async () => "run-pipe-2",
-    updateRun: async () => {},
-    saveBundle: async () => {},
-    retrieve: async () => bundle,
-    eval: async () => okEval,
-    runGeneration: async () => ({
-      generatedPostId: "post-2",
-      body: SAMPLE_POST,
-      model: "gen-m",
-      fallback: false,
+  let failedStatus: string | null = null;
+  let failedStepErrors: unknown = null;
+  await assert.rejects(
+    runPipeline("PROOF", {
+      pickAnchor: async () => "anc",
+      createRun: async () => "run-pipe-2",
+      updateRun: async (_id, patch) => {
+        if (patch.status === "failed") {
+          failedStatus = patch.status;
+          failedStepErrors = patch.stepErrors;
+        }
+      },
+      saveBundle: async () => {},
+      retrieve: async () => bundle,
+      eval: async () => okEval,
+      runGeneration: async () => ({
+        generatedPostId: "post-2",
+        body: SAMPLE_POST,
+        model: "gen-m",
+        fallback: false,
+      }),
+      runValidation: async () => ({
+        validationRunId: "val-2",
+        passport: null,
+        metrics: null,
+        model: "val-m",
+        cost: 0.05,
+        error: null,
+        checks: [],
+        verdict: "warn",
+        summary: makeSummary([makeIssue()]),
+      }),
+      runRegeneration: async () => {
+        throw new Error("Regeneration_Prompt не засижен");
+      },
+      loadTitleFiles: async () => new Map<string, string>(),
+      loadTitleRefs: async () => [],
+      generateTitle: async () => ({ title: "Заголовок", model: "title-m", fallback: false, files: [], cost: 0 }),
+      savePostTitle: async () => {},
+      recordCost: async () => {},
+      onEvent: (evt) => eventsFail.push(evt),
     }),
-    runValidation: async () => ({
-      validationRunId: "val-2",
-      passport: null,
-      metrics: null,
-      model: "val-m",
-      cost: 0.05,
-      error: null,
-      checks: [],
-      verdict: "warn",
-      summary: makeSummary([makeIssue()]),
-    }),
-    runRegeneration: async () => {
-      throw new Error("Regeneration_Prompt не засижен");
-    },
-    loadTitleFiles: async () => new Map<string, string>(),
-    loadTitleRefs: async () => [],
-    generateTitle: async () => ({ title: "Заголовок", model: "title-m", fallback: false, files: [], cost: 0 }),
-    savePostTitle: async () => {},
-    recordCost: async () => {},
-    onEvent: (evt) => eventsFail.push(evt),
-  });
-  assert.equal(outFail.result.body, SAMPLE_POST);
-  assert.equal(outFail.regeneration?.status, "failed");
-  assert.equal(eventsFail.some((e) => e.type === "error"), false);
+    /не засижен/,
+  );
+  assert.equal(failedStatus, "failed");
+  assert.ok(Array.isArray(failedStepErrors) && failedStepErrors.some((e: { step?: string; fatal?: boolean }) => e.step === "regeneration" && e.fatal === true));
+  assert.equal(eventsFail.some((e) => e.type === "error"), true);
   const failEvt = eventsFail.find((e) => e.type === "regenerated");
   assert.ok(failEvt && failEvt.type === "regenerated");
   assert.equal(failEvt.status, "failed");

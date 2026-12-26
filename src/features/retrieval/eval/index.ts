@@ -17,6 +17,7 @@ export async function evalRetrieve(
 
   if (!config.EVAL_KIT_ENABLED && !opts.force) return null;
 
+  const startedAt = Date.now();
   const date = new Date();
   const snapshot = buildTrackerSnapshot(result, trace, date);
 
@@ -24,8 +25,14 @@ export async function evalRetrieve(
   let report = null;
   let judgeError: string | null = null;
   let partialCost = 0;
+  let fallback = false;
+  let attempts = 0;
+  let lastModel: string | null = null;
   try {
     const judge = await judgeBundle(result, trace, deps);
+    fallback = judge.fallback;
+    attempts = judge.attempts ?? 1;
+    lastModel = judge.model;
     report = {
       tracker: snapshot,
       metrics: toMetrics(judge.answer),
@@ -36,11 +43,15 @@ export async function evalRetrieve(
     };
   } catch (e) {
     judgeError = (e as Error).message;
-    partialCost = typeof (e as { cost?: unknown }).cost === "number" ? ((e as { cost: number }).cost) : 0;
+    const errMeta = e as { cost?: unknown; attempts?: unknown; fallback?: unknown; model?: unknown };
+    partialCost = typeof errMeta.cost === "number" ? errMeta.cost : 0;
+    attempts = typeof errMeta.attempts === "number" ? errMeta.attempts : 0;
+    fallback = errMeta.fallback === true;
+    lastModel = typeof errMeta.model === "string" ? errMeta.model : null;
     console.error(`[eval] bundle judge failed: ${judgeError}`);
   }
 
-
+  const durationMs = Date.now() - startedAt;
   await saveEvalRun(snapshot, report, judgeError ?? undefined, opts.pipelineRunId);
 
   if (!report) {
@@ -48,9 +59,12 @@ export async function evalRetrieve(
       ok: false,
       metrics: null,
       reasoning: null,
-      judgeModel: null,
+      judgeModel: lastModel,
       error: judgeError,
       cost: partialCost,
+      fallback,
+      attempts,
+      durationMs,
     };
   }
   return {
@@ -60,6 +74,9 @@ export async function evalRetrieve(
     judgeModel: report.judgeModel,
     error: null,
     cost: report.cost,
+    fallback,
+    attempts,
+    durationMs,
   };
 }
 

@@ -124,13 +124,11 @@ function toArray(value: string | undefined, mode: "bullet" | "line"): string[] |
 
 function toChunk(card: RawCard, id: string): SwipeChunk {
   const pillar = (card.fields.PILLAR ?? "").trim() || null;
-  const format = (card.fields.FORMAT ?? "").trim() || null;
   return {
     id,
     type: "swipe",
     text: card.block,
     pillar,
-    format,
     sourcePath: SOURCE_SWIPE,
     whyItWorks: toArray(card.fields.WHY_IT_WORKS, "bullet"),
     structure: toArray(card.fields.STRUCTURE, "line"),

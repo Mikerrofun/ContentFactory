@@ -15,7 +15,7 @@ function applicableDims(anchor: AnchorProfile, cand: ScoredChunk): Dim[] {
   const dims: Dim[] = [{ w: 0.2, value: matchType(anchor, cand) }];
   if (anchor.pillars.length && cand.pillars.length) dims.push({ w: 0.15, value: matchPillar(anchor, cand) });
   const schemeApplicable =
-    (anchor.sScheme && cand.sScheme) || (anchor.closingType && cand.closingType) || (anchor.format && cand.format);
+    (anchor.sScheme && cand.sScheme) || (anchor.closingType && cand.closingType);
   if (schemeApplicable) dims.push({ w: 0.15, value: matchScheme(anchor, cand) });
   if (anchor.fearClosed.length && (cand.fearClosed?.length ?? 0) > 0)
     dims.push({ w: 0.15, value: matchFear(anchor, cand) });

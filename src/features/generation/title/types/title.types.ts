@@ -6,7 +6,6 @@ import type { Pillar } from "../../BodyGeneration/types/generation.types";
 export interface TitleInput {
   topic: string | null;
   pillar: Pillar;
-  format: string | null;
   // Тело поста — заголовок генерируется только по нему.
   body: string;
   // Промпт-файлы title-шага: 6 статики + title-examples + title-skill.
@@ -24,6 +23,7 @@ export interface TitleOutput {
   files: PromptFileRef[];
   // Стоимость вызова (USD; free → 0).
   cost: number;
+  attempts?: number;
 }
 
 export type GenerateTitleFn = (input: TitleInput, chat: ChatFn) => Promise<TitleOutput>;

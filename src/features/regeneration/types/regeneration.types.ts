@@ -43,7 +43,6 @@ export interface RegenerationDiff {
 export interface PreparedRegenerationInput {
   pillar: Pillar;
   topic: string | null;
-  format: string | null;
   oldText: string;
   mode: RegenerationMode;
   hasGroundednessIssues: boolean;
@@ -58,7 +57,6 @@ export interface RunRegenerationInput {
   pipelineRunId: string | null;
   pillar: Pillar;
   topic: string | null;
-  format: string | null;
   oldText: string;
   verdict: ValidationVerdict | null;
   summary: ValidationSummary | null;
@@ -77,9 +75,11 @@ export interface RunRegenerationOutput {
   inputIssues: SynthesizedIssue[];
   bestExampleIds: string[];
   model: string | null;
+  fallback?: boolean;
   promptVersion: string | null;
   cost: number;
   attempts: number;
+  durationMs?: number;
   error: string | null;
 }
 
@@ -101,6 +101,7 @@ export interface PersistRegenerationInput {
 
 export interface RegenerationDeps {
   chat?: ChatFn;
+  signal?: AbortSignal;
   loadRegenerationPrompt?: () => Promise<{ text: string; version: string }>;
   loadGuardrails?: () => Promise<{ text: string; version: string }>;
   loadBestExamples?: (ids: readonly string[]) => Promise<BestExample[]>;

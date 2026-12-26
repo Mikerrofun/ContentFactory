@@ -59,7 +59,6 @@ interface BestTarget {
   chunkId: string;
   pillar: Pillar;
   topic: string | null;
-  format: string | null;
   inputHash: string;
   text: string;
   passport: TextPassport;
@@ -76,7 +75,6 @@ interface CalibrationPostResult {
     chunkId: string;
     pillar: Pillar;
     topic: string | null;
-    format: string | null;
     inputHash: string;
     passportModel: string | null;
     passportPromptVersion: string | null;
@@ -194,7 +192,7 @@ async function loadTargets(opts: CliOptions): Promise<BestTarget[]> {
     orderBy: { chunkId: "asc" },
     include: {
       chunk: {
-        select: { id: true, pillar: true, topic: true, format: true, text: true },
+        select: { id: true, pillar: true, topic: true, text: true },
       },
     },
   });
@@ -209,7 +207,6 @@ async function loadTargets(opts: CliOptions): Promise<BestTarget[]> {
       chunkId: row.chunkId,
       pillar: pickPillar(row.chunk.pillar),
       topic: row.chunk.topic ?? null,
-      format: row.chunk.format ?? null,
       inputHash: row.inputHash,
       text,
       passport: latest.passport,
@@ -257,7 +254,6 @@ async function runPostCheckers(target: BestTarget): Promise<CalibrationPostResul
     passport: target.passport,
     pillar: target.pillar,
     topic: target.topic,
-    format: target.format,
   };
 
   const runOne = async (
@@ -329,7 +325,6 @@ async function runPostCheckers(target: BestTarget): Promise<CalibrationPostResul
       chunkId: target.chunkId,
       pillar: target.pillar,
       topic: target.topic,
-      format: target.format,
       inputHash: target.inputHash,
       passportModel: target.passportModel,
       passportPromptVersion: target.passportPromptVersion,

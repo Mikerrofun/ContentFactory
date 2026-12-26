@@ -30,7 +30,6 @@ async function main() {
       type: "swipe" as const,
       text: c.text,
       pillar: c.pillar ? [c.pillar] : undefined,
-      format: c.format,
       sourcePath: c.sourcePath,
       whyItWorks: jsonOrNull(c.whyItWorks),
       structure: jsonOrNull(c.structure),

@@ -1,12 +1,13 @@
-// Оркестратор Validation (Shadow): аналитик -> паспорт -> ValidationRun.
-// Строка ValidationRun создаётся в начале прогона, analysis и checks пишутся инкрементально по ходу
-// (и дублируется SSE-сигналом validation_step), в конце дописываются финальные analysis/checks/verdict/summary.
-// Ошибки шага: вызывающий код (pipeline) изолирует в своём try/catch; здесь — честный throw
-// после дедлайна/ретраев, чтобы пайплайн мог залогировать и продолжить с неизменным G7.
+// Оркестратор Validation (автономный V4): аналитик -> 5 чекеров x2 -> синтезатор -> ValidationRun.
+// ValidationRun самодостаточен: costs (единый контракт StepCostsMap на 7 подэтапов, плоский StepCostEntry без slots),
+// durationMs, error и stepErrors пишутся ТОЛЬКО сюда — без дублирования в PipelineRun.
 import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
 import { loadMarkerDictsFromDb } from "@/shared/lib/marker-dicts";
 import { getCachedMarkerRules } from "@/shared/lib/prompt-cache";
+import { sumStepCosts, type StepCostEntry, type StepCostsMap } from "@/shared/lib/costs";
+import type { ValidationStepError } from "@/shared/lib/step-errors";
 import {
+  recordValidationRunCost,
   saveValidationRun,
   startValidationRun,
   updateValidationRunPartial,
@@ -39,13 +40,12 @@ import { checkAiTells, AI_TELLS_CHECKER_ID, aiTellsEntry } from "./steps/checker
 import { checkStructure, STRUCTURE_CHECKER_ID, structureEntry } from "./steps/checkers/structure";
 import { computeFinalVerdict } from "./steps/checkers/verdict";
 import { synthesizeValidation, type ValidationSummary } from "./steps/synthesizer";
-import type { CheckerEntry } from "./steps/checkers/types";
+import type { CheckerEntry, CheckerResult } from "./steps/checkers/types";
 import { computePassportMetrics } from "./steps/analyst/metrics";
 import { buildMarkerRules, type MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
 import type { AnalysisEntry, RunValidationInput, RunValidationOutput, ValidationDeps } from "./types/validation-flow.types";
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
 
-// Дефолт: четыре словаря из БД PromptGenerationsFiles (единственный источник истины).
 async function defaultLoadMarkerRules(): Promise<MarkerRule[]> {
   return getCachedMarkerRules(async () => {
     const dicts = await loadMarkerDictsFromDb();
@@ -53,20 +53,21 @@ async function defaultLoadMarkerRules(): Promise<MarkerRule[]> {
   });
 }
 
-// Дедлайн шага в стиле Generation.withStepDeadline; label — для текста ошибки (аналитик/чекер).
 async function withStepDeadline<T>(
   label: string,
   ms: number,
   fn: (signal: AbortSignal) => Promise<T>,
-  groupSignal?: AbortSignal,
+  ...parentSignals: Array<AbortSignal | undefined>
 ): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
-  const signal = groupSignal ? AbortSignal.any([ctrl.signal, groupSignal]) : ctrl.signal;
+  const activeParents = parentSignals.filter((s): s is AbortSignal => Boolean(s));
+  const signal = activeParents.length > 0 ? AbortSignal.any([ctrl.signal, ...activeParents]) : ctrl.signal;
   try {
     return await fn(signal);
   } catch (e) {
-    if (ctrl.signal.aborted) {
+    const parentAborted = activeParents.some((s) => s.aborted);
+    if (ctrl.signal.aborted && !parentAborted) {
       throw new Error(`validation/${label}: превышен дедлайн шага (${Math.round(ms / 60000)} мин)`);
     }
     throw e;
@@ -76,6 +77,7 @@ async function withStepDeadline<T>(
 }
 
 export async function runValidation(input: RunValidationInput, deps: ValidationDeps = {}): Promise<RunValidationOutput> {
+  const validationStartedAt = Date.now();
   const loadMarkerRules = deps.loadMarkerRules ?? defaultLoadMarkerRules;
   const rules = await loadMarkerRules();
   const metrics = computePassportMetrics(input.text, rules);
@@ -85,114 +87,219 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     deps.onEvent?.({ type: "validation_step", runId, ...evt });
   };
   const persist = deps.persistValidationRun ?? ((report) => saveValidationRun(report));
-  // Строку ValidationRun создаём в начале валидации, чтобы инкрементально писать analysis и checks.
-  // В тестах с подменённым persistValidationRun строку не создаём — только события.
   const validationRunId = deps.persistValidationRun
     ? null
     : await startValidationRun({
         generatedPostId: input.generatedPostId,
         pipelineRunId: input.pipelineRunId,
+        postId: input.postId,
+        targetKind: input.targetKind,
         pillar: input.pillar,
         inputText: input.text,
       });
-  // Очередь записи в БД: параллельные Promise.all-чекеры сериализуют обновление checks
-  // и не перетирают друг друга; запись в БД — до эмита done, чтобы фронт сразу видел данные.
+
+  const costs: StepCostsMap<ValidationStepId> = {};
+  const stepErrors: ValidationStepError[] = [];
+  const pushStepError = (err: ValidationStepError): void => {
+    stepErrors.push(err);
+  };
+
+  const recordSubCost = async (subStep: ValidationStepId, entry: StepCostEntry): Promise<void> => {
+    costs[subStep] = entry;
+    if (deps.recordSubStepCost && validationRunId) {
+      await deps.recordSubStepCost(validationRunId, subStep, entry);
+      return;
+    }
+    if (validationRunId) {
+      await recordValidationRunCost(validationRunId, subStep, entry);
+    }
+  };
+
   let writeQueue = Promise.resolve();
-  const enqueueWrite = (patch: { analysis?: AnalysisEntry[]; checks?: CheckerEntry[]; summary?: ValidationSummary }): Promise<void> => {
+  const enqueueWrite = (patch: {
+    analysis?: AnalysisEntry[];
+    checks?: CheckerEntry[];
+    summary?: ValidationSummary | null;
+    durationMs?: number | null;
+    error?: string | null;
+    stepErrors?: ValidationStepError[] | null;
+  }): Promise<void> => {
     if (!validationRunId) return Promise.resolve();
     writeQueue = writeQueue.then(() => updateValidationRunPartial(validationRunId, patch));
     return writeQueue;
   };
 
-  // Аналитик: температура 0, JSON-режим, отдельный кейс реестра (общий TTFT из shared/lib/llm/config).
-  const makeChatAnalyst = (sig: AbortSignal): ChatFn =>
-    deps.chat ??
-    ((m) =>
-      chatWithFallback(m, {
-        case: "analyst",
-        temperature: 0,
-        maxTokens: ANALYST_MAX_TOKENS,
-        responseFormat: { type: "json_object" },
-        signal: sig,
-      }));
+  // ── 1. Аналитик ──
+  const analystStartedAt = Date.now();
+  let analystCost = 0;
+  let analystModel: string | null = null;
+  let analystFallback = false;
+  let analystAttempts = 0;
+  const addAnalystCost = (c: number) => {
+    if (Number.isFinite(c) && c >= 0) analystCost += c;
+  };
 
-  let trackedCost = 0;
   let analyst: Awaited<ReturnType<typeof analyzeText>>;
   emitStep({ step: "analyst", status: "started" });
   try {
-    analyst = await withStepDeadline("analyst", ANALYST_STEP_TIMEOUT_MS, async (sig) => {
-      const base = makeChatAnalyst(sig);
-      const tracked: ChatFn = async (m) => {
-        const r = await base(m);
-        trackedCost += r.cost ?? 0;
-        return r;
-      };
-      return analyzeText(
-        { text: input.text, pillar: input.pillar, topic: input.topic, format: input.format },
-        tracked,
-        { loadAnalystPrompt: deps.loadAnalystPrompt, loadMarkerRules: deps.loadMarkerRules, extractJsonObject: deps.extractJsonObject },
-        rules,
-      );
-    });
+    analyst = await withStepDeadline(
+      "analyst",
+      ANALYST_STEP_TIMEOUT_MS,
+      async (sig) => {
+        const base: ChatFn =
+          deps.chat ??
+          ((m) =>
+            chatWithFallback(m, {
+              case: "analyst",
+              temperature: 0,
+              maxTokens: ANALYST_MAX_TOKENS,
+              responseFormat: { type: "json_object" },
+              signal: sig,
+              onCost: addAnalystCost,
+            }));
+        const tracked: ChatFn = async (m) => {
+          analystAttempts += 1;
+          const r = await base(m);
+          if (deps.chat) addAnalystCost(r.cost ?? 0);
+          if (r.model) analystModel = r.model;
+          if (r.fallback) analystFallback = true;
+          return r;
+        };
+        return analyzeText(
+          { text: input.text, pillar: input.pillar, topic: input.topic },
+          tracked,
+          {
+            loadAnalystPrompt: deps.loadAnalystPrompt,
+            loadMarkerRules: deps.loadMarkerRules,
+            extractJsonObject: deps.extractJsonObject,
+            onStepError: pushStepError,
+          },
+          rules,
+        );
+      },
+      deps.signal,
+    );
+
+    const analystCostEntry: StepCostEntry = {
+      cost: Math.max(analystCost, analyst.cost),
+      model: analyst.model || analystModel,
+      fallback: analyst.fallback ?? analystFallback,
+      attempts: analyst.attempts || analystAttempts,
+      durationMs: Date.now() - analystStartedAt,
+    };
+    await recordSubCost("analyst", analystCostEntry);
+
     const analystEntry: AnalysisEntry = {
       round: 1,
       model: analyst.model,
-      cost: analyst.cost,
+      cost: analystCostEntry.cost,
       promptVersion: analyst.promptVersion,
       passport: analyst.passport,
     };
     await enqueueWrite({ analysis: [analystEntry] });
     emitStep({ step: "analyst", status: "done" });
   } catch (e) {
-    // Shadow: цена попыток не теряется даже при падении аналитика; ошибка возвращается
-    // отчётом (pipeline дополнительно ловит throw в своём try/catch).
     const message = (e as Error).message;
-    const cost = trackedCost;
+    const durationMs = Date.now() - validationStartedAt;
+    if (!stepErrors.some((err) => err.step === "analyst" && err.fatal)) {
+      pushStepError({
+        step: "analyst",
+        attempts: analystAttempts || 1,
+        message,
+        fatal: true,
+        model: analystModel,
+        at: new Date().toISOString(),
+      });
+    }
+    await recordSubCost("analyst", {
+      cost: analystCost,
+      model: analystModel,
+      fallback: analystFallback,
+      attempts: analystAttempts,
+      durationMs: Date.now() - analystStartedAt,
+    });
+    await enqueueWrite({ durationMs, error: message, stepErrors: [...stepErrors] });
     emitStep({ step: "analyst", status: "error", error: message });
-    if (deps.recordCost) await deps.recordCost("validation", cost).catch(() => {});
+    if (deps.recordCost) await deps.recordCost("validation", analystCost).catch(() => {});
     deps.onEvent?.({ type: "validated", runId, model: null, hasPassport: false, error: message });
-    return { validationRunId, passport: null, metrics, model: null, cost, error: message, checks: [], verdict: null, summary: null };
+    return {
+      validationRunId,
+      passport: null,
+      metrics,
+      model: null,
+      cost: analystCost,
+      costs,
+      durationMs,
+      error: message,
+      stepErrors,
+      checks: [],
+      verdict: null,
+      summary: null,
+    };
   }
 
-  // --- Субагенты-чеки после аналитика (Shadow: groundedness + compliance + voice_tone + ai_tells + structure) ---
-  // Все 5 чекеров запускаются параллельно через Promise.all с общим AbortController (fail-fast):
-  // если любой чекер падает окончательно после всех ретраев/фолбэков — остальные отменяются
-  // через groupCtrl.abort(), а накопленная стоимость уже завершившихся вызовов не теряется.
+  // ── 2. Пять параллельных чекеров x2-ансамбля (слоты A и B) ──
   let checks: CheckerEntry[] = [];
-  let checkerCost = 0;
   const bundleContext = input.bundleContext?.trim() ? input.bundleContext : null;
   const groupCtrl = new AbortController();
-
-  const makeTrackedChat = (
-    modelCase: ModelCase,
-    maxTokens: number,
-    sig: AbortSignal,
-  ): ChatFn => {
-    const base: ChatFn =
-      deps.chat ??
-      ((m) =>
-        chatWithFallback(m, {
-          case: modelCase,
-          temperature: 0,
-          maxTokens,
-          responseFormat: { type: "json_object" },
-          signal: sig,
-        }));
-    return async (m) => {
-      const r = await base(m);
-      checkerCost += r.cost ?? 0;
-      return r;
-    };
-  };
-
   const completedChecks: CheckerEntry[] = [];
 
-  // Один чекер: started → запись в checks через writeQueue → done; ошибка шага
-  // отменяет всю группу через groupCtrl.abort() и пробрасывается дальше.
-  const runChecker = async (step: ValidationStepId, run: () => Promise<CheckerEntry>): Promise<CheckerEntry> => {
+  const runTrackedChecker = async (
+    step: ValidationStepId,
+    caseA: ModelCase,
+    caseB: ModelCase,
+    maxTokens: number,
+    timeoutMs: number,
+    exec: (sig: AbortSignal, chatA: ChatFn, chatB: ChatFn) => Promise<CheckerResult>,
+    toEntry: (res: CheckerResult) => CheckerEntry,
+  ): Promise<CheckerEntry> => {
+    const startedAt = Date.now();
+    let totalCost = 0;
+    let attempts = 0;
+    let usedFallback = false;
+    let modelA: string | null = null;
+    let modelB: string | null = null;
+
+    const addCost = (c: number) => {
+      if (Number.isFinite(c) && c >= 0) totalCost += c;
+    };
+
+    const makeSlotChat = (slot: "A" | "B", modelCase: ModelCase, sig: AbortSignal): ChatFn => {
+      const base: ChatFn =
+        deps.chat ??
+        ((m) =>
+          chatWithFallback(m, {
+            case: modelCase,
+            temperature: 0,
+            maxTokens,
+            responseFormat: { type: "json_object" },
+            signal: sig,
+            onCost: addCost,
+          }));
+      return async (m) => {
+        attempts += 1;
+        const r = await base(m);
+        if (deps.chat) addCost(r.cost ?? 0);
+        if (r.model) {
+          if (slot === "A") modelA = r.model;
+          else modelB = r.model;
+        }
+        if (r.fallback) usedFallback = true;
+        return r;
+      };
+    };
+
     emitStep({ step, status: "started" });
+    let result: CheckerResult | null = null;
     try {
-      const entry = await run();
+      result = await withStepDeadline(
+        step,
+        timeoutMs,
+        (sig) => exec(sig, makeSlotChat("A", caseA, sig), makeSlotChat("B", caseB, sig)),
+        groupCtrl.signal,
+        deps.signal,
+      );
+      const entry = toEntry(result);
       completedChecks.push(entry);
       await enqueueWrite({ checks: [...completedChecks] });
       emitStep({ step, status: "done" });
@@ -202,141 +309,173 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       const message = (e as Error).message;
       emitStep({ step, status: "error", error: message });
       throw e;
+    } finally {
+      // Фиксируем плоскую стоимость чекера (включая частичную при падении/отмене) атомарным JSONB-merge, без slots.
+      const combinedModel =
+        result?.model || (modelA || modelB ? `${modelA ?? "—"} + ${modelB ?? "—"}` : null);
+      const checkerEntryCost: StepCostEntry = {
+        cost: Math.max(totalCost, result?.cost ?? 0),
+        model: combinedModel,
+        fallback: Boolean(result?.fallback || usedFallback),
+        attempts: Math.max(attempts, result?.attempts ?? 0),
+        durationMs: Date.now() - startedAt,
+      };
+      if (checkerEntryCost.cost > 0 || (checkerEntryCost.attempts ?? 0) > 0 || result) {
+        await recordSubCost(step, checkerEntryCost).catch(() => {});
+      }
     }
   };
 
   try {
     if (!bundleContext) {
       const message = "groundedness: нет bundleContext — сверка с бандлом невозможна";
+      pushStepError({
+        step: "groundedness",
+        message,
+        fatal: true,
+        at: new Date().toISOString(),
+      });
       emitStep({ step: "groundedness", status: "error", error: message });
       throw new Error(message);
     }
 
-    // Однократная загрузка общего Base_Prompt до параллельного запуска 5 чекеров (вместо 5 запросов к БД).
     const basePrompt = await (deps.loadSubAgentsBasePrompt ?? (() => loadValidationFile(SUBAGENTS_BASE_PROMPT_FILE)))();
     const loadBasePromptOnce = () => Promise.resolve(basePrompt);
 
     const [grounded, compliant, voiceTone, aiTells, structured] = await Promise.all([
-      runChecker("groundedness", async () => {
-        const res = await withStepDeadline(
-          GROUNDEDNESS_CHECKER_ID,
-          GROUNDEDNESS_STEP_TIMEOUT_MS,
-          async (sig) =>
-            checkGroundedness(
-              { text: input.text, passport: analyst.passport, bundleContext, pillar: input.pillar, topic: input.topic, format: input.format },
-              makeTrackedChat("groundedness", GROUNDEDNESS_MAX_TOKENS, sig),
-              {
-                loadCheckerPrompt: deps.loadGroundednessPrompt,
-                loadBasePrompt: loadBasePromptOnce,
-                extractJsonObject: deps.extractJsonObject,
-                chatB: makeTrackedChat("groundedness_ensemble_b", GROUNDEDNESS_MAX_TOKENS, sig),
-              },
-              1,
-            ),
-          groupCtrl.signal,
-        );
-        return groundednessEntry(1, res);
-      }),
+      runTrackedChecker(
+        GROUNDEDNESS_CHECKER_ID,
+        "groundedness",
+        "groundedness_ensemble_b",
+        GROUNDEDNESS_MAX_TOKENS,
+        GROUNDEDNESS_STEP_TIMEOUT_MS,
+        (_sig, chatA, chatB) =>
+          checkGroundedness(
+            { text: input.text, passport: analyst.passport, bundleContext, pillar: input.pillar, topic: input.topic },
+            chatA,
+            {
+              loadCheckerPrompt: deps.loadGroundednessPrompt,
+              loadBasePrompt: loadBasePromptOnce,
+              extractJsonObject: deps.extractJsonObject,
+              chatB,
+              onStepError: pushStepError,
+            },
+            1,
+          ),
+        (res) => groundednessEntry(1, res),
+      ),
 
-      runChecker("compliance", async () => {
-        const res = await withStepDeadline(
-          COMPLIANCE_CHECKER_ID,
-          COMPLIANCE_STEP_TIMEOUT_MS,
-          async (sig) =>
-            checkCompliance(
-              { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
-              makeTrackedChat("compliance", COMPLIANCE_MAX_TOKENS, sig),
-              {
-                loadCheckerPrompt: deps.loadCompliancePrompt,
-                loadBasePrompt: loadBasePromptOnce,
-                loadGuardrails: deps.loadGuardrails,
-                extractJsonObject: deps.extractJsonObject,
-                chatB: makeTrackedChat("compliance_ensemble_b", COMPLIANCE_MAX_TOKENS, sig),
-              },
-              1,
-            ),
-          groupCtrl.signal,
-        );
-        return complianceEntry(1, res);
-      }),
+      runTrackedChecker(
+        COMPLIANCE_CHECKER_ID,
+        "compliance",
+        "compliance_ensemble_b",
+        COMPLIANCE_MAX_TOKENS,
+        COMPLIANCE_STEP_TIMEOUT_MS,
+        (_sig, chatA, chatB) =>
+          checkCompliance(
+            { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic },
+            chatA,
+            {
+              loadCheckerPrompt: deps.loadCompliancePrompt,
+              loadBasePrompt: loadBasePromptOnce,
+              loadGuardrails: deps.loadGuardrails,
+              extractJsonObject: deps.extractJsonObject,
+              chatB,
+              onStepError: pushStepError,
+            },
+            1,
+          ),
+        (res) => complianceEntry(1, res),
+      ),
 
-      runChecker("voice_tone", async () => {
-        const res = await withStepDeadline(
-          VOICE_TONE_CHECKER_ID,
-          VOICE_TONE_STEP_TIMEOUT_MS,
-          async (sig) =>
-            checkVoiceTone(
-              { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
-              makeTrackedChat("voice_tone", VOICE_TONE_MAX_TOKENS, sig),
-              {
-                loadCheckerPrompt: deps.loadVoiceTonePrompt,
-                loadBasePrompt: loadBasePromptOnce,
-                extractJsonObject: deps.extractJsonObject,
-                chatB: makeTrackedChat("voice_tone_ensemble_b", VOICE_TONE_MAX_TOKENS, sig),
-              },
-              1,
-            ),
-          groupCtrl.signal,
-        );
-        return voiceToneEntry(1, res);
-      }),
+      runTrackedChecker(
+        VOICE_TONE_CHECKER_ID,
+        "voice_tone",
+        "voice_tone_ensemble_b",
+        VOICE_TONE_MAX_TOKENS,
+        VOICE_TONE_STEP_TIMEOUT_MS,
+        (_sig, chatA, chatB) =>
+          checkVoiceTone(
+            { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic },
+            chatA,
+            {
+              loadCheckerPrompt: deps.loadVoiceTonePrompt,
+              loadBasePrompt: loadBasePromptOnce,
+              extractJsonObject: deps.extractJsonObject,
+              chatB,
+              onStepError: pushStepError,
+            },
+            1,
+          ),
+        (res) => voiceToneEntry(1, res),
+      ),
 
-      runChecker("ai_tells", async () => {
-        const res = await withStepDeadline(
-          AI_TELLS_CHECKER_ID,
-          AI_TELLS_STEP_TIMEOUT_MS,
-          async (sig) =>
-            checkAiTells(
-              { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
-              makeTrackedChat("ai_tells", AI_TELLS_MAX_TOKENS, sig),
-              {
-                loadCheckerPrompt: deps.loadAiTellsPrompt,
-                loadBasePrompt: loadBasePromptOnce,
-                extractJsonObject: deps.extractJsonObject,
-                chatB: makeTrackedChat("ai_tells_ensemble_b", AI_TELLS_MAX_TOKENS, sig),
-              },
-              1,
-            ),
-          groupCtrl.signal,
-        );
-        return aiTellsEntry(1, res);
-      }),
+      runTrackedChecker(
+        AI_TELLS_CHECKER_ID,
+        "ai_tells",
+        "ai_tells_ensemble_b",
+        AI_TELLS_MAX_TOKENS,
+        AI_TELLS_STEP_TIMEOUT_MS,
+        (_sig, chatA, chatB) =>
+          checkAiTells(
+            { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic },
+            chatA,
+            {
+              loadCheckerPrompt: deps.loadAiTellsPrompt,
+              loadBasePrompt: loadBasePromptOnce,
+              extractJsonObject: deps.extractJsonObject,
+              chatB,
+              onStepError: pushStepError,
+            },
+            1,
+          ),
+        (res) => aiTellsEntry(1, res),
+      ),
 
-      runChecker("structure", async () => {
-        const res = await withStepDeadline(
-          STRUCTURE_CHECKER_ID,
-          STRUCTURE_STEP_TIMEOUT_MS,
-          async (sig) =>
-            checkStructure(
-              { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
-              makeTrackedChat("structure", STRUCTURE_MAX_TOKENS, sig),
-              {
-                loadCheckerPrompt: deps.loadStructurePrompt,
-                loadBasePrompt: loadBasePromptOnce,
-                extractJsonObject: deps.extractJsonObject,
-                chatB: makeTrackedChat("structure_ensemble_b", STRUCTURE_MAX_TOKENS, sig),
-              },
-              1,
-            ),
-          groupCtrl.signal,
-        );
-        return structureEntry(1, res);
-      }),
+      runTrackedChecker(
+        STRUCTURE_CHECKER_ID,
+        "structure",
+        "structure_ensemble_b",
+        STRUCTURE_MAX_TOKENS,
+        STRUCTURE_STEP_TIMEOUT_MS,
+        (_sig, chatA, chatB) =>
+          checkStructure(
+            { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic },
+            chatA,
+            {
+              loadCheckerPrompt: deps.loadStructurePrompt,
+              loadBasePrompt: loadBasePromptOnce,
+              extractJsonObject: deps.extractJsonObject,
+              chatB,
+              onStepError: pushStepError,
+            },
+            1,
+          ),
+        (res) => structureEntry(1, res),
+      ),
     ]);
 
     checks = [grounded, compliant, voiceTone, aiTells, structured];
   } catch (e) {
-    // Падение шага целиком: цена попыток не теряется, событие validated несёт ошибку
-    // (с паспортом, если аналитик успел), затем честный throw наверх в catch пайплайна.
     const message = (e as Error).message;
-    const failedCost = Math.max(trackedCost, analyst.cost) + checkerCost;
+    const durationMs = Date.now() - validationStartedAt;
+    await enqueueWrite({ durationMs, error: message, stepErrors: [...stepErrors] });
+    const failedCost = sumStepCosts(costs);
     if (deps.recordCost) await deps.recordCost("validation", failedCost).catch(() => {});
     deps.onEvent?.({ type: "validated", runId, model: analyst.model, hasPassport: true, error: message });
     throw e;
   }
-  // --- Агент-синтезатор: сводка всех 5 чекеров раунда в ValidationRun.summary ---
-  // Внутри synthesizeValidation уже работает retry-цикл и кодовый fallback (degraded: true).
+
+  // ── 3. Агент-синтезатор ──
+  const synthStartedAt = Date.now();
   let synthesizerCost = 0;
+  let synthModel: string | null = null;
+  let synthFallback = false;
+  let synthAttempts = 0;
+  const addSynthCost = (c: number) => {
+    if (Number.isFinite(c) && c >= 0) synthesizerCost += c;
+  };
+
   emitStep({ step: "synthesizer", status: "started" });
   const summary: ValidationSummary = await withStepDeadline(
     "synthesizer",
@@ -351,10 +490,14 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
             maxTokens: SYNTHESIZER_MAX_TOKENS,
             responseFormat: { type: "json_object" },
             signal: sig,
+            onCost: addSynthCost,
           }));
       const tracked: ChatFn = async (m) => {
+        synthAttempts += 1;
         const r = await base(m);
-        synthesizerCost += r.cost ?? 0;
+        if (deps.chat) addSynthCost(r.cost ?? 0);
+        if (r.model) synthModel = r.model;
+        if (r.fallback) synthFallback = true;
         return r;
       };
       return synthesizeValidation(
@@ -366,37 +509,82 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
         },
       );
     },
+    deps.signal,
   );
+
+  if (summary.degraded) {
+    pushStepError({
+      step: "synthesizer",
+      attempts: summary.attempts || synthAttempts || 1,
+      message: summary.error ?? "synthesizer degraded to code fallback",
+      fatal: false,
+      model: summary.model ?? synthModel,
+      at: new Date().toISOString(),
+    });
+  }
+
+  await recordSubCost("synthesizer", {
+    cost: Math.max(synthesizerCost, summary.cost),
+    model: summary.model ?? synthModel,
+    fallback: synthFallback,
+    attempts: summary.attempts || synthAttempts,
+    durationMs: Date.now() - synthStartedAt,
+  });
+
   await enqueueWrite({ summary });
   emitStep({ step: "synthesizer", status: "done" });
 
-  // Финальный вердикт считается после синтезатора, чтобы dropped[] и стилевые понижения severity
-  // реально отражались на ValidationRun.verdict (при summary.degraded — откат к computeVerdict(checks)).
   const verdict = computeFinalVerdict(checks, summary);
+  const totalCost = sumStepCosts(costs);
+  const durationMs = Date.now() - validationStartedAt;
 
-  const cost = Math.max(trackedCost, analyst.cost) + checkerCost + Math.max(synthesizerCost, summary.cost);
   let savedId: string | null;
   try {
     savedId = await persist({
       generatedPostId: input.generatedPostId,
       pipelineRunId: input.pipelineRunId,
+      postId: input.postId,
+      targetKind: input.targetKind,
       pillar: input.pillar,
       inputText: input.text,
-      analysis: [{ round: 1, model: analyst.model, cost: analyst.cost, promptVersion: analyst.promptVersion, passport: analyst.passport }],
+      analysis: [
+        {
+          round: 1,
+          model: analyst.model,
+          cost: costs.analyst?.cost ?? analyst.cost,
+          promptVersion: analyst.promptVersion,
+          passport: analyst.passport,
+        },
+      ],
       checks,
       verdict,
       summary,
+      costs,
+      durationMs,
+      error: null,
+      stepErrors: stepErrors.length > 0 ? stepErrors : null,
     });
   } catch (e) {
-    // Паспорт составлен, но запись упала: цена шага всё равно пишется в costs, иначе
-    // Shadow-отчёты будут врать: модель отработала, а цены нет.
     const message = (e as Error).message;
-    if (deps.recordCost) await deps.recordCost("validation", cost).catch(() => {});
+    if (deps.recordCost) await deps.recordCost("validation", totalCost).catch(() => {});
     deps.onEvent?.({ type: "validated", runId, model: analyst.model, hasPassport: true, error: message });
-    return { validationRunId, passport: analyst.passport, metrics, model: analyst.model, cost, error: message, checks, verdict, summary };
+    return {
+      validationRunId,
+      passport: analyst.passport,
+      metrics,
+      model: analyst.model,
+      cost: totalCost,
+      costs,
+      durationMs,
+      error: message,
+      stepErrors,
+      checks,
+      verdict,
+      summary,
+    };
   }
 
-  if (deps.recordCost) await deps.recordCost("validation", cost);
+  if (deps.recordCost) await deps.recordCost("validation", totalCost);
   deps.onEvent?.({
     type: "validated",
     runId,
@@ -405,7 +593,20 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     error: null,
   });
 
-  return { validationRunId: savedId ?? validationRunId, passport: analyst.passport, metrics, model: analyst.model, cost, error: null, checks, verdict, summary };
+  return {
+    validationRunId: savedId ?? validationRunId,
+    passport: analyst.passport,
+    metrics,
+    model: analyst.model,
+    cost: totalCost,
+    costs,
+    durationMs,
+    error: null,
+    stepErrors,
+    checks,
+    verdict,
+    summary,
+  };
 }
 
 export * from "./types/validation-flow.types";

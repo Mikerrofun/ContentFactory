@@ -92,7 +92,7 @@ async function main() {
   const chunks = await prisma.chunk.findMany({
     where: sel.explicitIds ? { type: "best", id: { in: sel.explicitIds } } : { type: "best" },
     orderBy: { id: "asc" },
-    select: { id: true, text: true, pillar: true, format: true, topic: true, bestPassport: { select: { inputHash: true } } },
+    select: { id: true, text: true, pillar: true, topic: true, bestPassport: { select: { inputHash: true } } },
   });
   const byId = new Map(chunks.map((c) => [c.id, c]));
   if (sel.explicitIds) {
@@ -127,7 +127,7 @@ async function main() {
         const chat = (m: Parameters<typeof chatWithFallback>[0]) =>
           chatWithFallback(m, { case: "analyst", temperature: 0, maxTokens: ANALYST_MAX_TOKENS, responseFormat: { type: "json_object" }, signal: ctrl.signal });
         result = await analyzeText(
-          { text: body, pillar, topic: chunk.topic ?? null, format: chunk.format ?? null },
+          { text: body, pillar, topic: chunk.topic ?? null },
           chat,
           {},
           rules,

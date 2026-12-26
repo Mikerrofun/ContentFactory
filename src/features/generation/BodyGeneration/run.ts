@@ -14,14 +14,13 @@ async function main() {
   if (!arg) console.log(`[generate] якорь выбран случайно (по depletion): ${anchorId}`);
 
   const pillar = (process.env.GEN_PILLAR as Pillar) ?? "PROOF";
-  const format = process.env.GEN_FORMAT ?? null;
   const description = process.env.GEN_DESCRIPTION ?? "Пост по теме якоря";
   const trace = config.EVAL_KIT_ENABLED;
   const chat = (messages: Parameters<typeof chatWithFallback>[0]) => chatWithFallback(messages);
 
   const bundle = await retrieveBundle({ anchorId, trace });
 
-  const body = await generateBody({ pillar, format, description, bundle, trace }, { chat });
+  const body = await generateBody({ pillar, description, bundle, trace }, { chat });
 
   console.log("=== post ===");
   console.log(body.body);
@@ -30,7 +29,6 @@ async function main() {
     JSON.stringify(
       {
         pillar,
-        format,
         model: body.model,
         fallback: body.fallback,
         promptVersion: body.promptVersion,

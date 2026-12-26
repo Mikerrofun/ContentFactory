@@ -1,5 +1,6 @@
-> **Статус: НЕ РЕАЛИЗОВАНО (навигатор и требования реализации для агентов, создан 25.12.2026).**
-> **Парный документ к [BeforeLearningPlan.md](./BeforeLearningPlan.md):** в `BeforeLearningPlan.md` описана архитектура, таблицы БД, примеры и инварианты Этапа 0; **этот файл** задаёт исполнителю (или двум параллельным агентам) точную навигацию по кодовой базе, сквозные flow, правила переиспользования FSD, организацию кода, требования к комментариям и минимальный план проверки.
+> **Статус: РЕАЛИЗОВАН (25.12.2026; баннер актуализирован 26.12.2026).**
+> Фактическая реализация: [BeforeLearningFeature.md](../../feature/BeforeLearningFeature.md). Дельта последующего рефакторинга (`costs`, `StepErrorEntry`, `ValidationTargetKind.regenerated`, перенос `.md`, `db-retry.ts`, удаление `format`): [BeforeLearningRefactoringPlan.md](./BeforeLearningRefactoringPlan.md).
+> **Парный документ к [BeforeLearningPlan.md](./BeforeLearningPlan.md):** в тексте ниже сохранена исходная навигация треков (факт: из кода вынесены **5 объединённых файлов** — всего **32 файла** 23+9, а не 8 отдельных; `maybeSweepStaleRuns` вызывается в `analytics` перед чтением).
 
 ---
 

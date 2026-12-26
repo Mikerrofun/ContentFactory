@@ -31,13 +31,18 @@ import type {
   RunRegenerationOutput,
 } from "./types/regeneration.types";
 
-async function withStepDeadline<T>(ms: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function withStepDeadline<T>(
+  ms: number,
+  fn: (signal: AbortSignal) => Promise<T>,
+  parentSignal?: AbortSignal,
+): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
+  const signal = parentSignal ? AbortSignal.any([ctrl.signal, parentSignal]) : ctrl.signal;
   try {
-    return await fn(ctrl.signal);
+    return await fn(signal);
   } catch (e) {
-    if (ctrl.signal.aborted) {
+    if (ctrl.signal.aborted && !parentSignal?.aborted) {
       throw new Error(`regeneration: превышен дедлайн шага (${Math.round(ms / 60000)} мин)`);
     }
     throw e;
@@ -50,6 +55,7 @@ export async function runRegeneration(
   input: RunRegenerationInput,
   deps: RegenerationDeps = {},
 ): Promise<RunRegenerationOutput> {
+  const startedAt = Date.now();
   const persist = deps.persistRegenerationRun ?? ((record) => saveRegenerationRun(record));
   const issues = input.summary?.issues ?? [];
 
@@ -100,9 +106,13 @@ export async function runRegeneration(
   let bestExampleIds: string[] = [];
   let promptVersion: string | null = null;
   let model: string | null = null;
+  let usedFallback = false;
   let totalCost = 0;
   let attempts = 0;
   let lastError: string | null = null;
+  const addCost = (c: number) => {
+    if (Number.isFinite(c) && c >= 0) totalCost += c;
+  };
 
   try {
     const [promptFile, guardrailsFile, bestExamples, markerRules] = await Promise.all([
@@ -118,7 +128,6 @@ export async function runRegeneration(
     const prepared = prepareRegenerationInput({
       pillar: input.pillar,
       topic: input.topic,
-      format: input.format,
       oldText: input.oldText,
       verdict: input.verdict,
       issues,
@@ -130,54 +139,61 @@ export async function runRegeneration(
 
     const temperature = REGENERATOR_TEMPERATURES[prepared.mode];
 
-    const regeneratedText = await withStepDeadline(REGENERATOR_STEP_TIMEOUT_MS, async (sig) => {
-      const chat: ChatFn =
-        deps.chat ??
-        ((m) =>
-          chatWithFallback(m, {
-            case: "regenerator",
-            temperature,
-            maxTokens: REGENERATOR_MAX_TOKENS,
-            signal: sig,
-          }));
+    const regeneratedText = await withStepDeadline(
+      REGENERATOR_STEP_TIMEOUT_MS,
+      async (sig) => {
+        const chat: ChatFn =
+          deps.chat ??
+          ((m) =>
+            chatWithFallback(m, {
+              case: "regenerator",
+              temperature,
+              maxTokens: REGENERATOR_MAX_TOKENS,
+              signal: sig,
+              onCost: addCost,
+            }));
 
-      for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
-        attempts = attempt;
-        const messages = buildRegenerationMessages(
-          prepared,
-          promptFile.text,
-          guardrailsFile.text,
-          lastError,
-        );
-        const llm = await chat(messages);
-        totalCost += llm.cost ?? 0;
-        if (llm.model) model = llm.model;
+        for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
+          attempts = attempt;
+          const messages = buildRegenerationMessages(
+            prepared,
+            promptFile.text,
+            guardrailsFile.text,
+            lastError,
+          );
+          const llm = await chat(messages);
+          // Default chatWithFallback уже учёл стоимость через onCost — складываем r.cost только для DI-мока.
+          if (deps.chat) addCost(llm.cost ?? 0);
+          if (llm.model) model = llm.model;
+          if (llm.fallback) usedFallback = true;
 
-        const parsed = parseRegeneratedPost(llm.text);
-        if (!parsed.ok) {
-          lastError = parsed.error;
-          console.warn(`[regeneration] попытка ${attempt}: ошибка XML — ${parsed.error}`);
-          continue;
+          const parsed = parseRegeneratedPost(llm.text);
+          if (!parsed.ok) {
+            lastError = parsed.error;
+            console.warn(`[regeneration] попытка ${attempt}: ошибка XML — ${parsed.error}`);
+            continue;
+          }
+
+          const guard = checkRegenerationGuards({
+            oldText: input.oldText,
+            regeneratedText: parsed.text,
+            issues: prepared.issues,
+            hasGroundednessIssues: prepared.hasGroundednessIssues,
+            factContext: prepared.contextText,
+          });
+          if (!guard.ok) {
+            lastError = guard.reason;
+            console.warn(`[regeneration] попытка ${attempt}: отклонён гвардом — ${guard.reason}`);
+            continue;
+          }
+
+          return parsed.text;
         }
 
-        const guard = checkRegenerationGuards({
-          oldText: input.oldText,
-          regeneratedText: parsed.text,
-          issues: prepared.issues,
-          hasGroundednessIssues: prepared.hasGroundednessIssues,
-          factContext: prepared.contextText,
-        });
-        if (!guard.ok) {
-          lastError = guard.reason;
-          console.warn(`[regeneration] попытка ${attempt}: отклонён гвардом — ${guard.reason}`);
-          continue;
-        }
-
-        return parsed.text;
-      }
-
-      return null;
-    });
+        return null;
+      },
+      deps.signal,
+    );
 
     if (regeneratedText) {
       const diff = computeRegenerationDiff({
@@ -217,9 +233,11 @@ export async function runRegeneration(
         inputIssues: prepared.issues,
         bestExampleIds,
         model,
+        fallback: usedFallback,
         promptVersion,
         cost: totalCost,
         attempts,
+        durationMs: Date.now() - startedAt,
         error: null,
       };
     }
@@ -259,9 +277,11 @@ export async function runRegeneration(
     inputIssues: issues,
     bestExampleIds,
     model,
+    fallback: usedFallback,
     promptVersion,
     cost: totalCost,
     attempts,
+    durationMs: Date.now() - startedAt,
     error: lastError,
   };
 }

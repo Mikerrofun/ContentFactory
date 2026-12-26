@@ -295,10 +295,10 @@ export const BEST_MAX_TOKENS = 6500;
 
 // 4 словаря маркеров — тоже целиком.
 export const MARKER_REFERENCES = {
-  fear: "docs/Info_ForGeneration/Markers/fear_markers.md",
-  bio: "docs/Info_ForGeneration/Markers/biomarkers.md",
-  emotional: "docs/Info_ForGeneration/Markers/emotional_markers.md",
-  anti: "docs/Info_ForGeneration/Markers/anti_markers.md",
+  fear: "docs/Info_ForGeneration/generation/markers/fear_markers.md",
+  bio: "docs/Info_ForGeneration/generation/markers/biomarkers.md",
+  emotional: "docs/Info_ForGeneration/generation/markers/emotional_markers.md",
+  anti: "docs/Info_ForGeneration/generation/markers/anti_markers.md",
 } as const;
 
 // Коды S-схем (справочник скелетов — SCHEME_REFERENCE выше).

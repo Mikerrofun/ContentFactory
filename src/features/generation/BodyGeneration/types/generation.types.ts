@@ -11,7 +11,6 @@ export type Pillar = "PROOF" | "METHOD" | "TRUST" | "HUMAN";
 // Вход генерации: пиллар + описание + бандл (из retrieval).
 export interface GenerationInput {
   pillar: Pillar;
-  format?: string | null;
   description: string;
   bundle: BundleResult;
   trace?: boolean;
@@ -50,7 +49,6 @@ export interface GenerationResult {
   title: string;
   body: string;
   pillar: Pillar;
-  format: string | null;
   model: string;
   fallback: boolean;
   prompt?: AssembledPrompt;
@@ -68,7 +66,6 @@ export interface GeneratedPostMeta {
   type: PostType;
   anchorId: string;
   topic: string | null;
-  format: string | null;
   // FK на PipelineRun (корень прогона). null для retrieve-only/ручных прогонов.
   pipelineRunId?: string | null;
 }

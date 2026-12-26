@@ -136,7 +136,7 @@ test("checkAiTells: system из двух частей base/specific, user без
     return { text: JSON.stringify(tellsConclusion), model: "tells-x", fallback: false, cost: 0.02 };
   };
   const result = await checkAiTells(
-    { text: TEXT_TELLS, passport: passport(), pillar: "PROOF", topic: null, format: null },
+    { text: TEXT_TELLS, passport: passport(), pillar: "PROOF", topic: null },
     chat,
     deps,
   );
@@ -157,7 +157,7 @@ test("checkAiTells: system из двух частей base/specific, user без
 test("checkAiTells: чистый пост -> пустые issues и score 1.0", async () => {
   const chat: ChatFn = async () => ({ text: JSON.stringify(cleanConclusion), model: "tells-x", fallback: false, cost: 0.01 });
   const result = await checkAiTells(
-    { text: TEXT_TELLS, passport: passport(), pillar: "METHOD", topic: null, format: null },
+    { text: TEXT_TELLS, passport: passport(), pillar: "METHOD", topic: null },
     chat,
     deps,
   );
@@ -212,7 +212,7 @@ test("checkAiTells: мусор дважды, затем валидный -> по
   };
   const chatB: ChatFn = async () => ({ text: JSON.stringify(tellsConclusion), model: "m-b", fallback: false, cost: 0.01 });
   const result = await checkAiTells(
-    { text: TEXT_TELLS, passport: passport(), pillar: "PROOF", topic: null, format: null },
+    { text: TEXT_TELLS, passport: passport(), pillar: "PROOF", topic: null },
     chatA,
     { ...deps, chatB },
   );
@@ -224,7 +224,7 @@ test("checkAiTells: мусор дважды, затем валидный -> по
 test("checkAiTells: всегда мусор -> throw после всех попыток", async () => {
   const chat: ChatFn = async () => ({ text: "мусор", model: "m", fallback: false, cost: 0.01 });
   await assert.rejects(
-    checkAiTells({ text: TEXT_TELLS, passport: passport(), pillar: "PROOF", topic: null, format: null }, chat, deps),
+    checkAiTells({ text: TEXT_TELLS, passport: passport(), pillar: "PROOF", topic: null }, chat, deps),
     /не удалось получить валидное заключение/,
   );
 });
@@ -234,6 +234,7 @@ test("computeVerdict(ai_tells): medium -> warn (не fail), score 0.5 -> warn, �
   const entry = aiTellsEntry(1, {
     conclusion: { score: 0.68, issues: [{ quote: "Давайте разберём, как устроен сайт", reason: "r", severity: "medium" }] },
     model: "m",
+    fallback: false,
     cost: 0.01,
     promptVersion: "1",
     basePromptVersion: "3",
@@ -266,7 +267,7 @@ test("checkAiTells: работает без бандла", async () => {
     return { text: JSON.stringify(cleanConclusion), model: "tells-x", fallback: false, cost: 0.01 };
   };
   const result = await checkAiTells(
-    { text: TEXT_TELLS, passport: p, pillar: "METHOD", topic: null, format: null },
+    { text: TEXT_TELLS, passport: p, pillar: "METHOD", topic: null },
     chat,
     deps,
   );
@@ -339,7 +340,6 @@ const e2eInput = {
   text: golden.text,
   pillar: "PROOF" as const,
   topic: null,
-  format: null,
   generatedPostId: "post1",
   pipelineRunId: "run1",
   bundleContext: "БАНДЛ: 18 000 и 70 000 есть.",
@@ -417,6 +417,6 @@ test("checkAiTells: при пустом suspicious[] секция и заглу�
     assert.doesNotMatch(user, /\n\n\n/, "не должно оставаться лишних пустых строк на стыке секций");
     return { text: JSON.stringify(cleanConclusion), model: "m", fallback: false, cost: 0.01 };
   };
-  await checkAiTells({ text: TEXT_TELLS, passport: emptySuspiciousPassport, pillar: "PROOF", topic: null, format: null }, chat, deps);
+  await checkAiTells({ text: TEXT_TELLS, passport: emptySuspiciousPassport, pillar: "PROOF", topic: null }, chat, deps);
 });
 

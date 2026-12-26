@@ -1,18 +1,27 @@
-// Сборка полного прогона из БД для сравнения (read-only, без записи).
-// Используется GET /api/runs/[id] (просмотр) и POST /api/compare (GLM 5.3).
-// Бэкенд-пайплайн не трогаем: только чтение PipelineRun + дочерних артефактов.
+// Сборка полного прогона из БД для сравнения и загрузки карточек (read-only).
+// Читает финал напрямую из PipelineRun.finalTitle/finalBody (fallback на реконструкцию только для исторических прогонов),
+// promptFiles — из PipelineRun.promptSnapshot (вместо удалённой PromptFileUsage),
+// ValidationRun — строго с фильтром targetKind: "generated", совмещая PipelineRun.costs + ValidationRun.costs.
 import { prisma } from "@/db/prisma";
+import { mergePipelineAndValidationCosts, sumStepCosts } from "@/shared/lib/costs";
 import { applyPunctuationEdits, type ApplicablePunctuationDiff } from "@/shared/lib/punctuation/apply-edits";
 
 export interface RunFromDbPayload {
   id: string;
+  source: string;
+  modelProfile: string | null;
   type: string;
   anchorId: string | null;
   topic: string | null;
-  format: string | null;
   status: string;
+  finalTitle: string | null;
+  finalBody: string | null;
   error: string | null;
+  stepErrors: unknown;
   costs: unknown;
+  promptSnapshot: unknown;
+  durationMs: number | null;
+  finishedAt: string | null;
   createdAt: string;
   anchor: { id: string; type: string; topic: string | null } | null;
   bundle: {
@@ -46,6 +55,8 @@ export interface RunFromDbPayload {
     promptFiles: Array<{ name: string; version: string }>;
     draftJudge: {
       winnerLabel: string;
+      winnerAngleId: string | null;
+      winnerInstruction: string | null;
       promptFileVersion: string;
       drafts: unknown;
       steps: Array<{
@@ -62,6 +73,10 @@ export interface RunFromDbPayload {
     checks: unknown;
     verdict: string | null;
     summary: unknown;
+    costs: unknown;
+    durationMs: number | null;
+    error: string | null;
+    stepErrors: unknown;
   } | null;
   regeneration: {
     id: string;
@@ -90,6 +105,26 @@ export interface RunFromDbPayload {
   } | null;
 }
 
+function asRecord(v: unknown): Record<string, unknown> | null {
+  return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+function promptFilesFromSnapshot(snapshot: unknown): Array<{ name: string; version: string }> {
+  const rec = asRecord(snapshot);
+  if (!rec) return [];
+  const out: Array<{ name: string; version: string }> = [];
+  for (const registryKey of ["generation", "validation"] as const) {
+    const bucket = asRecord(rec[registryKey]);
+    if (!bucket) continue;
+    for (const [name, ver] of Object.entries(bucket)) {
+      if (typeof ver === "number" || typeof ver === "string") {
+        out.push({ name, version: String(ver) });
+      }
+    }
+  }
+  return out;
+}
+
 export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null> {
   const run = await prisma.pipelineRun.findUnique({
     where: { id },
@@ -98,11 +133,11 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
       eval: true,
       post: {
         include: {
-          promptFiles: { orderBy: { createdAt: "asc" }, select: { name: true, version: true } },
           draftJudge: { include: { steps: { orderBy: { step: "asc" } } } },
         },
       },
-      validations: { orderBy: { createdAt: "desc" }, take: 1 },
+      // Фильтр targetKind: "generated" обязателен — исключает будущие human_final прогоны валидации.
+      validations: { where: { targetKind: "generated" }, orderBy: { createdAt: "desc" }, take: 1 },
       regenerations: { orderBy: { createdAt: "desc" }, take: 1 },
       punctuations: { orderBy: { createdAt: "desc" }, take: 1 },
     },
@@ -119,16 +154,25 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
   const validation = run.validations[0] ?? null;
   const regeneration = run.regenerations[0] ?? null;
   const punctuation = run.punctuations[0] ?? null;
+  const promptFiles = promptFilesFromSnapshot(run.promptSnapshot);
+  const mergedCosts = mergePipelineAndValidationCosts(run.costs, validation?.costs);
 
   return {
     id: run.id,
+    source: run.source,
+    modelProfile: run.modelProfile ?? null,
     type: run.type,
     anchorId: run.anchorId,
     topic: run.topic,
-    format: run.format,
     status: run.status,
+    finalTitle: run.finalTitle ?? null,
+    finalBody: run.finalBody ?? null,
     error: run.error,
-    costs: run.costs ?? null,
+    stepErrors: run.stepErrors ?? null,
+    costs: mergedCosts,
+    promptSnapshot: run.promptSnapshot ?? null,
+    durationMs: run.durationMs ?? null,
+    finishedAt: run.finishedAt ? run.finishedAt.toISOString() : null,
     createdAt: run.createdAt.toISOString(),
     anchor: anchor ? { id: anchor.id, type: anchor.type, topic: anchor.topic } : null,
     bundle: run.bundle
@@ -164,10 +208,12 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
           status: run.post.status,
           promptDraft: run.post.promptDraft,
           prompt: run.post.prompt,
-          promptFiles: run.post.promptFiles,
+          promptFiles,
           draftJudge: run.post.draftJudge
             ? {
                 winnerLabel: run.post.draftJudge.winnerLabel,
+                winnerAngleId: run.post.draftJudge.winnerAngleId ?? null,
+                winnerInstruction: run.post.draftJudge.winnerInstruction ?? null,
                 promptFileVersion: run.post.draftJudge.promptFileVersion,
                 drafts: run.post.draftJudge.drafts,
                 steps: run.post.draftJudge.steps.map((s) => ({
@@ -187,6 +233,10 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
           checks: validation.checks,
           verdict: validation.verdict ?? null,
           summary: validation.summary ?? null,
+          costs: validation.costs ?? null,
+          durationMs: validation.durationMs ?? null,
+          error: validation.error ?? null,
+          stepErrors: validation.stepErrors ?? null,
         }
       : null,
     regeneration: regeneration
@@ -225,10 +275,6 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
 
 const MAX_RUN_CHARS = 80_000;
 
-function asRecord(v: unknown): Record<string, unknown> | null {
-  return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-}
-
 function asArray(v: unknown): unknown[] {
   return Array.isArray(v) ? v : [];
 }
@@ -242,25 +288,18 @@ function jsonBlock(v: unknown): string {
 }
 
 function sumCosts(costs: unknown): number {
-  const rec = asRecord(costs);
-  if (!rec) return 0;
-  let total = 0;
-  for (const v of Object.values(rec)) {
-    if (typeof v === "number" && Number.isFinite(v)) total += v;
-  }
-  return total;
+  return sumStepCosts(costs);
 }
 
-// Полный текстовый дамп прогона (аналог «копировать карточку»): все шаги,
-// включая контекст бандла и финальный текст. Обрезается по MAX_RUN_CHARS.
 export function serializeRunForCompare(run: RunFromDbPayload): string {
   const parts: string[] = [];
   const push = (s: string) => parts.push(s);
 
   push(`ПРОГОН ${run.id}`);
-  push(`Пиллар: ${run.type.toUpperCase()} · Якорь: ${run.anchorId ?? "—"}${run.anchor?.topic ? ` (${run.anchor.topic})` : ""} · Статус: ${run.status} · Дата: ${run.createdAt}`);
+  push(
+    `Пиллар: ${run.type.toUpperCase()} · Якорь: ${run.anchorId ?? "—"}${run.anchor?.topic ? ` (${run.anchor.topic})` : ""} · Статус: ${run.status} · Дата: ${run.createdAt}`,
+  );
   if (run.topic) push(`Тема: ${run.topic}`);
-  if (run.format) push(`Формат: ${run.format}`);
   if (run.error) push(`Ошибка: ${run.error}`);
   push(`Стоимость: $${sumCosts(run.costs).toFixed(4)} · по шагам: ${jsonBlock(run.costs)}`);
 
@@ -368,11 +407,15 @@ export function serializeRunForCompare(run: RunFromDbPayload): string {
     push("(нет данных)");
   }
 
+  const resolvedTitle = run.finalTitle?.trim() || run.post?.title?.trim() || "";
   push("\n--- TITLE ---");
-  push(run.post?.title?.trim() ? `Заголовок: ${run.post.title}` : "(нет данных)");
+  push(resolvedTitle ? `Заголовок: ${resolvedTitle}` : "(нет данных)");
 
   push("\n--- FINAL ---");
-  if (run.post) {
+  if (run.finalBody?.trim()) {
+    push(resolvedTitle ? `${resolvedTitle}\n\n${run.finalBody}` : run.finalBody);
+  } else if (run.post) {
+    // Fallback только для исторических прогонов до BeforeLearning, где finalBody = null.
     const baseBody =
       run.regeneration?.status === "done" && run.regeneration.regeneratedText?.trim()
         ? run.regeneration.regeneratedText
@@ -381,7 +424,7 @@ export function serializeRunForCompare(run: RunFromDbPayload): string {
       run.punctuation?.status === "done" && run.punctuation.diff
         ? applyPunctuationEdits(baseBody, run.punctuation.diff as ApplicablePunctuationDiff)
         : baseBody;
-    push(run.post.title?.trim() ? `${run.post.title}\n\n${finalBody}` : finalBody);
+    push(resolvedTitle ? `${resolvedTitle}\n\n${finalBody}` : finalBody);
   } else {
     push("(нет данных)");
   }

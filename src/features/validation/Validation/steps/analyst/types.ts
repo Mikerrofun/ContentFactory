@@ -3,6 +3,7 @@ import type { CLAIM_TYPES, NUMBER_KINDS, REPETITION_KINDS, TIMELINE_KINDS } from
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
 import type { MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
+import type { ValidationStepError } from "@/shared/lib/step-errors";
 
 export type ClaimType = (typeof CLAIM_TYPES)[number];
 export type NumberKind = (typeof NUMBER_KINDS)[number];
@@ -97,13 +98,13 @@ export interface AnalystInput {
   text: string;
   pillar: Pillar;
   topic: string | null;
-  format: string | null;
 }
 
 // Результат шага аналитика. attempts/droppedQuotes — наблюдаемость для калибровки.
 export interface AnalystResult {
   passport: TextPassport;
   model: string;
+  fallback?: boolean;
   cost: number;
   promptVersion: string;
   attempts: number;
@@ -117,4 +118,5 @@ export interface AnalystDeps {
   loadAnalystPrompt?: () => Promise<{ text: string; version: string }>;
   loadMarkerRules?: () => Promise<MarkerRule[]>;
   extractJsonObject?: (raw: string) => string | null;
+  onStepError?: (error: ValidationStepError) => void;
 }

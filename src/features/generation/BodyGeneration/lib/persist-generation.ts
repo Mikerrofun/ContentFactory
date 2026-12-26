@@ -22,7 +22,6 @@ export async function createGeneratedPost(
       type: meta.type,
       anchorId: meta.anchorId,
       topic: meta.topic,
-      format: meta.format,
       title: "",
       body: "",
       model: "",

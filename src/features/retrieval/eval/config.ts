@@ -7,7 +7,10 @@ const judgeCase = getCase("retrieve");
 export const JUDGE_MODEL = judgeCase.primary.model;
 export const JUDGE_FALLBACK_MODEL = judgeCase.fallback.model;
 
-// Версия промпта judge — пишется в final-отчёт.
+// Имя промпта EvalKit в таблице ValidationFiles.
+export const EVAL_JUDGE_PROMPT_FILE = "Eval_Judge_Prompt";
+
+// Версия промпта judge — пишется в final-отчёт и подставляется в {{promptVersion}}.
 export const JUDGE_PROMPT_VERSION = "retrieval-eval-judge-v2";
 
 // Запас на reasoning у :free-моделей (как LLM_MAX_TOKENS в chunking).

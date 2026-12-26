@@ -1,22 +1,19 @@
 // Judge бандла: сообщения → eval-llm → zod-валидация 4 оценок.
 import type { ChatMessage } from "../../../scripts/chunking/lib/llm/types";
 import { RETRY_DEFAULTS } from "../../../shared/lib/net/with-retry";
-import { EVAL_RUN_TIMEOUT_MS, JUDGE_PROMPT_VERSION } from "./config";
+import { getValidationFile } from "../../../shared/lib/prompt-cache";
+import { EVAL_JUDGE_PROMPT_FILE, EVAL_RUN_TIMEOUT_MS, JUDGE_PROMPT_VERSION } from "./config";
 import { evalChatJSONWithFallback, type EvalFallbackDeps } from "./llm";
 import { judgeAnswerSchema, type JudgeAnswer, type JudgeResult, type Trace } from "./types";
 import type { BundleResult } from "../types/retrieval.types";
 
-const SYSTEM_PROMPT = [
-  `Ты — строгий оценщик качества собранного контекст-бандла для генерации постов (версия промпта ${JUDGE_PROMPT_VERSION}).`,
-  "Бандл строится вокруг ЯКОРЯ; остальные блоки — донора/эталон/факты/язык аудитории.",
-  "Оцени бандл как ЕДИНОЕ ЦЕЛОЕ + контекст стадий (trace). Верни СТРОГО JSON с 4 целыми оценками 0–3 и reasoning по каждой.",
-  "Шкалы (0–3, где 3 — лучше; для noise 3 = ЧИЩЕ, меньше лишнего/near-dup):",
-  "- coherence: бандл как единое целое вокруг якоря, без противоречий и ухода в тему.",
-  "- coverage: полнота слоёв обвязки (ядро/фактура + best + swipe + fact + audience): собрана/дырявая.",
-  "- legibility: понятна ли структура ролей (якорь/донор/эталон не слиплись).",
-  "- noise: лишнее/near-dup от MMR; ВЫШЕ БАЛЛ = ЧИЩЕ.",
-  'Формат: {"coherence":0-3,"coverage":0-3,"legibility":0-3,"noise":0-3,"reasoning":{"coherence":"...","coverage":"...","legibility":"...","noise":"..."}}',
-].join("\n");
+export async function loadEvalJudgeSystemPrompt(): Promise<string> {
+  const row = await getValidationFile(EVAL_JUDGE_PROMPT_FILE);
+  if (!row) {
+    throw new Error(`Промпт ${EVAL_JUDGE_PROMPT_FILE} не найден в БД (ValidationFiles)`);
+  }
+  return row.text.replaceAll("{{promptVersion}}", JUDGE_PROMPT_VERSION).trim();
+}
 
 
 function renderTrace(trace: Trace | null): string {
@@ -29,7 +26,7 @@ function renderTrace(trace: Trace | null): string {
     .join("\n");
 }
 
-export function buildJudgeMessages(result: BundleResult, trace: Trace | null): ChatMessage[] {
+export function buildJudgeMessages(result: BundleResult, trace: Trace | null, systemPrompt: string): ChatMessage[] {
   const user = [
     `ЯКОРЬ: ${result.anchor.id} (${result.anchor.profile.type})`,
     "COMPOSITION: " + JSON.stringify(result.composition),
@@ -40,12 +37,14 @@ export function buildJudgeMessages(result: BundleResult, trace: Trace | null): C
     "КОНТЕКСТ (бандл):\n" + result.context,
   ].join("\n");
   return [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: systemPrompt },
     { role: "user", content: user },
   ];
 }
 
-export type JudgeDeps = EvalFallbackDeps;
+export type JudgeDeps = EvalFallbackDeps & {
+  loadSystemPrompt?: () => Promise<string>;
+};
 
 // Повтор держит только валидацию схемы; сеть ретраит внутри evalChatJSONWithFallback.
 export async function judgeBundle(
@@ -53,10 +52,13 @@ export async function judgeBundle(
   trace: Trace | null,
   deps: JudgeDeps = {},
 ): Promise<JudgeResult> {
-  const base = buildJudgeMessages(result, trace);
+  const systemPrompt = await (deps.loadSystemPrompt ?? loadEvalJudgeSystemPrompt)();
+  const base = buildJudgeMessages(result, trace, systemPrompt);
   let lastError = "неизвестная ошибка";
   let totalCost = 0;
-
+  let attempts = 0;
+  let usedFallback = false;
+  let lastModel: string | null = null;
 
   const runAbort = new AbortController();
   const timer = setTimeout(() => runAbort.abort(), EVAL_RUN_TIMEOUT_MS);
@@ -64,7 +66,7 @@ export async function judgeBundle(
 
   try {
     for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
-
+      attempts = attempt;
       const messages: ChatMessage[] =
         attempt === 1
           ? base
@@ -73,21 +75,31 @@ export async function judgeBundle(
       try {
         const { data, model, fallback, cost } = await evalChatJSONWithFallback(messages, { signal }, deps);
         totalCost += cost;
+        lastModel = model;
+        if (fallback) usedFallback = true;
         const checked = judgeAnswerSchema.safeParse(data);
         if (checked.success) {
           const answer: JudgeAnswer = checked.data;
-          return { answer, model, fallback, cost: totalCost };
+          return { answer, model, fallback: usedFallback, cost: totalCost, attempts };
         }
         lastError = checked.error.message;
       } catch (e) {
+        const errCost = typeof (e as { cost?: unknown }).cost === "number" ? (e as { cost: number }).cost : 0;
+        totalCost += errCost;
         lastError = (e as Error).message;
       }
     }
     // Частичная цена попыток — на ошибке (err.cost), иначе evalRetrieve её потеряет.
     const err = new Error(`невалидный ответ после ${RETRY_DEFAULTS.validateAttempts} попыток: ${lastError}`) as Error & {
       cost?: number;
+      attempts?: number;
+      fallback?: boolean;
+      model?: string | null;
     };
     err.cost = totalCost;
+    err.attempts = attempts;
+    err.fallback = usedFallback;
+    err.model = lastModel;
     throw err;
   } finally {
     clearTimeout(timer);

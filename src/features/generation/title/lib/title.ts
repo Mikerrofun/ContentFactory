@@ -32,17 +32,22 @@ function buildMessages(input: TitleInput, error: string | null): ChatMessage[] {
 
 export const generateTitle: GenerateTitleFn = async (input, chat) => {
   let lastError: string | null = null;
+  let totalCost = 0;
+  let usedFallback = false;
 
   for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
     const llm = await chat(buildMessages(input, lastError));
+    totalCost += llm.cost ?? 0;
+    if (llm.fallback) usedFallback = true;
     lastError = validateTitle(llm.text);
     if (!lastError) {
       return {
         title: llm.text.trim(),
         model: llm.model,
-        fallback: llm.fallback,
+        fallback: usedFallback,
         files: input.fileRefs ?? [],
-        cost: llm.cost ?? 0,
+        cost: totalCost,
+        attempts: attempt,
       };
     }
   }

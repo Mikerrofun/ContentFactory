@@ -1,6 +1,8 @@
-> **Статус: НЕ РЕАЛИЗОВАНО (план архитектуры и потоков данных, создан 25.12.2026).**
+> **Статус: НЕ РЕАЛИЗОВАНО (план архитектуры и потоков данных, создан 25.12.2026; актуализирован под `BeforeLearning` и решение по `Post` 26.12.2026).**
 > **Этап 3** в системе [LearningPlan.md](../LearningPlan.md).
-> Оживляет вкладку **«Посты»** в User Studio и формирует главные обучающие сигналы (`preference ranking 1 > 2 > 3` + `humanDiff`) в таблицах `Post` и `Episode`.
+> Оживляет вкладку **«Посты»** в User Studio и формирует главные обучающие сигналы (`preference ranking 1 > 2 > 3` + `humanDiff`) в таблицах `ReviewSet`, `Post` и `Episode`.
+>
+> **Утверждённое правило таблицы `Post`:** все 3 кандидата сета остаются в **`PipelineRun`** (и связываются через `ReviewSet`). В таблицу **`Post`** попадает **только 1 выбранный и утверждённый копирайтером победитель** (в момент `Approve`), а отброшенные варианты (2-е/3-е место и `Reject All`) фиксируются ссылками `pipelineRunId` в `ReviewSet` / `Episode` — чтобы самообучение не теряло пары `1 > 2`, `1 > 3`, `2 > 3` и причины брака.
 
 ---
 
@@ -14,28 +16,36 @@
 
 ```text
 [ReviewBatch / Недельный выпуск (опционально — либо группировка по дате/неделе)]
-   └── 7 × [ReviewSet / Слот дня]
+   └── 7 × [ReviewSet / Слот дня]   (новая таблица на Этапе 3)
              ├─ id, weekKey / scheduledDate
              ├─ pillar: PostType (разные пиллары по слотам недели!)
              ├─ status: "pending_review" | "in_progress" | "approved" | "rejected_all"
              ├─ rejectReason?: string (если забракованы все 3)
-             └─ 3 × [Post (кандидаты сета)]
-                      ├─ pipelineRunId (1:1 с PipelineRun)
-                      ├─ reviewSetId (FK на ReviewSet)
-                      ├─ slotIndex (1 | 2 | 3 — порядок показа рандомизирован)
-                      ├─ modelProfile (могут быть ОДИНАКОВЫЕ или РАЗНЫЕ в сете:
-                      │                напр. Gemini vs ClaudeHub vs Base!)
-                      ├─ title (итоговый заголовок от пайплайна)
-                      ├─ draft (неизменяемый deliveredBody после Punctuation)
-                      ├─ choiceRank: 1 | 2 | 3 | null (расстановка мест копирайтером)
-                      ├─ finalTitle?: string (заголовок после правок человека)
-                      ├─ final?: string (текст после правок человека — для 1-го места)
-                      ├─ humanDiff?: Json (структурированный зональный diff)
-                      ├─ reviewStatus: "pending" | "ranked_1" | "ranked_2" | "ranked_3" | "approved" | "rejected"
-                      └─ Episode (создаётся при утверждении слота — полный снимок урока)
+             ├─ candidates: 3 × [ссылка на PipelineRun (новая связка / ReviewSetCandidate)]
+             │    ├─ pipelineRunId (FK → PipelineRun.id)
+             │    ├─ slotIndex (1 | 2 | 3 — порядок показа рандомизирован)
+             │    ├─ choiceRank: 1 | 2 | 3 | null (расстановка мест копирайтером)
+             │    ├─ outcome: "pending" | "winner" | "rejected_ranked" | "rejected_all"
+             │    └─ (тексты и метаданные читаются из PipelineRun: finalTitle, finalBody,
+             │        modelProfile — Gemini/ClaudeHub/Base, promptSnapshot, winnerAngleId)
+             │
+             ├─▶ [Post — создаётся ТОЛЬКО для 1 утверждённого победителя!]
+             │     (каркас таблицы уже очищен в Этапе 0; FK pipelineRunId @unique ON DELETE SET NULL)
+             │     ├─ source: RunSource, reviewStatus: PostReviewStatus ("approved")
+             │     ├─ type, anchorId, topic, title, draft (= PipelineRun.finalBody)
+             │     ├─ finalTitle?, final? (после правок копирайтера)
+             │     ├─ verdict?, modelProfile?, model?, winnerAngleId?
+             │     └─ promptSnapshot (копия из PipelineRun.promptSnapshot)
+             │
+             └─▶ [Episode — создаётся при утверждении слота (или Reject All)]
+                   (ссылается на победителя Post + все 3 pipelineRunId с рангами 1/2/3 и diff)
 ```
 
-> **Упрощённый вариант старта (до запуска полного крона 7×3):** `ReviewSet` может формироваться либо автоматически кроном (Этап 4), либо вручную/по дате из готовых `Post` с `source = "cron"` или отобранных `PipelineRun` одного пиллара. Главное — сохранить контракт «1 сет = 3 карточки `Post`».
+> **Упрощённый вариант старта (до запуска полного крона 7×3):** `ReviewSet` может формироваться либо автоматически кроном (Этап 4), либо вручную/по дате из отобранных `PipelineRun` одного пиллара (с `source = "cron"` или вручную выбранных dev-прогонов). Главное — сохранить контракт «1 сет = 3 кандидата `PipelineRun` → при `Approve` в `Post` создаётся 1 победитель».
+>
+> **Заметка для миграции Этапа 3 (расхождение с текущим каркасом `prisma/schema.prisma`):**
+> - В `BeforeLearning` уже готов чистый каркас `Post` (`pipelineRunId @unique ON DELETE SET NULL`, `source`, `reviewStatus: PostReviewStatus = pending_review | approved | rejected`, `finalTitle`, `winnerAngleId`, `modelProfile`, `promptSnapshot`).
+> - Полей `choiceRank` и `humanDiff` на `Post` сейчас нет (`choiceRank` есть в `Episode`, зональный diff хранится в `Episode.diff`). На Этапе 3 понадобится добавить таблицу `ReviewSet` (+ связку кандидатов `pipelineRunId`/`slotIndex`/`choiceRank`/`outcome` и ссылку на отброшенные прогоны в `Episode`). Enum `PostReviewStatus` (`pending_review | approved | rejected`) остаётся чистым — ранги 1/2/3 живут на уровне кандидатов `ReviewSet` и `Episode`.
 
 ---
 
@@ -70,10 +80,13 @@
 ```text
 [Кнопка «Утвердить пост» (finalTitle, final, ranks: 1/2/3)]
         │
-        ├── 1. Обновление 3 записей Post в сете:
-        │      • 1-е место: choiceRank=1, finalTitle, final, reviewStatus="approved"
-        │      • 2-е место: choiceRank=2, reviewStatus="ranked_2"
-        │      • 3-е место: choiceRank=3, reviewStatus="ranked_3"
+        ├── 1. Обновление ReviewSet и создание 1 записи Post:
+        │      • 3 кандидата в ReviewSet получают choiceRank (1/2/3) и outcome ("winner" / "rejected_ranked")
+        │      • ТОЛЬКО для 1-го места создаётся запись в таблице Post:
+        │        pipelineRunId, source, reviewStatus="approved", type, anchorId, topic,
+        │        title=PipelineRun.finalTitle, draft=PipelineRun.finalBody,
+        │        finalTitle, final, modelProfile, winnerAngleId, promptSnapshot=PipelineRun.promptSnapshot
+        │      • 2-е и 3-е места остаются в PipelineRun (в Post не копируются!)
         │
         ├── 2. Расчёт структурированного зонального diff (кодом, без LLM):
         │      • delivered (Post.draft + Post.title) → human (Post.final + Post.finalTitle)
@@ -89,11 +102,12 @@
         │          формулировку, которую перегенератор удалил/изменил
         │
         ├── 3. Создание неизменяемого Episode (Слой 1 памяти обучения):
-        │      • ссылки на ReviewSet, все 3 Post/PipelineRun и их choiceRank (1/2/3)
-        │      • снапшот версий промптов/правил/весов НА МОМЕНТ ГЕНЕРАЦИИ поста
-        │        (критично при задержке 1–7 дней между кроном и ревью!)
-        │      • снапшот метрик паспорта, чекеров валидации, angleId и modelProfile всех 3 вариантов
-        │      • zonalDiff + HED + reversionFlags
+        │      • ссылки на ReviewSet, победителя Post и ВСЕ 3 PipelineRun (с их choiceRank 1/2/3,
+        │        явным разделением на выбранный и 2 отброшенных варианта)
+        │      • копия promptSnapshot из PipelineRun.promptSnapshot + снапшот версий правил/весов
+        │        НА МОМЕНТ ГЕНЕРАЦИИ поста (критично при задержке 1–7 дней между кроном и ревью!)
+        │      • снапшот метрик паспорта, чекеров валидации, winnerAngleId и modelProfile всех 3 вариантов
+        │      • diff (зональный) + HED + reversionFlags
         │
         ├── 4. Хук на Этап 4 (Учёт чанков):
         │      • commit depletion для 1-го места; rollback для 2-го и 3-го мест
