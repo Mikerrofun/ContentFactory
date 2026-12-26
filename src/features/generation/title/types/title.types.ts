@@ -6,7 +6,6 @@ import type { Pillar } from "../../BodyGeneration/types/generation.types";
 export interface TitleInput {
   topic: string | null;
   pillar: Pillar;
-  format: string | null;
   // Тело поста — заголовок генерируется только по нему.
   body: string;
   // Промпт-файлы title-шага: 6 статики + title-examples + title-skill.

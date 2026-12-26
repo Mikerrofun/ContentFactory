@@ -128,7 +128,6 @@ export async function runRegeneration(
     const prepared = prepareRegenerationInput({
       pillar: input.pillar,
       topic: input.topic,
-      format: input.format,
       oldText: input.oldText,
       verdict: input.verdict,
       issues,

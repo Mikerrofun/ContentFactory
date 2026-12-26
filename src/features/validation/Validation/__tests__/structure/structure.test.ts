@@ -145,7 +145,7 @@ test("checkStructure: system из двух частей base/specific, user бе
     return { text: JSON.stringify(structConclusion), model: "struct-x", fallback: false, cost: 0.02 };
   };
   const result = await checkStructure(
-    { text: TEXT_STRUCT, passport: passport(), pillar: "PROOF", topic: null, format: null },
+    { text: TEXT_STRUCT, passport: passport(), pillar: "PROOF", topic: null },
     chat,
     deps,
   );
@@ -165,7 +165,7 @@ test("checkStructure: system из двух частей base/specific, user бе
 test("checkStructure: чистый пост -> пустые issues и score 1.0", async () => {
   const chat: ChatFn = async () => ({ text: JSON.stringify(cleanConclusion), model: "struct-x", fallback: false, cost: 0.01 });
   const result = await checkStructure(
-    { text: TEXT_STRUCT, passport: passport(), pillar: "METHOD", topic: null, format: null },
+    { text: TEXT_STRUCT, passport: passport(), pillar: "METHOD", topic: null },
     chat,
     deps,
   );
@@ -217,7 +217,7 @@ test("checkStructure: мусор дважды, затем валидный -> п
   };
   const chatB: ChatFn = async () => ({ text: JSON.stringify(structConclusion), model: "m-b", fallback: false, cost: 0.01 });
   const result = await checkStructure(
-    { text: TEXT_STRUCT, passport: passport(), pillar: "PROOF", topic: null, format: null },
+    { text: TEXT_STRUCT, passport: passport(), pillar: "PROOF", topic: null },
     chatA,
     { ...deps, chatB },
   );
@@ -229,7 +229,7 @@ test("checkStructure: мусор дважды, затем валидный -> п
 test("checkStructure: всегда мусор -> throw после всех попыток", async () => {
   const chat: ChatFn = async () => ({ text: "мусор", model: "m", fallback: false, cost: 0.01 });
   await assert.rejects(
-    checkStructure({ text: TEXT_STRUCT, passport: passport(), pillar: "PROOF", topic: null, format: null }, chat, deps),
+    checkStructure({ text: TEXT_STRUCT, passport: passport(), pillar: "PROOF", topic: null }, chat, deps),
     /не удалось получить валидное заключение/,
   );
 });
@@ -238,6 +238,7 @@ test("computeVerdict(structure): medium -> warn (не fail), score 0.5 -> warn, 
   const entry = structureEntry(1, {
     conclusion: { score: 0.68, issues: [{ quote: "Индексация страниц в поиске требует корректного robots.txt и карты сайта", reason: "r", severity: "medium" }] },
     model: "m",
+    fallback: false,
     cost: 0.01,
     promptVersion: "1",
     basePromptVersion: "3",
@@ -270,7 +271,7 @@ test("checkStructure: работает без бандла", async () => {
     return { text: JSON.stringify(cleanConclusion), model: "struct-x", fallback: false, cost: 0.01 };
   };
   const result = await checkStructure(
-    { text: TEXT_STRUCT, passport: p, pillar: "METHOD", topic: null, format: null },
+    { text: TEXT_STRUCT, passport: p, pillar: "METHOD", topic: null },
     chat,
     deps,
   );
@@ -341,7 +342,6 @@ const e2eInput = {
   text: golden.text,
   pillar: "PROOF" as const,
   topic: null,
-  format: null,
   generatedPostId: "post1",
   pipelineRunId: "run1",
   bundleContext: "БАНДЛ: 18 000 и 70 000 есть.",
@@ -416,7 +416,7 @@ test("checkStructure: при пустом suspicious[] секция и загл�
     assert.doesNotMatch(user, /\n\n\n/, "не должно оставаться лишних пустых строк на стыке секций");
     return { text: JSON.stringify(cleanConclusion), model: "m", fallback: false, cost: 0.01 };
   };
-  await checkStructure({ text: TEXT_STRUCT, passport: emptySuspiciousPassport, pillar: "PROOF", topic: null, format: null }, chat, deps);
+  await checkStructure({ text: TEXT_STRUCT, passport: emptySuspiciousPassport, pillar: "PROOF", topic: null }, chat, deps);
 });
 
 

@@ -57,7 +57,6 @@ model Chunk {
   closingType   String?
   isHumanFinal  Boolean   @default(false)
 
-  format           String?
   whyItWorks       Json?
   structure        Json?
   patternsToBorrow Json?
@@ -132,6 +131,7 @@ enum PostReviewStatus {
 
 enum ValidationTargetKind {
   generated
+  regenerated
   human_final
 }
 
@@ -253,7 +253,6 @@ model PipelineRun {
   type           PostType
   anchorId       String?
   topic          String?
-  format         String?
   status         RunStatus @default(pending)
   finalTitle     String?
   finalBody      String?
@@ -411,7 +410,6 @@ model GeneratedPost {
   type          PostType
   anchorId      String?
   topic         String?
-  format        String?
   title         String
   body          String
   model         String
@@ -490,7 +488,7 @@ model ValidationRun {
   summary         Json?
   // Итоговый вердикт считает код (не среднее): fail < 0.3 ≤ warn < 0.7 ≤ pass.
   verdict         Verdict?
-  // Автономная стоимость валидации по единому контракту StepCostsMap (7 подэтапов + slots A/B).
+  // Автономная стоимость валидации по единому контракту StepCostsMap (7 подэтапов, плоский StepCostEntry без slots).
   costs           Json?
   durationMs      Int?
   error           String?

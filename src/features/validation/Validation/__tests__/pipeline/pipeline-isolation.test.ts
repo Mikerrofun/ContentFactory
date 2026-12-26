@@ -25,7 +25,7 @@ function bundle(): BundleResult {
     composition: { anchor: 1, knowledge: 0, case: 0, fact: 0, best: 0, swipe: 0, audience: 0 },
     counters: { recallCore: 0, recallSpices: 0, union: 0, dedup: 0, gate: 0, mmr: 0, rerankOut: 0, context: 0 },
     truncated: false,
-    anchor: { id: "A", profile: { id: "A", type: "knowledge", text: "t", topic: "тема", pillars: [], sScheme: null, closingType: null, format: "A", fearClosed: [], markers: null, emotion: null, depletion: 0, embedding: null, factEmbeddings: null } },
+    anchor: { id: "A", profile: { id: "A", type: "knowledge", text: "t", topic: "тема", pillars: [], sScheme: null, closingType: null, fearClosed: [], markers: null, emotion: null, depletion: 0, embedding: null, factEmbeddings: null } },
     proxy: { typeCoverage: 0, perType: { knowledge: 0, case: 0, fact: 0, best: 0, swipe: 0, audience: 0 }, nearDupSurvived: 0, paragraphDupSurvived: 0 },
   };
 }

@@ -1,7 +1,13 @@
-> **Статус: НЕ РЕАЛИЗОВАНО (финальная архитектура и потоки данных, создан 25.12.2026, полностью актуализирован 25.12.2026).**
-> Это **Этап 0 (`BeforeLearning`)** — обязательная подготовка данных, схем, честных цен, единого реестра промптов и наблюдаемости системы **до** запуска статистики, разделения фронтенда, крона 7×3 и самого самообучения.
+> **Статус: РЕАЛИЗОВАН (25.12.2026; баннер и ключевые расхождения актуализированы 26.12.2026).**
+> Фактическое описание реализации (источник правды): [BeforeLearningFeature.md](../../feature/BeforeLearningFeature.md).
+> Последующий рефакторинг контрактов и чистка `format` (`ValidationRun.costs` без `slots`, единый `StepErrorEntry`, `ValidationTargetKind.regenerated`, зеркальные подпапки `.md`, `db-retry.ts`, удаление `format`): [BeforeLearningRefactoringPlan.md](./BeforeLearningRefactoringPlan.md).
 > Мастер-карта всех этапов: [LearningPlan.md](../LearningPlan.md).
-> Навигатор для агента-исполнителя (файлы проекта, flow, правила организации кода, FSD и тесты): [BeforeLearningNavigationPlan.md](./BeforeLearningNavigationPlan.md).
+> Навигатор реализации: [BeforeLearningNavigationPlan.md](./BeforeLearningNavigationPlan.md).
+>
+> **Отличия факта реализации от исходного текста плана ниже:**
+> - Из TypeScript вынесены **5 объединённых `.md`-файлов** (всего **32 файла**: 23 `generation` + 9 `validation`), а не 8 отдельных: `role` и `output` объединены в `Body_Base_Prompt.md` / `Title_Base_Prompt.md` по секциям `## role` / `## output`, а правила режимов регенерации остались внутри `Regeneration_Prompt.md`.
+> - `maybeSweepStaleRuns` вызывается с троттлингом 30 с перед чтением в `src/features/analytics/server/aggregations.ts` (без хука «при старте сервера»).
+> - Поле `format`, `{{format}}` в `Title_Base_Prompt`, `slots: { A, B }` в `ValidationRun.costs`, `subStep`/`slot`/`attempt` в `ValidationRun.stepErrors` и старые плоские пути `.md` заменяются в [BeforeLearningRefactoringPlan.md](./BeforeLearningRefactoringPlan.md).
 
 ---
 
@@ -288,7 +294,7 @@ enum ValidationTargetKind {
 - **Трёхуровневая защита от зависших прогонов (`pending | retrieved | evaluated`):**
   1. **Проброс `AbortSignal` в `runPipeline`:** в `POST /api/pipeline/run` заменяем `Promise.race` на `AbortController` с таймаутом `RUN_TIMEOUT_MS` → при таймауте `runPipeline` попадает в свой `catch` и фиксирует `status = "failed"`, `error = "[lastStep] Превышен общий таймаут прогона"`, запись в `PipelineRun.stepErrors` и `durationMs`.
   2. **Graceful shutdown (`SIGTERM` / `SIGINT`):** трекаем `Set<runId>` активных прогонов; при плановой остановке сервера закрываем их в `failed` с `[lastStep] Прервано перезапуском сервера`.
-  3. **Stale Sweep (страховка от OOM / `SIGKILL`):** лёгкий SQL-апдейт (при старте сервера + перед чтением статистики/списка прогонов), закрывающий все `PipelineRun` со статусом `IN ('pending', 'retrieved', 'evaluated')` и `updatedAt < now() - 70m` в `status = 'failed'`, `error = '[timeout] Прогон прерван (таймаут или рестарт процесса)'`.
+  3. **Stale Sweep (страховка от OOM / `SIGKILL`):** лёгкий SQL-апдейт (вызывается перед чтением статистики/списка прогонов в `src/features/analytics/server/aggregations.ts` с троттлингом 30 с), закрывающий все `PipelineRun` со статусом `IN ('pending', 'retrieved', 'evaluated')` и `updatedAt < now() - 70m` в `status = 'failed'`, `error = '[timeout] Прогон прерван (таймаут или рестарт процесса)'`.
 
 ---
 

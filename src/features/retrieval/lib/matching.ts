@@ -14,16 +14,11 @@ export function matchPillar(anchor: AnchorProfile, cand: ScoredChunk): number {
   return a.some((p) => b.includes(p)) ? 1 : 0;
 }
 
-export function matchFormat(anchor: AnchorProfile, cand: ScoredChunk): number {
-  return anchor.format && cand.format && anchor.format === cand.format ? 1 : 0;
-}
-
-// Схема: доля совпавших заполненных полей (sScheme/closingType/format). У ядра они null → 0.
+// Схема: доля совпавших заполненных полей (sScheme/closingType). У ядра они null → 0.
 export function matchScheme(anchor: AnchorProfile, cand: ScoredChunk): number {
   const pairs: Array<[string | null, string | null]> = [
     [anchor.sScheme, cand.sScheme],
     [anchor.closingType, cand.closingType],
-    [anchor.format, cand.format],
   ];
   const present = pairs.filter(([a, b]) => a != null && b != null);
   if (present.length === 0) return 0;

@@ -12,7 +12,6 @@ export interface StructureInput {
   passport: TextPassport;
   pillar: Pillar;
   topic: string | null;
-  format: string | null;
 }
 
 // DI шага: специфичный промт и base грузит раннер (дефолты — ValidationFiles),

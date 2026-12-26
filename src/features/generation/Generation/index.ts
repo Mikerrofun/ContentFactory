@@ -72,7 +72,6 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
 
   const genInput: GenerationInput = {
     pillar: input.pillar,
-    format: input.format,
     description: input.description,
     bundle: input.bundle,
     trace: input.trace,
@@ -125,7 +124,6 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
     type: pillarToPostType(input.pillar),
     anchorId: input.anchorId,
     topic: input.topic,
-    format: input.format,
     promptDraft: flow.assembledPrompt,
   });
 

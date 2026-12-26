@@ -45,8 +45,8 @@ export async function analyzeText(
       lastError = "ответ не содержит JSON-объект паспорта";
       console.warn(`[validation/analyst] попытка ${attempt}: ${lastError}`);
       deps.onStepError?.({
-        subStep: "analyst",
-        attempt,
+        step: "analyst",
+        attempts: attempt,
         message: lastError,
         fatal: attempt === RETRY_DEFAULTS.validateAttempts,
         model: model || null,
@@ -61,8 +61,8 @@ export async function analyzeText(
       lastError = "JSON паспорта не парсится";
       console.warn(`[validation/analyst] попытка ${attempt}: ${lastError}`);
       deps.onStepError?.({
-        subStep: "analyst",
-        attempt,
+        step: "analyst",
+        attempts: attempt,
         message: lastError,
         fatal: attempt === RETRY_DEFAULTS.validateAttempts,
         model: model || null,
@@ -80,8 +80,8 @@ export async function analyzeText(
         lastError = `в реестре claims всего ${verdict.value.claims.length} записей на ${paragraphs.length} абзацев: пропущены самостоятельные утверждения текста. Перепиши паспорт, включив каждое утверждение отдельной записью.`;
         console.warn(`[validation/analyst] попытка ${attempt}: тонкий паспорт (${lastError})`);
         deps.onStepError?.({
-          subStep: "analyst",
-          attempt,
+          step: "analyst",
+          attempts: attempt,
           message: lastError,
           fatal: false,
           model: model || null,
@@ -113,8 +113,8 @@ export async function analyzeText(
     lastError = verdict.error;
     console.warn(`[validation/analyst] попытка ${attempt}: невалидный паспорт — ${verdict.error}`);
     deps.onStepError?.({
-      subStep: "analyst",
-      attempt,
+      step: "analyst",
+      attempts: attempt,
       message: verdict.error,
       fatal: attempt === RETRY_DEFAULTS.validateAttempts,
       model: model || null,

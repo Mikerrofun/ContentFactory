@@ -8,7 +8,12 @@ import {
   mergePipelineAndValidationCosts,
   normalizeStepCostsMap,
   sumStepCosts,
+  type StepCostEntry,
 } from "@/shared/lib/costs";
+import { normalizeStepErrors } from "@/shared/lib/step-errors";
+import { isTransientDbError, withDbRetry } from "@/shared/lib/net/db-retry";
+import { PromptStaleSeedError } from "@/features/prompts/lib/prompt-service";
+import { runValidation } from "@/features/validation/Validation";
 import { chatWithFallback } from "@/shared/lib/llm";
 import { runPipeline } from "../index";
 import type { BundleResult } from "@/features/retrieval";
@@ -38,7 +43,17 @@ test("StepCostsMap: обратная совместимость плоских �
     },
     title: { cost: 0.001, model: "gpt", fallback: false, attempts: 1, durationMs: 900 },
   };
-  const validationCosts = {
+  const validationCostsFlat = {
+    analyst: { cost: 0.004, model: "gpt", fallback: false, attempts: 1, durationMs: 8000 },
+    groundedness: {
+      cost: 0.006,
+      model: "gpt + glm",
+      fallback: true,
+      attempts: 3,
+      durationMs: 12000,
+    },
+  };
+  const validationCostsLegacySlots = {
     analyst: { cost: 0.004, model: "gpt", fallback: false, attempts: 1, durationMs: 8000 },
     groundedness: {
       cost: 0.006,
@@ -54,11 +69,14 @@ test("StepCostsMap: обратная совместимость плоских �
 
   const normPipe = normalizeStepCostsMap(pipelineCosts);
   assert.equal(normPipe.drafts?.slots?.["2"]?.model, "m2");
-  assert.ok(Math.abs(sumStepCosts(validationCosts) - 0.01) < 1e-9);
+  assert.ok(Math.abs(sumStepCosts(validationCostsFlat) - 0.01) < 1e-9);
+  assert.ok(Math.abs(sumStepCosts(validationCostsLegacySlots) - 0.01) < 1e-9);
 
-  // Совмещение PipelineRun.costs + sumStepCosts(ValidationRun.costs)
-  const merged = mergePipelineAndValidationCosts(pipelineCosts, validationCosts);
-  assert.deepEqual(merged, { eval: 0.002, drafts: 0.03, title: 0.001, validation: 0.01 });
+  // Совмещение PipelineRun.costs + sumStepCosts(ValidationRun.costs) — одинаково для плоского и старого слотового формата.
+  const mergedFlat = mergePipelineAndValidationCosts(pipelineCosts, validationCostsFlat);
+  const mergedSlots = mergePipelineAndValidationCosts(pipelineCosts, validationCostsLegacySlots);
+  assert.deepEqual(mergedFlat, { eval: 0.002, drafts: 0.03, title: 0.001, validation: 0.01 });
+  assert.deepEqual(mergedSlots, { eval: 0.002, drafts: 0.03, title: 0.001, validation: 0.01 });
 
   // Fallback для исторических прогонов (ValidationRun.costs === null -> остаётся старый PipelineRun.costs.validation)
   const mergedLegacy = mergePipelineAndValidationCosts(legacy, null);
@@ -99,7 +117,6 @@ function makeBundle(): BundleResult {
         pillars: [],
         sScheme: null,
         closingType: null,
-        format: "A",
         fearClosed: [],
         markers: null,
         emotion: null,
@@ -292,4 +309,144 @@ test("BeforeLearning строгость: падение Punctuation сохран
   assert.equal(failPatch!.finalBody, undefined);
   assert.match(failPatch!.error ?? "", /\[regeneration\]/);
   assert.ok(failPatch!.stepErrors?.some((e) => e.step === "regeneration" && e.fatal === true));
+});
+
+test("ValidationRun.costs: чекеры пишут плоский StepCostEntry без slots + суммарную модель", async () => {
+  const sampleText = "Первый абзац текста про доходные сайты.\n\nВторой абзац про личный опыт автора.";
+  const validPassport = {
+    summary: "Сводка",
+    paragraphs: [
+      { index: 1, function: "заход", linkToNeighbor: null },
+      { index: 2, function: "пример", linkToNeighbor: "продолжение" },
+    ],
+    claims: [
+      { id: "C1", type: "fact", text: "Доходные сайты", quote: "Первый абзац текста про доходные сайты.", paragraphIndex: 0 },
+      { id: "C2", type: "fact", text: "Личный опыт", quote: "Второй абзац про личный опыт автора.", paragraphIndex: 1 },
+    ],
+    numbers: [],
+    timeline: [],
+    repetitions: [],
+    transitions: { openings: ["Первый"], finale: ["Второй"] },
+    voiceObservations: [],
+    suspicious: [],
+  };
+
+  let persistedCosts: Partial<Record<string, StepCostEntry>> | null = null;
+  const out = await runValidation(
+    {
+      text: sampleText,
+      pillar: "PROOF",
+      topic: "сайты",
+      generatedPostId: "gp-flat",
+      pipelineRunId: "pr-flat",
+      bundleContext: "Фактура: доходные сайты и личный опыт автора.",
+    },
+    {
+      loadMarkerRules: async () => [],
+      loadAnalystPrompt: async () => ({ text: "analyst", version: "1" }),
+      loadSubAgentsBasePrompt: async () => ({ text: "base", version: "1" }),
+      loadGroundednessPrompt: async () => ({ text: "groundedness", version: "1" }),
+      loadCompliancePrompt: async () => ({ text: "compliance", version: "1" }),
+      loadGuardrails: async () => ({ text: "guardrails", version: "1" }),
+      loadVoiceTonePrompt: async () => ({ text: "voice_tone", version: "1" }),
+      loadAiTellsPrompt: async () => ({ text: "ai_tells", version: "1" }),
+      loadStructurePrompt: async () => ({ text: "structure", version: "1" }),
+      loadSynthesizerPrompt: async () => ({ text: "synth", version: "1" }),
+      chat: async (messages) => {
+        const sys = messages[0]?.content ?? "";
+        if (sys === "analyst") {
+          return { text: JSON.stringify(validPassport), model: "m-analyst", fallback: false, cost: 0.002 };
+        }
+        return { text: JSON.stringify({ checkerId: "x", issues: [] }), model: "m-chk", fallback: false, cost: 0.001 };
+      },
+      persistValidationRun: async (report) => {
+        persistedCosts = (report.costs as Partial<Record<string, StepCostEntry>>) ?? null;
+        return "vr-flat";
+      },
+    },
+  );
+
+  assert.equal(out.error, null);
+  const costsMap = persistedCosts as Partial<Record<string, StepCostEntry>> | null;
+  assert.ok(costsMap);
+  for (const checker of ["groundedness", "compliance", "voice_tone", "ai_tells", "structure"] as const) {
+    const entry: StepCostEntry | undefined = costsMap[checker];
+    assert.ok(entry, `ожидали запись стоимости для ${checker}`);
+    assert.equal("slots" in entry, false, `в ${checker} не должно быть поля slots`);
+    assert.equal(entry.model, "m-chk + m-chk");
+    assert.equal(entry.attempts, 2);
+    assert.ok(Math.abs(entry.cost - 0.002) < 1e-9);
+  }
+});
+
+test("normalizeStepErrors: читает единый StepErrorEntry и обратно совместимо legacy subStep/attempt/slot", () => {
+  const mixed = [
+    { step: "regeneration", attempts: 2, message: "guard rejected", fatal: true, model: "m1", at: "2026-12-26T10:00:00Z" },
+    { subStep: "ai_tells", slot: "B", attempt: 3, message: "ai_tells/B: bad json", fatal: false, model: "m2", at: "2026-12-25T10:00:00Z" },
+    { message: "без шага — отбрасывается" },
+    null,
+  ];
+  const normalized = normalizeStepErrors(mixed);
+  assert.deepEqual(normalized, [
+    { step: "regeneration", attempts: 2, message: "guard rejected", fatal: true, model: "m1", at: "2026-12-26T10:00:00Z" },
+    { step: "ai_tells", attempts: 3, message: "ai_tells/B: bad json", fatal: false, model: "m2", at: "2026-12-25T10:00:00Z" },
+  ]);
+});
+
+test("withDbRetry: ретраит транзиентные ошибки (P1017/ECONNRESET/40P01) и сразу падает на P2002/P2025/PromptStaleSeedError", async () => {
+  const noopSleep = async () => {};
+
+  // 1. Транзиентные ошибки (P1017 → ECONNRESET → успех на 3-й попытке)
+  let transientCalls = 0;
+  const okVal = await withDbRetry(
+    async () => {
+      transientCalls += 1;
+      if (transientCalls === 1) throw Object.assign(new Error("Server closed"), { code: "P1017" });
+      if (transientCalls === 2) throw Object.assign(new Error("reset"), { code: "ECONNRESET" });
+      return "ok";
+    },
+    { attempts: 3, sleep: noopSleep },
+  );
+  assert.equal(okVal, "ok");
+  assert.equal(transientCalls, 3);
+
+  // 2. Postgres deadlock 40P01 (вложенный в cause, как у PrismaPg) → успех на 2-й попытке
+  let deadlockCalls = 0;
+  const okDeadlock = await withDbRetry(
+    async () => {
+      deadlockCalls += 1;
+      if (deadlockCalls === 1) {
+        throw new Error("tx failed", { cause: Object.assign(new Error("deadlock"), { code: "40P01" }) });
+      }
+      return "recovered";
+    },
+    { attempts: 3, sleep: noopSleep },
+  );
+  assert.equal(okDeadlock, "recovered");
+  assert.equal(deadlockCalls, 2);
+
+  // 3. Нетранзиентные ошибки падают с 1-й попытки без повторов
+  for (const err of [
+    Object.assign(new Error("unique violation"), { code: "P2002" }),
+    Object.assign(new Error("not found"), { code: "P2025" }),
+    new PromptStaleSeedError("VOICE", 7, 8),
+  ]) {
+    let calls = 0;
+    await assert.rejects(
+      withDbRetry(
+        async () => {
+          calls += 1;
+          throw err;
+        },
+        { attempts: 3, sleep: noopSleep },
+      ),
+    );
+    assert.equal(calls, 1, `ошибка ${err.name}/${(err as { code?: string }).code ?? "—"} не должна ретраиться`);
+  }
+
+  // 4. preExecutionOnly (для create): P1001/P2024 ретраим, а P1017/ECONNRESET после отправки — нет
+  assert.equal(isTransientDbError(Object.assign(new Error("unreachable"), { code: "P1001" }), { preExecutionOnly: true }), true);
+  assert.equal(isTransientDbError(Object.assign(new Error("pool"), { code: "P2024" }), { preExecutionOnly: true }), true);
+  assert.equal(isTransientDbError(Object.assign(new Error("closed"), { code: "P1017" }), { preExecutionOnly: true }), false);
+  assert.equal(isTransientDbError(Object.assign(new Error("reset"), { code: "ECONNRESET" }), { preExecutionOnly: true }), false);
 });

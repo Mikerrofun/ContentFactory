@@ -8,13 +8,12 @@ import type { CheckerEntry } from "../steps/checkers/types";
 import type { ValidationVerdict } from "../steps/checkers/verdict";
 import type { ValidationSummary } from "../steps/synthesizer/types";
 
-export type ValidationTargetKind = "generated" | "human_final";
+export type ValidationTargetKind = "generated" | "regenerated" | "human_final";
 
 export interface RunValidationInput {
   text: string;
   pillar: Pillar;
   topic: string | null;
-  format: string | null;
   generatedPostId: string | null;
   pipelineRunId: string | null;
   postId?: string | null;

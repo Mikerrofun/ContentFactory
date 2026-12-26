@@ -69,7 +69,7 @@ test("checkGroundedness: валидное заключение, base+specific в
     return { text: JSON.stringify(goodConclusion), model: "deepseek-x", fallback: false, cost: 0.02 };
   };
   const result = await checkGroundedness(
-    { text: golden.text, passport: passport(), bundleContext: BUNDLE, pillar: "PROOF", topic: null, format: null },
+    { text: golden.text, passport: passport(), bundleContext: BUNDLE, pillar: "PROOF", topic: null },
     chat,
     deps,
   );
@@ -116,7 +116,7 @@ test("checkGroundedness: мусор дважды, затем валидный ->
   };
   const chatB: ChatFn = async () => ({ text: JSON.stringify(goodConclusion), model: "m-b", fallback: false, cost: 0.01 });
   const result = await checkGroundedness(
-    { text: golden.text, passport: passport(), bundleContext: BUNDLE, pillar: "PROOF", topic: null, format: null },
+    { text: golden.text, passport: passport(), bundleContext: BUNDLE, pillar: "PROOF", topic: null },
     chatA,
     { ...deps, chatB },
   );
@@ -129,7 +129,7 @@ test("checkGroundedness: всегда мусор -> throw после всех п
   const chat: ChatFn = async () => ({ text: "мусор", model: "m", fallback: false, cost: 0.01 });
   await assert.rejects(
     checkGroundedness(
-      { text: golden.text, passport: passport(), bundleContext: BUNDLE, pillar: "PROOF", topic: null, format: null },
+      { text: golden.text, passport: passport(), bundleContext: BUNDLE, pillar: "PROOF", topic: null },
       chat,
       deps,
     ),
@@ -161,7 +161,7 @@ test("runValidation без bundleContext: throw, persist не зван, chat ч�
   let persisted = false;
   await assert.rejects(
     runValidation(
-      { text: golden.text, pillar: "PROOF", topic: null, format: null, generatedPostId: "post1", pipelineRunId: "run1" },
+      { text: golden.text, pillar: "PROOF", topic: null, generatedPostId: "post1", pipelineRunId: "run1" },
       {
         chat,
         loadMarkerRules: async () => markerRules(),

@@ -55,24 +55,16 @@ export interface CheckerEntry {
   error: string | null;
 }
 
-export interface CheckerSlotMeta {
-  model: string;
-  fallback: boolean;
-  attempts: number;
-  cost: number;
-  durationMs: number;
-}
-
-// Результат одного запуска чекера (успех раннера): заключение + служебная оболочка.
+// Результат одного запуска чекера (успех раннера): заключение + суммарная служебная оболочка ансамбля.
 export interface CheckerResult {
   conclusion: CheckerConclusion;
   model: string;
+  fallback: boolean;
   cost: number;
   promptVersion: string;
   basePromptVersion: string;
   attempts: number;
   droppedQuotes: number;
-  slotMeta?: { A: CheckerSlotMeta; B: CheckerSlotMeta };
 }
 
 // DI раннера чекеров: специфичный промт субагента + общий base грузит оркестратор

@@ -17,14 +17,14 @@ const okEval = (cost = 0): EvalResult => ({
   cost,
 });
 
-function bundle(topic: string | null, format: string | null): BundleResult {
+function bundle(topic: string | null): BundleResult {
   return {
     context: "ctx",
     chunks: [],
     composition: { anchor: 1, knowledge: 0, case: 0, fact: 0, best: 0, swipe: 0, audience: 0 },
     counters: { recallCore: 0, recallSpices: 0, union: 0, dedup: 0, gate: 0, mmr: 0, rerankOut: 0, context: 0 },
     truncated: false,
-    anchor: { id: "A", profile: { id: "A", type: "knowledge", text: "t", topic, pillars: [], sScheme: null, closingType: null, format, fearClosed: [], markers: null, emotion: null, depletion: 0, embedding: null, factEmbeddings: null } },
+    anchor: { id: "A", profile: { id: "A", type: "knowledge", text: "t", topic, pillars: [], sScheme: null, closingType: null, fearClosed: [], markers: null, emotion: null, depletion: 0, embedding: null, factEmbeddings: null } },
     proxy: {
       typeCoverage: 0,
       perType: { knowledge: 0, case: 0, fact: 0, best: 0, swipe: 0, audience: 0 },
@@ -56,7 +56,7 @@ const runDeps = () => ({
 
 const deps = (): PipelineDeps => ({
   pickAnchor: async () => "anc",
-  retrieve: async () => bundle("тема", "A"),
+  retrieve: async () => bundle("тема"),
   eval: async () => okEval(),
   runGeneration: async () => genOut,
   runValidation: async () => ({
@@ -95,7 +95,7 @@ test("runPipeline: порядок pick → createRun → retrieve → saveBundle
   const out = await runPipeline("PROOF", {
     pickAnchor: async (p) => { calls.push(`pick:${p}`); return "anc1"; },
     createRun: async (m) => { calls.push(`createRun:${m.anchorId}`); return "run1"; },
-    retrieve: async ({ anchorId }) => { calls.push(`retrieve:${anchorId}`); return bundle("тема", "A"); },
+    retrieve: async ({ anchorId }) => { calls.push(`retrieve:${anchorId}`); return bundle("тема"); },
     saveBundle: async (id) => { calls.push(`saveBundle:${id}`); },
     updateRun: async (id, patch) => { calls.push(`updateRun:${patch.status ?? "-"}:${id}`); },
     eval: async () => { calls.push("eval"); return okEval(); },
@@ -208,14 +208,14 @@ test("runPipeline: порядок pick → createRun → retrieve → saveBundle
   assert.equal(doneEvt?.body, "Вычитанное перегенерированное тело");
 });
 
-test("runPipeline: topic/format берутся из якоря, type = pillar lowercase", async () => {
-  let genInput: { pillar: string; format: string | null; description: string } | null = null;
+test("runPipeline: topic берётся из якоря, type = pillar lowercase", async () => {
+  let genInput: { pillar: string; description: string } | null = null;
   await runPipeline("METHOD", {
     ...deps(),
-    retrieve: async () => bundle("тема X", "D"),
-    runGeneration: async (input) => { genInput = { pillar: input.pillar, format: input.format, description: input.description }; return { ...genOut, generatedPostId: "post2" }; },
+    retrieve: async () => bundle("тема X"),
+    runGeneration: async (input) => { genInput = { pillar: input.pillar, description: input.description }; return { ...genOut, generatedPostId: "post2" }; },
   });
-  assert.deepEqual(genInput, { pillar: "METHOD", format: "D", description: "тема X" });
+  assert.deepEqual(genInput, { pillar: "METHOD", description: "тема X" });
 });
 
 test("runPipeline: ошибка retrieval → падаем, run=failed", async () => {
@@ -238,7 +238,7 @@ test("runPipeline: пустой topic → description пустая строка"
   let desc = "x";
   await runPipeline("HUMAN", {
     ...deps(),
-    retrieve: async () => bundle(null, null),
+    retrieve: async () => bundle(null),
     runGeneration: async (input) => { desc = input.description; return { ...genOut, generatedPostId: "post4" }; },
   });
   assert.equal(desc, "");

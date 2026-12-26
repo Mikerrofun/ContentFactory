@@ -13,12 +13,10 @@ import type { AssembledPrompt, PromptSection } from "../../BodyGeneration/types/
 import type { TitleInput } from "../types/title.types";
 
 function roleSection(input: TitleInput, template: string): PromptSection {
-  const formatPart = input.format ? `; формат ${input.format}.` : ".";
   const topicLine = input.topic ? `Тема: ${input.topic}.` : "";
   const body = template
     .replaceAll("{{maxChars}}", String(TITLE_MAX_CHARS))
     .replaceAll("{{pillar}}", input.pillar)
-    .replaceAll("{{format}}", formatPart)
     .replaceAll("{{topic}}", topicLine)
     .trim();
   return { id: "00", header: TITLE_SECTION_HEADERS["00"], source: "role", body };

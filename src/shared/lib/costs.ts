@@ -8,6 +8,9 @@ export interface StepCostEntry {
   fallback?: boolean;
   attempts?: number;
   durationMs?: number;
+  // Используется в PipelineRun.costs.drafts (слоты "1" | "2" | "3").
+  // В ValidationRun.costs не пишется (чекеры хранят плоский StepCostEntry),
+  // но нормализатор продолжает читать slots для обратной совместимости со старыми записями.
   slots?: Record<string, StepCostEntry>;
 }
 

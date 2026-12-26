@@ -9,7 +9,7 @@ export type SemanticType = "best" | "swipe" | "fact";
 
 export function makeChunk(p: Partial<ScoredChunk> & Pick<ScoredChunk, "id" | "type" | "text">): ScoredChunk {
   return {
-    topic: null, pillars: [], sScheme: null, closingType: null, format: null,
+    topic: null, pillars: [], sScheme: null, closingType: null,
     fearClosed: null, markers: null, emotion: null, depletion: 0, embedding: null,
     canPublish: null, allowedContext: null, forbidden: null, phrase: null, fearType: null,
     whyItWorks: null, structure: null, patternsToBorrow: null, doNotCopy: null,

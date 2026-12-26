@@ -16,7 +16,6 @@ export function buildRegenerationMessages(
     "## Метаданные поста и режим редактуры",
     `- Пиллар: ${prepared.pillar}`,
     `- Тема: ${prepared.topic ?? "не указана"}`,
-    `- Формат: ${prepared.format ?? "не указан"}`,
     `- Режим редактуры: ${prepared.mode}`,
   ];
 

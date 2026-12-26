@@ -1,4 +1,4 @@
-> **Статус: НЕ РЕАЛИЗОВАНО (план архитектуры и потоков данных, финализирован 25.12.2026).**
+> **Статус: НЕ РЕАЛИЗОВАНО (план архитектуры и потоков данных, финализирован 25.12.2026; актуализирован под `BeforeLearning` 26.12.2026).**
 > **Этап 1** в системе [LearningPlan.md](../LearningPlan.md).
 > Минимальный этап: разделить фронтенд на два контура (**Dev** и **User**), закрыть доступ паролями из `.env` (с валидацией только в auth-конфиге), добавить cookie-сессию на 30 дней с авто-редиректом через `src/proxy.ts`, единый стиль/тему и 3 вкладки User Studio с изолированными мок-данными без подключений к БД и API.
 
@@ -100,14 +100,16 @@
 - `src/proxy.ts` закрывает страницы и API на границе (редиректы + быстрый `401`/`403`).
 - В каждом защищённом Dev Route Handler дополнительно вызывается общий хелпер `requireDevSession()`.
 - **Полный список Dev API (только роль `dev`):**
-  - `/api/pipeline/run` (`POST`, `GET`, `DELETE`)
-  - `/api/runs` и `/api/runs/[id]`
+  - `/api/pipeline/run` (`POST` с `source`/`modelProfile`/`AbortSignal`, `GET ?id=` — отдаёт merged `costs` + `detailedCosts` + `validationCosts`, `DELETE`)
+  - `/api/runs` *(уже поддерживает фильтры `source`/`status`/`pillar`/`modelProfile`/`from`/`to` и пагинацию `limit`/`offset` без `LIMIT 100`, возвращает `{ runs, total }` через `src/features/analytics/`)* и `/api/runs/[id]`
   - `/api/anchors`
-  - `/api/validation`
+  - `/api/validation` *(обязательный фильтр `targetKind: "generated"`, дополнительно возвращает `costs`, `error`, `stepErrors`)*
   - `/api/regeneration`
   - `/api/punctuation`
   - `/api/compare`
   - `/api/summarize` *(LLM-вызов микро-summary — строго только в Dev)*
+
+> **Доработка существующего Dev-клиента (найдено при аудите 26.12.2026):** `src/features/pipeline-run/api/runs.ts` (`fetchRunsList`), `LoadRunsDialog.tsx` и `ComparePicker.tsx` сейчас вызывают голый `/api/runs` без `limit` и фильтров, а `RunListItem` не включает новые поля (`source`, `modelProfile`, `finalTitle`, `durationMs`, `totalCost`, `verdict`). При реализации/подключении Stage 1–2 стоит сразу прокинуть фильтры/пагинацию и обновить тип `RunListItem` на фронте.
 
 ---
 

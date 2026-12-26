@@ -13,7 +13,6 @@ export function buildVoiceToneMessages(input: VoiceToneInput, lastError: string 
   const header: string[] = [];
   if (input.pillar) header.push(`Пиллар: ${input.pillar}`);
   if (input.topic) header.push(`Тема: ${input.topic}`);
-  if (input.format) header.push(`Формат: ${input.format}`);
 
   const passport = input.passport;
   const claims = passport.claims

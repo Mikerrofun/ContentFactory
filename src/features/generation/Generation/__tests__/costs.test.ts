@@ -40,7 +40,6 @@ const input = {
   pillar: "PROOF" as const,
   anchorId: "anc",
   topic: "тема",
-  format: null,
   description: "тема",
   bundle: { anchor: { profile: { topic: "тема", text: "текст якоря" } } } as never,
   evalContext: {

@@ -77,7 +77,6 @@ test("selectRegenerationMode и prepareRegenerationInput: выбор surgical/de
   const surgicalNoGrounded = prepareRegenerationInput({
     pillar: "PROOF",
     topic: "тема",
-    format: null,
     oldText: SAMPLE_POST,
     verdict: "warn",
     issues: [makeIssue({ checkers: ["voice_tone"], severity: "low", agreedByBoth: false })],
@@ -99,7 +98,6 @@ test("selectRegenerationMode и prepareRegenerationInput: выбор surgical/de
   const surgicalWithGrounded = prepareRegenerationInput({
     pillar: "PROOF",
     topic: "тема",
-    format: null,
     oldText: SAMPLE_POST,
     verdict: "warn",
     issues: [makeIssue({ checkers: ["groundedness"], severity: "medium", agreedByBoth: false })],
@@ -206,7 +204,6 @@ test("selectRegenerationMode и prepareRegenerationInput: выбор surgical/de
   const deepNoGrounded = prepareRegenerationInput({
     pillar: "PROOF",
     topic: "тема",
-    format: null,
     oldText: SAMPLE_POST,
     verdict: "fail",
     issues: [makeIssue({ checkers: ["ai_tells"], severity: "high", agreedByBoth: true })],
@@ -226,7 +223,6 @@ test("selectRegenerationMode и prepareRegenerationInput: выбор surgical/de
   const noBundle = prepareRegenerationInput({
     pillar: "PROOF",
     topic: null,
-    format: null,
     oldText: SAMPLE_POST,
     verdict: "warn",
     issues: [makeIssue()],
@@ -251,7 +247,6 @@ test("buildRegenerationMessages: сохранение порядка замеч�
   const prepared = prepareRegenerationInput({
     pillar: "METHOD",
     topic: "разбор",
-    format: null,
     oldText: SAMPLE_POST,
     verdict: "warn",
     issues,
@@ -463,7 +458,6 @@ test("runRegeneration: 0 замечаний -> skipped без LLM; retry с пр
       pipelineRunId: "run-1",
       pillar: "PROOF",
       topic: "тема",
-      format: null,
       oldText: SAMPLE_POST,
       verdict: "pass",
       summary: makeSummary([]),
@@ -514,7 +508,6 @@ test("runRegeneration: 0 замечаний -> skipped без LLM; retry с пр
       pipelineRunId: "run-2",
       pillar: "PROOF",
       topic: "тема",
-      format: null,
       oldText: SAMPLE_POST,
       verdict: "warn",
       summary: makeSummary([makeIssue({ agreedByBoth: true })]),
@@ -540,7 +533,6 @@ test("runRegeneration: 0 замечаний -> skipped без LLM; retry с пр
       pipelineRunId: "run-3",
       pillar: "PROOF",
       topic: "тема",
-      format: null,
       oldText: SAMPLE_POST,
       verdict: "warn",
       summary: makeSummary([makeIssue()]),
@@ -587,7 +579,6 @@ test("runPipeline: интеграция regeneration — финал получа
         pillars: [],
         sScheme: null,
         closingType: null,
-        format: null,
         fearClosed: [],
         markers: null,
         emotion: null,

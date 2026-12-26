@@ -56,7 +56,6 @@ export interface RunGenerationInput {
   pillar: Pillar;
   anchorId: string;
   topic: string | null;
-  format: string | null;
   description: string;
   bundle: BundleResult;
   trace?: boolean;
@@ -120,7 +119,6 @@ export interface GenerationDeps {
     type: PostType;
     anchorId: string;
     topic: string | null;
-    format: string | null;
     promptDraft: string;
   }) => Promise<string>;
 

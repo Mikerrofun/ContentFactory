@@ -24,9 +24,9 @@ function clean(raw: string): string {
 }
 
 const DEFAULT_FILES = [
-  "docs/Facts:Case:Best/VOICE.md",
-  "docs/Facts:Case:Best/GUARDRAILS.md",
-  "docs/Facts:Case:Best/STANDARD.md",
+  "docs/Info_ForGeneration/generation/core/VOICE.md",
+  "docs/Info_ForGeneration/generation/core/GUARDRAILS.md",
+  "docs/Info_ForGeneration/generation/core/STANDARD.md",
 ];
 
 const files = process.argv.slice(2).length ? process.argv.slice(2) : DEFAULT_FILES;

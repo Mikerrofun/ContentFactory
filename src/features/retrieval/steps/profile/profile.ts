@@ -12,7 +12,6 @@ interface ProfileRow {
   pillar: unknown;
   sScheme: string | null;
   closingType: string | null;
-  format: string | null;
   fearClosed: unknown;
   markers: unknown;
   emotion: string | null;
@@ -23,7 +22,7 @@ interface ProfileRow {
 
 export async function buildProfile(anchorId: string): Promise<AnchorProfile> {
   const rows = await prisma.$queryRaw<ProfileRow[]>`
-    SELECT id, type, text, topic, pillar, "sScheme", "closingType", format,
+    SELECT id, type, text, topic, pillar, "sScheme", "closingType",
            "fearClosed", markers, emotion, depletion,
            "chunkEmbedding"::text AS embedding,
            "factEmbeddings"::text AS "factEmbeddings"
@@ -44,7 +43,6 @@ export async function buildProfile(anchorId: string): Promise<AnchorProfile> {
     pillars: asStringArray(row.pillar),
     sScheme: row.sScheme,
     closingType: row.closingType,
-    format: row.format,
     fearClosed: numArray(row.fearClosed) ?? [],
     markers: asMarkers(row.markers),
     emotion: row.emotion,

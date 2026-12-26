@@ -10,10 +10,10 @@ function readDoc(rel: string): string {
 
 test("regex-markers: обновлённые biomarkers/emotional_markers/anti_markers/fear_markers успешно парсятся", () => {
   const rules = buildMarkerRules({
-    bio: readDoc("docs/Info_ForGeneration/Markers/biomarkers.md"),
-    emotional: readDoc("docs/Info_ForGeneration/Markers/emotional_markers.md"),
-    anti: readDoc("docs/Info_ForGeneration/Markers/anti_markers.md"),
-    fear: readDoc("docs/Info_ForGeneration/Markers/fear_markers.md"),
+    bio: readDoc("docs/Info_ForGeneration/generation/markers/biomarkers.md"),
+    emotional: readDoc("docs/Info_ForGeneration/generation/markers/emotional_markers.md"),
+    anti: readDoc("docs/Info_ForGeneration/generation/markers/anti_markers.md"),
+    fear: readDoc("docs/Info_ForGeneration/generation/markers/fear_markers.md"),
   });
 
   const byKey = {

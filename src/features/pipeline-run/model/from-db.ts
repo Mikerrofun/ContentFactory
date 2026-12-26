@@ -32,7 +32,6 @@ export interface RunFromDb {
   type: string;
   anchorId: string | null;
   topic: string | null;
-  format: string | null;
   status: string;
   finalTitle?: string | null;
   finalBody?: string | null;

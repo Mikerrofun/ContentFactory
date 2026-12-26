@@ -10,7 +10,7 @@ import type { ChatMessage, ChatResult } from "../../BodyGeneration/lib/chat-type
 import type { TitleInput } from "../types/title.types";
 
 const files = new Map<string, string>([
-  ["Title_Base_Prompt", readFileSync("docs/Info_ForGeneration/Title_Base_Prompt.md", "utf8")],
+  ["Title_Base_Prompt", readFileSync("docs/Info_ForGeneration/generation/title/Title_Base_Prompt.md", "utf8")],
   ["VOICE", "voice body"],
   ["GUARDRAILS", "guardrails body"],
   ["STANDARD", "standard body"],
@@ -22,7 +22,7 @@ const files = new Map<string, string>([
 ]);
 
 function input(p: Partial<TitleInput> = {}): TitleInput {
-  return { topic: "сайты", pillar: "PROOF", format: "A", body: "Тело поста.\n\nВторой абзац.", files, ...p };
+  return { topic: "сайты", pillar: "PROOF", body: "Тело поста.\n\nВторой абзац.", files, ...p };
 }
 
 const ok = (text: string): ChatResult => ({ text, model: "m", fallback: false });

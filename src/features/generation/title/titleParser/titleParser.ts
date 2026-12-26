@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { ParserConfig, ParserStats, RawPost, TitleCandidate } from "./titleParser.types";
 
-const DEFAULT_OUT = "docs/Info_ForGeneration/Skills/title-examples.md";
+const DEFAULT_OUT = "docs/Info_ForGeneration/generation/title/title-examples.md";
 const MIN_LEN = 10;
 const MAX_LEN = 120;
 const T_ME = "https://t.me";

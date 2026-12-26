@@ -4,6 +4,7 @@ import "dotenv/config";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { prisma } from "@/db/prisma";
+import { Prisma } from "@/generated/prisma/client";
 import { loadStructurePrompt } from "@/features/validation/Validation/steps/checkers/structure/input";
 import { checkStructure } from "@/features/validation/Validation/steps/checkers/structure";
 import { STRUCTURE_MAX_TOKENS } from "@/features/validation/Validation/config/validation.config";
@@ -16,7 +17,7 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0,
 async function main() {
   // 1) Факт из БД: строка промта structure именно тем loader'ом, что зовёт рантайм.
   const loaded = await loadStructurePrompt();
-  const localMd = readFileSync("docs/Info_ForGeneration/Validation_Structure_Prompt.md", "utf8");
+  const localMd = readFileSync("docs/Info_ForGeneration/validation/Validation_Structure_Prompt.md", "utf8");
   const baseRow = await prisma.validationFiles.findUnique({
     where: { name: "Validation_SubAgents_Base_Prompt" },
     select: { fileVersion: true, text: true },
@@ -30,7 +31,7 @@ async function main() {
 
   // 2) Три последних ValidationRun с паспортом аналитика (текст = inputText, паспорт = analysis[0].passport).
   const runs = await prisma.validationRun.findMany({
-    where: { analysis: { not: null } },
+    where: { analysis: { not: Prisma.JsonNull } },
     orderBy: { createdAt: "desc" },
     take: 12,
     select: { id: true, generatedPostId: true, pipelineRunId: true, type: true, inputText: true, analysis: true, verdict: true, createdAt: true },
@@ -49,15 +50,15 @@ async function main() {
     const analysis = r.analysis as unknown as Array<{ passport: TextPassport; model?: string }>;
     const passport = analysis[0].passport;
     const post = r.generatedPostId
-      ? await prisma.generatedPost.findUnique({ where: { id: r.generatedPostId }, select: { topic: true, format: true, title: true, model: true } })
+      ? await prisma.generatedPost.findUnique({ where: { id: r.generatedPostId }, select: { topic: true, title: true, model: true } })
       : null;
-    console.log(`\n--- ПОСТ ${i + 1}: ValidationRun=${r.id} createdAt=${r.createdAt.toISOString()} type=${r.type} topic=${post?.topic ?? "—"} format=${post?.format ?? "—"} genModel=${post?.model ?? "—"} chars=${r.inputText.length} verdictБыло=${r.verdict ?? "—"} analystModel=${analysis[0].model ?? "—"} ---`);
+    console.log(`\n--- ПОСТ ${i + 1}: ValidationRun=${r.id} createdAt=${r.createdAt.toISOString()} type=${r.type} topic=${post?.topic ?? "—"} genModel=${post?.model ?? "—"} chars=${r.inputText.length} verdictБыло=${r.verdict ?? "—"} analystModel=${analysis[0].model ?? "—"} ---`);
     console.log(`TITLE: ${post?.title ?? "(нет)"}`);
     console.log(`TEXT:\n${r.inputText.slice(0, 4000)}`);
     const t0 = Date.now();
     try {
       const res = await checkStructure(
-        { text: r.inputText, passport, pillar: r.type, topic: post?.topic ?? null, format: post?.format ?? null },
+        { text: r.inputText, passport, pillar: r.type.toUpperCase() as import("@/features/generation/BodyGeneration/types/generation.types").Pillar, topic: post?.topic ?? null },
         chat,
         {},
         1,
@@ -68,7 +69,7 @@ async function main() {
         console.log(`  [${j + 1}] severity=${issue.severity} claimId=${issue.claimId ?? "—"} quote=${JSON.stringify(issue.quote)}`);
         console.log(`      reason: ${issue.reason}`);
       }
-      results.push({ post: i + 1, validationRunId: r.id, type: r.type, topic: post?.topic ?? null, format: post?.format ?? null, title: post?.title ?? null, text: r.inputText, score: res.conclusion.score, issues: res.conclusion.issues, model: res.model, cost: res.cost, attempts: res.attempts, droppedQuotes: res.droppedQuotes, promptVersion: res.promptVersion, basePromptVersion: res.basePromptVersion, ms });
+      results.push({ post: i + 1, validationRunId: r.id, type: r.type, topic: post?.topic ?? null, title: post?.title ?? null, text: r.inputText, score: res.conclusion.score, issues: res.conclusion.issues, model: res.model, cost: res.cost, attempts: res.attempts, droppedQuotes: res.droppedQuotes, promptVersion: res.promptVersion, basePromptVersion: res.basePromptVersion, ms });
     } catch (e) {
       console.log(`\nRESULT ${i + 1}: THROW ${(e as Error).message}`);
       results.push({ post: i + 1, validationRunId: r.id, error: (e as Error).message });

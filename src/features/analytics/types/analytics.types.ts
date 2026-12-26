@@ -25,7 +25,6 @@ export interface PipelineRunListItem {
   type: string;
   anchorId: string | null;
   topic: string | null;
-  format: string | null;
   status: string;
   finalTitle: string | null;
   durationMs: number | null;

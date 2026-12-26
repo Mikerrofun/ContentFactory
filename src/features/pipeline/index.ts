@@ -114,7 +114,6 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
     lastStep = "bundle";
     const bundle = await retrieve({ anchorId, trace });
     const topic = bundle.anchor.profile.topic;
-    const format = bundle.anchor.profile.format;
 
     emit({
       type: "bundle",
@@ -129,7 +128,7 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
     });
 
     await saveBundle(runId, bundle);
-    await updateRun(runId, { status: "retrieved", topic, format });
+    await updateRun(runId, { status: "retrieved", topic });
 
     // ── 2. Eval ──
     checkAborted(deps.signal, "eval");
@@ -176,7 +175,6 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
         pillar,
         anchorId,
         topic,
-        format: format ?? null,
         description: topic ?? "",
         bundle,
         trace,
@@ -207,7 +205,6 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
           text: gen.body,
           pillar,
           topic: topic ?? null,
-          format: format ?? null,
           generatedPostId: gen.generatedPostId,
           pipelineRunId: runId,
           bundleContext: bundle.context,
@@ -239,7 +236,6 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
             pipelineRunId: runId,
             pillar,
             topic: topic ?? null,
-            format: format ?? null,
             oldText: gen.body,
             verdict: validation.verdict,
             summary: validation.summary,
@@ -428,7 +424,6 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
             {
               topic,
               pillar,
-              format: format ?? null,
               body: finalBody,
               files: await loadTitle(),
               fileRefs: await loadTitleRefs(),
@@ -487,7 +482,6 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
       title: titleOut.title,
       body: finalBody,
       pillar,
-      format: format ?? null,
       model: gen.model,
       fallback: gen.fallback,
     };
@@ -502,7 +496,7 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
       status: "done",
     });
 
-    return { id: gen.generatedPostId, anchorId, pillar, topic, format, result, validation, regeneration, punctuation };
+    return { id: gen.generatedPostId, anchorId, pillar, topic, result, validation, regeneration, punctuation };
   } catch (e) {
     const rawMessage = (e as Error).message;
     const isTimeoutAbort = Boolean(deps.signal?.aborted);
@@ -564,7 +558,6 @@ async function main() {
   console.log(`pillar: ${out.pillar}`);
   console.log(`anchorId: ${out.anchorId}`);
   console.log(`topic: ${out.topic ?? "—"}`);
-  console.log(`format: ${out.format ?? "—"}`);
   console.log("");
   console.log(`ЗАГОЛОВОК: ${out.result.title}`);
   console.log("");

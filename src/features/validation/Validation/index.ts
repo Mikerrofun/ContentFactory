@@ -1,5 +1,5 @@
 // Оркестратор Validation (автономный V4): аналитик -> 5 чекеров x2 -> синтезатор -> ValidationRun.
-// ValidationRun самодостаточен: costs (единый контракт StepCostsMap на 7 подэтапов + slots A/B),
+// ValidationRun самодостаточен: costs (единый контракт StepCostsMap на 7 подэтапов, плоский StepCostEntry без slots),
 // durationMs, error и stepErrors пишутся ТОЛЬКО сюда — без дублирования в PipelineRun.
 import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
 import { loadMarkerDictsFromDb } from "@/shared/lib/marker-dicts";
@@ -166,7 +166,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
           return r;
         };
         return analyzeText(
-          { text: input.text, pillar: input.pillar, topic: input.topic, format: input.format },
+          { text: input.text, pillar: input.pillar, topic: input.topic },
           tracked,
           {
             loadAnalystPrompt: deps.loadAnalystPrompt,
@@ -201,10 +201,10 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   } catch (e) {
     const message = (e as Error).message;
     const durationMs = Date.now() - validationStartedAt;
-    if (!stepErrors.some((err) => err.subStep === "analyst" && err.fatal)) {
+    if (!stepErrors.some((err) => err.step === "analyst" && err.fatal)) {
       pushStepError({
-        subStep: "analyst",
-        attempt: analystAttempts || 1,
+        step: "analyst",
+        attempts: analystAttempts || 1,
         message,
         fatal: true,
         model: analystModel,
@@ -254,15 +254,17 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     toEntry: (res: CheckerResult) => CheckerEntry,
   ): Promise<CheckerEntry> => {
     const startedAt = Date.now();
-    const slotState = {
-      A: { cost: 0, model: null as string | null, fallback: false, attempts: 0, startedAt: Date.now(), durationMs: 0 },
-      B: { cost: 0, model: null as string | null, fallback: false, attempts: 0, startedAt: Date.now(), durationMs: 0 },
+    let totalCost = 0;
+    let attempts = 0;
+    let usedFallback = false;
+    let modelA: string | null = null;
+    let modelB: string | null = null;
+
+    const addCost = (c: number) => {
+      if (Number.isFinite(c) && c >= 0) totalCost += c;
     };
 
     const makeSlotChat = (slot: "A" | "B", modelCase: ModelCase, sig: AbortSignal): ChatFn => {
-      const addSlotCost = (c: number) => {
-        if (Number.isFinite(c) && c >= 0) slotState[slot].cost += c;
-      };
       const base: ChatFn =
         deps.chat ??
         ((m) =>
@@ -272,20 +274,18 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
             maxTokens,
             responseFormat: { type: "json_object" },
             signal: sig,
-            onCost: addSlotCost,
+            onCost: addCost,
           }));
       return async (m) => {
-        if (slotState[slot].attempts === 0) slotState[slot].startedAt = Date.now();
-        slotState[slot].attempts += 1;
-        try {
-          const r = await base(m);
-          if (deps.chat) addSlotCost(r.cost ?? 0);
-          if (r.model) slotState[slot].model = r.model;
-          if (r.fallback) slotState[slot].fallback = true;
-          return r;
-        } finally {
-          slotState[slot].durationMs = Date.now() - slotState[slot].startedAt;
+        attempts += 1;
+        const r = await base(m);
+        if (deps.chat) addCost(r.cost ?? 0);
+        if (r.model) {
+          if (slot === "A") modelA = r.model;
+          else modelB = r.model;
         }
+        if (r.fallback) usedFallback = true;
+        return r;
       };
     };
 
@@ -310,27 +310,15 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       emitStep({ step, status: "error", error: message });
       throw e;
     } finally {
-      // Фиксируем стоимость чекера (включая частичную при падении/отмене) атомарным JSONB-merge.
-      const slotA: StepCostEntry = {
-        cost: Math.max(slotState.A.cost, result?.slotMeta?.A.cost ?? 0),
-        model: result?.slotMeta?.A.model || slotState.A.model,
-        fallback: result?.slotMeta?.A.fallback ?? slotState.A.fallback,
-        attempts: result?.slotMeta?.A.attempts ?? slotState.A.attempts,
-        durationMs: result?.slotMeta?.A.durationMs ?? slotState.A.durationMs,
-      };
-      const slotB: StepCostEntry = {
-        cost: Math.max(slotState.B.cost, result?.slotMeta?.B.cost ?? 0),
-        model: result?.slotMeta?.B.model || slotState.B.model,
-        fallback: result?.slotMeta?.B.fallback ?? slotState.B.fallback,
-        attempts: result?.slotMeta?.B.attempts ?? slotState.B.attempts,
-        durationMs: result?.slotMeta?.B.durationMs ?? slotState.B.durationMs,
-      };
+      // Фиксируем плоскую стоимость чекера (включая частичную при падении/отмене) атомарным JSONB-merge, без slots.
+      const combinedModel =
+        result?.model || (modelA || modelB ? `${modelA ?? "—"} + ${modelB ?? "—"}` : null);
       const checkerEntryCost: StepCostEntry = {
-        cost: slotA.cost + slotB.cost,
-        fallback: Boolean(slotA.fallback || slotB.fallback),
-        attempts: (slotA.attempts ?? 0) + (slotB.attempts ?? 0),
+        cost: Math.max(totalCost, result?.cost ?? 0),
+        model: combinedModel,
+        fallback: Boolean(result?.fallback || usedFallback),
+        attempts: Math.max(attempts, result?.attempts ?? 0),
         durationMs: Date.now() - startedAt,
-        slots: { A: slotA, B: slotB },
       };
       if (checkerEntryCost.cost > 0 || (checkerEntryCost.attempts ?? 0) > 0 || result) {
         await recordSubCost(step, checkerEntryCost).catch(() => {});
@@ -342,7 +330,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     if (!bundleContext) {
       const message = "groundedness: нет bundleContext — сверка с бандлом невозможна";
       pushStepError({
-        subStep: "groundedness",
+        step: "groundedness",
         message,
         fatal: true,
         at: new Date().toISOString(),
@@ -363,7 +351,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
         GROUNDEDNESS_STEP_TIMEOUT_MS,
         (_sig, chatA, chatB) =>
           checkGroundedness(
-            { text: input.text, passport: analyst.passport, bundleContext, pillar: input.pillar, topic: input.topic, format: input.format },
+            { text: input.text, passport: analyst.passport, bundleContext, pillar: input.pillar, topic: input.topic },
             chatA,
             {
               loadCheckerPrompt: deps.loadGroundednessPrompt,
@@ -385,7 +373,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
         COMPLIANCE_STEP_TIMEOUT_MS,
         (_sig, chatA, chatB) =>
           checkCompliance(
-            { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+            { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic },
             chatA,
             {
               loadCheckerPrompt: deps.loadCompliancePrompt,
@@ -408,7 +396,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
         VOICE_TONE_STEP_TIMEOUT_MS,
         (_sig, chatA, chatB) =>
           checkVoiceTone(
-            { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+            { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic },
             chatA,
             {
               loadCheckerPrompt: deps.loadVoiceTonePrompt,
@@ -430,7 +418,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
         AI_TELLS_STEP_TIMEOUT_MS,
         (_sig, chatA, chatB) =>
           checkAiTells(
-            { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+            { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic },
             chatA,
             {
               loadCheckerPrompt: deps.loadAiTellsPrompt,
@@ -452,7 +440,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
         STRUCTURE_STEP_TIMEOUT_MS,
         (_sig, chatA, chatB) =>
           checkStructure(
-            { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic, format: input.format },
+            { text: input.text, passport: analyst.passport, pillar: input.pillar, topic: input.topic },
             chatA,
             {
               loadCheckerPrompt: deps.loadStructurePrompt,
@@ -526,8 +514,8 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
 
   if (summary.degraded) {
     pushStepError({
-      subStep: "synthesizer",
-      attempt: summary.attempts || synthAttempts || 1,
+      step: "synthesizer",
+      attempts: summary.attempts || synthAttempts || 1,
       message: summary.error ?? "synthesizer degraded to code fallback",
       fatal: false,
       model: summary.model ?? synthModel,

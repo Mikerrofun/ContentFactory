@@ -10,7 +10,6 @@ export function buildComplianceMessages(input: ComplianceInput, lastError: strin
   const header: string[] = [];
   if (input.pillar) header.push(`Пиллар: ${input.pillar}`);
   if (input.topic) header.push(`Тема: ${input.topic}`);
-  if (input.format) header.push(`Формат: ${input.format}`);
 
   const claims = input.passport.claims
     .map((c) => `${c.id} [${c.type}] ${formatParagraphTag(c.paragraphIndex)} «${c.quote}» — ${c.text}`)

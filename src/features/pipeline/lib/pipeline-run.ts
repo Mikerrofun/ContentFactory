@@ -1,5 +1,6 @@
 // Корень прогона: create/status/costs (атомарный JSONB-merge в едином контракте StepCostsMap).
 import { prisma } from "@/db/prisma";
+import { withDbRetry } from "@/shared/lib/net/db-retry";
 import { Prisma } from "@/generated/prisma/client";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 import { pillarToPostType } from "@/features/generation/BodyGeneration/lib/persist-generation";
@@ -29,7 +30,6 @@ export interface UpdateRunPatch {
   status?: RunStatus;
   error?: string | null;
   topic?: string | null;
-  format?: string | null;
   finalTitle?: string | null;
   finalBody?: string | null;
   stepErrors?: PipelineStepError[] | null;
@@ -67,8 +67,12 @@ export async function recordPipelineRunCost(id: string, step: CostStep, cost: St
   if (!entry) return;
   try {
     const payload = JSON.stringify(entry);
-    const affected = await prisma.$executeRaw(
-      Prisma.sql`UPDATE "PipelineRun" SET costs = COALESCE(costs, '{}'::jsonb) || jsonb_build_object(${step}::text, ${payload}::jsonb), "updatedAt" = now() WHERE id = ${id}`,
+    const affected = await withDbRetry(
+      () =>
+        prisma.$executeRaw(
+          Prisma.sql`UPDATE "PipelineRun" SET costs = COALESCE(costs, '{}'::jsonb) || jsonb_build_object(${step}::text, ${payload}::jsonb), "updatedAt" = now() WHERE id = ${id}`,
+        ),
+      { label: `pipelineRun.recordCost:${step}` },
     );
     if (affected === 0) {
       console.warn(`[pipeline] PipelineRun ${id} не найден — пропускаю запись цены`);

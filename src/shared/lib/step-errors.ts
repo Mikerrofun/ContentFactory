@@ -1,4 +1,4 @@
-// Единые контракты логов ошибок шагов без дублирования между PipelineRun и ValidationRun.
+// Единый параметризованный контракт логов ошибок шагов без дублирования между PipelineRun и ValidationRun.
 // - PipelineStepError хранится ТОЛЬКО в PipelineRun.stepErrors (без подэтапов валидации).
 // - ValidationStepError хранится ТОЛЬКО в ValidationRun.stepErrors (автономно для PipelineRun, Post и калибровок).
 
@@ -14,8 +14,17 @@ export type PipelineErrorStep =
   | "title"
   | "timeout";
 
-export interface PipelineStepError {
-  step: PipelineErrorStep;
+export type ValidationErrorStep =
+  | "analyst"
+  | "groundedness"
+  | "compliance"
+  | "voice_tone"
+  | "ai_tells"
+  | "structure"
+  | "synthesizer";
+
+export interface StepErrorEntry<S extends string = string> {
+  step: S;
   message: string;
   fatal: boolean;
   attempts?: number;
@@ -23,34 +32,41 @@ export interface PipelineStepError {
   at: string;
 }
 
-export interface ValidationStepError {
-  subStep: string;
-  slot?: "A" | "B";
-  attempt?: number;
-  message: string;
-  fatal: boolean;
-  model?: string | null;
-  at: string;
+export type PipelineStepError = StepErrorEntry<PipelineErrorStep>;
+export type ValidationStepError = StepErrorEntry<ValidationErrorStep>;
+
+function asPositiveInt(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined;
 }
 
-export function normalizePipelineStepErrors(raw: unknown): PipelineStepError[] {
+// Единый нормализатор для PipelineRun.stepErrors и ValidationRun.stepErrors.
+// Fallback на legacy-поля subStep / attempt сохранён для обратной совместимости
+// с историческими строками ValidationRun.stepErrors, записанными до унификации контракта.
+export function normalizeStepErrors<S extends string = string>(raw: unknown): StepErrorEntry<S>[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (item): item is PipelineStepError =>
-      typeof item === "object" &&
-      item !== null &&
-      typeof (item as Record<string, unknown>).step === "string" &&
-      typeof (item as Record<string, unknown>).message === "string",
-  );
-}
+  const out: StepErrorEntry<S>[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const step =
+      typeof rec.step === "string"
+        ? rec.step
+        : typeof rec.subStep === "string"
+          ? rec.subStep
+          : null;
+    const message = typeof rec.message === "string" ? rec.message : null;
+    if (!step || !message) continue;
 
-export function normalizeValidationStepErrors(raw: unknown): ValidationStepError[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (item): item is ValidationStepError =>
-      typeof item === "object" &&
-      item !== null &&
-      typeof (item as Record<string, unknown>).subStep === "string" &&
-      typeof (item as Record<string, unknown>).message === "string",
-  );
+    const entry: StepErrorEntry<S> = {
+      step: step as S,
+      message,
+      fatal: Boolean(rec.fatal),
+      at: typeof rec.at === "string" ? rec.at : "",
+    };
+    const attempts = asPositiveInt(rec.attempts) ?? asPositiveInt(rec.attempt);
+    if (attempts !== undefined) entry.attempts = attempts;
+    if (typeof rec.model === "string" || rec.model === null) entry.model = rec.model;
+    out.push(entry);
+  }
+  return out;
 }

@@ -3,6 +3,7 @@
 // ValidationRun полностью автономен (costs/durationMs/error/stepErrors живут здесь, без дублирования в PipelineRun).
 import { createHash } from "node:crypto";
 import { prisma } from "@/db/prisma";
+import { withDbRetry } from "@/shared/lib/net/db-retry";
 import { Prisma } from "@/generated/prisma/client";
 import { pillarToPostType } from "@/features/generation/BodyGeneration/lib/persist-generation";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
@@ -104,8 +105,12 @@ export async function recordValidationRunCost(
   if (!Number.isFinite(entry.cost) || entry.cost < 0) return;
   try {
     const jsonPayload = JSON.stringify(entry);
-    await prisma.$executeRaw(
-      Prisma.sql`UPDATE "ValidationRun" SET costs = COALESCE(costs, '{}'::jsonb) || jsonb_build_object(${subStep}::text, ${jsonPayload}::jsonb), "updatedAt" = now() WHERE id = ${id}`,
+    await withDbRetry(
+      () =>
+        prisma.$executeRaw(
+          Prisma.sql`UPDATE "ValidationRun" SET costs = COALESCE(costs, '{}'::jsonb) || jsonb_build_object(${subStep}::text, ${jsonPayload}::jsonb), "updatedAt" = now() WHERE id = ${id}`,
+        ),
+      { label: `validationRun.recordCost:${subStep}` },
     );
   } catch (e) {
     if (isMissingParentError(e)) return;

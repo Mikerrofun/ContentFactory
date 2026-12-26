@@ -2,6 +2,7 @@
 // 1) Реестр активных прогонов + graceful shutdown по SIGTERM/SIGINT;
 // 2) Stale Sweep — закрывает зависшие в pending|retrieved|evaluated старше 70 мин в failed.
 import { prisma } from "@/db/prisma";
+import { withDbRetry } from "@/shared/lib/net/db-retry";
 import { Prisma } from "@/generated/prisma/client";
 import { STALE_SWEEP_COOLDOWN_MS, STALE_SWEEP_MAX_AGE_MINUTES } from "../config/pipeline.config";
 import type { PipelineStepError } from "@/shared/lib/step-errors";
@@ -90,18 +91,22 @@ export async function sweepStaleRuns(maxAgeMinutes = STALE_SWEEP_MAX_AGE_MINUTES
   };
   const errJson = JSON.stringify([stepErr]);
 
-  const affected = await prisma.$executeRaw(
-    Prisma.sql`
-      UPDATE "PipelineRun"
-      SET status = 'failed',
-          error = COALESCE(error, ${message}),
-          "stepErrors" = COALESCE("stepErrors", '[]'::jsonb) || ${errJson}::jsonb,
-          "finishedAt" = COALESCE("finishedAt", ${now}),
-          "durationMs" = COALESCE("durationMs", GREATEST(0, (EXTRACT(EPOCH FROM (${now} - "createdAt")) * 1000)::int)),
-          "updatedAt" = ${now}
-      WHERE status IN ('pending', 'retrieved', 'evaluated')
-        AND "updatedAt" < ${cutoff}
-    `,
+  const affected = await withDbRetry(
+    () =>
+      prisma.$executeRaw(
+        Prisma.sql`
+          UPDATE "PipelineRun"
+          SET status = 'failed',
+              error = COALESCE(error, ${message}),
+              "stepErrors" = COALESCE("stepErrors", '[]'::jsonb) || ${errJson}::jsonb,
+              "finishedAt" = COALESCE("finishedAt", ${now}),
+              "durationMs" = COALESCE("durationMs", GREATEST(0, (EXTRACT(EPOCH FROM (${now} - "createdAt")) * 1000)::int)),
+              "updatedAt" = ${now}
+          WHERE status IN ('pending', 'retrieved', 'evaluated')
+            AND "updatedAt" < ${cutoff}
+        `,
+      ),
+    { label: "pipelineRun.sweepStaleRuns" },
   );
   return Number(affected);
 }

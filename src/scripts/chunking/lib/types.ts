@@ -47,7 +47,6 @@ export interface BestChunk {
   type: "best";
   text: string;
   pillar: string | null;
-  format: string | null;
   sourcePath: string;
   sScheme: string | null;
   closingType: string | null;
@@ -90,7 +89,6 @@ export interface SwipeChunk {
   type: "swipe";
   text: string;
   pillar: string | null;
-  format: string | null;
   sourcePath: string;
   whyItWorks: string[] | null;
   structure: string[] | null;
@@ -100,7 +98,7 @@ export interface SwipeChunk {
 }
 
 // Единый чанк `knowledge` (см. docs/Features(steps)/Chunking/knowledge/knowledgePlan.md).
-// Ядро: матчится по `topic`, не по pillar/format. `facts`/`factEmbeddings`/`topic`
+// Ядро: матчится по `topic`, не по pillar. `facts`/`factEmbeddings`/`topic`
 // заполняет LLM-проход; `factsUsed`/износ — заготовка под Этап 5.
 export interface KnowledgeChunk {
   id: string;

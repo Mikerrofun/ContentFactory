@@ -17,7 +17,7 @@ function bundle(): BundleResult {
       recallCore: 1, recallSpices: 0, union: 1, dedup: 1, gate: 1, mmr: 1, rerankOut: 1, context: 1,
     },
     truncated: false,
-    anchor: { id: "A", profile: { id: "A", type: "knowledge", text: "anchor text", topic: "сайты", pillars: [], sScheme: null, closingType: null, format: null, fearClosed: [], markers: null, emotion: null, depletion: 0, embedding: null, factEmbeddings: null } },
+    anchor: { id: "A", profile: { id: "A", type: "knowledge", text: "anchor text", topic: "сайты", pillars: [], sScheme: null, closingType: null, fearClosed: [], markers: null, emotion: null, depletion: 0, embedding: null, factEmbeddings: null } },
     proxy: {
       typeCoverage: 1,
       perType: { knowledge: 1, case: 0, fact: 0, best: 0, swipe: 0, audience: 0 },
@@ -30,7 +30,6 @@ function bundle(): BundleResult {
 function input(p: Partial<GenerationInput> = {}): GenerationInput {
   return {
     pillar: "PROOF",
-    format: "A",
     description: "тема",
     bundle: bundle(),
     ...p,
@@ -46,7 +45,7 @@ function fullFiles(): Map<string, string> {
     "humanizer", "copy-writing",
   ];
   const map = new Map(names.map((n) => [n, `${n} body`]));
-  map.set("Body_Base_Prompt", readFileSync("docs/Info_ForGeneration/Body_Base_Prompt.md", "utf8"));
+  map.set("Body_Base_Prompt", readFileSync("docs/Info_ForGeneration/generation/body/Body_Base_Prompt.md", "utf8"));
   return map;
 }
 
@@ -120,13 +119,11 @@ test("assemblePrompt: пустые файлы не ломают сборку", (
 });
 
 test("roleSection (00): примеры стиля без буквенных форматов и приоритет GUARDRAILS в базовом промпте", () => {
-  const withFormat = buildSections(fullFiles(), input({ format: "A" })).find((s) => s.id === "00")!;
-  assert.ok(withFormat.body.includes("примеры стиля"));
-  assert.ok(withFormat.body.includes("Приоритет правил:"));
-  assert.ok(!withFormat.body.includes("Формат-подсказка:"));
-  assert.ok(!withFormat.body.includes("выбери сам из A–M"));
-  const noFormat = buildSections(fullFiles(), input({ format: null })).find((s) => s.id === "00")!;
-  assert.ok(noFormat.body.includes("примеры стиля"));
+  const role = buildSections(fullFiles(), input()).find((s) => s.id === "00")!;
+  assert.ok(role.body.includes("примеры стиля"));
+  assert.ok(role.body.includes("Приоритет правил:"));
+  assert.ok(!role.body.includes("Формат-подсказка:"));
+  assert.ok(!role.body.includes("выбери сам из A–M"));
 });
 
 test("assemblePrompt: без подсчёта токенов и обрезки (секции не теряются)", () => {

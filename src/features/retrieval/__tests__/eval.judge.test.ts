@@ -19,7 +19,7 @@ function bundle(): BundleResult {
       id: "A",
       profile: {
         id: "A", type: "knowledge", text: "anchor text", topic: null, pillars: [],
-        sScheme: null, closingType: null, format: null, fearClosed: [], markers: null,
+        sScheme: null, closingType: null, fearClosed: [], markers: null,
         emotion: null, depletion: 0, embedding: null, factEmbeddings: null,
       },
     },

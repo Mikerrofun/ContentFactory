@@ -8,7 +8,7 @@ import { validateCheckerAnswer } from "./validate";
 import { mergeEnsembleIssues } from "./dedup";
 import { computeCheckerScore } from "./score";
 import type { ChatFn, ChatMessage } from "@/shared/lib/llm";
-import type { ValidationStepError } from "@/shared/lib/step-errors";
+import type { ValidationErrorStep, ValidationStepError } from "@/shared/lib/step-errors";
 import type { CheckerDeps, CheckerEntry, CheckerResult, LocatedCheckerIssue } from "./types";
 
 export type { CheckerEntry };
@@ -68,9 +68,8 @@ async function runSingleAttemptCycle(params: {
     } catch (e) {
       const msg = (e as Error).message;
       params.onStepError?.({
-        subStep: params.checkerId,
-        slot: params.slot,
-        attempt,
+        step: params.checkerId as ValidationErrorStep,
+        attempts: attempt,
         message: `${params.label}: ${msg}`,
         fatal: true,
         model: model || null,
@@ -87,10 +86,9 @@ async function runSingleAttemptCycle(params: {
       lastError = "ответ не содержит JSON-объект заключения";
       console.warn(`[validation/${params.label}] попытка ${attempt}: ${lastError}`);
       params.onStepError?.({
-        subStep: params.checkerId,
-        slot: params.slot,
-        attempt,
-        message: lastError,
+        step: params.checkerId as ValidationErrorStep,
+        attempts: attempt,
+        message: `${params.label}: ${lastError}`,
         fatal: attempt === RETRY_DEFAULTS.validateAttempts,
         model: model || null,
         at: new Date().toISOString(),
@@ -104,10 +102,9 @@ async function runSingleAttemptCycle(params: {
       lastError = "JSON заключения не парсится";
       console.warn(`[validation/${params.label}] попытка ${attempt}: ${lastError}`);
       params.onStepError?.({
-        subStep: params.checkerId,
-        slot: params.slot,
-        attempt,
-        message: lastError,
+        step: params.checkerId as ValidationErrorStep,
+        attempts: attempt,
+        message: `${params.label}: ${lastError}`,
         fatal: attempt === RETRY_DEFAULTS.validateAttempts,
         model: model || null,
         at: new Date().toISOString(),
@@ -130,10 +127,9 @@ async function runSingleAttemptCycle(params: {
     lastError = verdict.error;
     console.warn(`[validation/${params.label}] попытка ${attempt}: невалидное заключение — ${verdict.error}`);
     params.onStepError?.({
-      subStep: params.checkerId,
-      slot: params.slot,
-      attempt,
-      message: verdict.error,
+      step: params.checkerId as ValidationErrorStep,
+      attempts: attempt,
+      message: `${params.label}: ${verdict.error}`,
       fatal: attempt === RETRY_DEFAULTS.validateAttempts,
       model: model || null,
       at: new Date().toISOString(),
@@ -202,27 +198,12 @@ export async function runChecker(
       issues: mergedIssues,
     },
     model: `${resA.model || "—"} + ${resB.model || "—"}`,
+    fallback: resA.fallback || resB.fallback,
     cost: resA.cost + resB.cost,
     promptVersion: specific.version,
     basePromptVersion: base.version,
     attempts: resA.attempts + resB.attempts,
     droppedQuotes: resA.droppedQuotes + resB.droppedQuotes,
-    slotMeta: {
-      A: {
-        model: resA.model,
-        fallback: resA.fallback,
-        attempts: resA.attempts,
-        cost: resA.cost,
-        durationMs: resA.durationMs,
-      },
-      B: {
-        model: resB.model,
-        fallback: resB.fallback,
-        attempts: resB.attempts,
-        cost: resB.cost,
-        durationMs: resB.durationMs,
-      },
-    },
   };
 }
 

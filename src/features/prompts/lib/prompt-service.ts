@@ -6,6 +6,7 @@
 import { writeFileSync } from "node:fs";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/db/prisma";
+import { withDbRetry } from "@/shared/lib/net/db-retry";
 import { ALL_PROMPT_FILES, getPromptFileDefinitions } from "../config/prompt-files.config";
 import type {
   PromptRegistry,
@@ -72,114 +73,120 @@ function toRecord(row: {
 function createPrismaStore(): PromptRevisionStore {
   return {
     transaction<T>(fn: (tx: PromptRevisionTx) => Promise<T>): Promise<T> {
-      return prisma.$transaction(async (ptx) => {
-        const adapter: PromptRevisionTx = {
-          async lockWorkingRow(registry, name) {
-            // FOR UPDATE сериализует параллельные правки одного файла (race condition D).
-            const rows =
-              registry === "generation"
-                ? await ptx.$queryRaw<WorkingPromptRow[]>(
-                    Prisma.sql`SELECT id, name, text, "fileVersion", "order", "activeRevisionId" FROM "PromptGenerationsFiles" WHERE name = ${name} FOR UPDATE`,
-                  )
-                : await ptx.$queryRaw<WorkingPromptRow[]>(
-                    Prisma.sql`SELECT id, name, text, "fileVersion", "order", "activeRevisionId" FROM "ValidationFiles" WHERE name = ${name} FOR UPDATE`,
-                  );
-            return rows[0] ?? null;
-          },
-
-          async findRevisionById(id) {
-            const row = await ptx.promptRevision.findUnique({ where: { id } });
-            return row ? toRecord(row) : null;
-          },
-
-          async findRevisionByHash(registry, name, contentHash) {
-            const row = await ptx.promptRevision.findUnique({
-              where: { registry_name_contentHash: { registry, name, contentHash } },
-            });
-            return row ? toRecord(row) : null;
-          },
-
-          async findRevisionByVersion(registry, name, version) {
-            const row = await ptx.promptRevision.findUnique({
-              where: { registry_name_version: { registry, name, version } },
-            });
-            return row ? toRecord(row) : null;
-          },
-
-          async getMaxVersion(registry, name) {
-            const rows = await ptx.$queryRaw<Array<{ max_ver: number }>>(
-              Prisma.sql`SELECT COALESCE(MAX(version), 0)::int AS max_ver FROM "PromptRevision" WHERE registry = ${registry} AND name = ${name}`,
-            );
-            return rows[0]?.max_ver ?? 0;
-          },
-
-          async createRevision(data) {
-            const created = await ptx.promptRevision.create({
-              data: {
-                registry: data.registry,
-                name: data.name,
-                version: data.version,
-                baseVersion: data.baseVersion,
-                text: data.text,
-                contentHash: data.contentHash,
-                diffFromPrev: data.diffFromPrev,
-                changeSource: data.changeSource,
-                comment: data.comment,
-                switchEvents:
-                  data.switchEvents === null
-                    ? Prisma.DbNull
-                    : (data.switchEvents as unknown as Prisma.InputJsonValue),
+      // Ретраим транзакцию целиком снаружи (а не отдельные запросы внутри):
+      // операции updatePrompt/rollbackPrompt полностью идемпотентны благодаря contentHash + FOR UPDATE.
+      return withDbRetry(
+        () =>
+          prisma.$transaction(async (ptx) => {
+            const adapter: PromptRevisionTx = {
+              async lockWorkingRow(registry, name) {
+                // FOR UPDATE сериализует параллельные правки одного файла (race condition D).
+                const rows =
+                  registry === "generation"
+                    ? await ptx.$queryRaw<WorkingPromptRow[]>(
+                        Prisma.sql`SELECT id, name, text, "fileVersion", "order", "activeRevisionId" FROM "PromptGenerationsFiles" WHERE name = ${name} FOR UPDATE`,
+                      )
+                    : await ptx.$queryRaw<WorkingPromptRow[]>(
+                        Prisma.sql`SELECT id, name, text, "fileVersion", "order", "activeRevisionId" FROM "ValidationFiles" WHERE name = ${name} FOR UPDATE`,
+                      );
+                return rows[0] ?? null;
               },
-            });
-            return toRecord(created);
-          },
 
-          async updateRevisionSwitchEvents(id, switchEvents) {
-            await ptx.promptRevision.update({
-              where: { id },
-              data: { switchEvents: switchEvents as unknown as Prisma.InputJsonValue },
-            });
-          },
+              async findRevisionById(id) {
+                const row = await ptx.promptRevision.findUnique({ where: { id } });
+                return row ? toRecord(row) : null;
+              },
 
-          async upsertWorkingRow(registry, data) {
-            const updateData = {
-              text: data.text,
-              fileVersion: data.fileVersion,
-              activeRevisionId: data.activeRevisionId,
-              ...(data.order !== undefined ? { order: data.order } : {}),
+              async findRevisionByHash(registry, name, contentHash) {
+                const row = await ptx.promptRevision.findUnique({
+                  where: { registry_name_contentHash: { registry, name, contentHash } },
+                });
+                return row ? toRecord(row) : null;
+              },
+
+              async findRevisionByVersion(registry, name, version) {
+                const row = await ptx.promptRevision.findUnique({
+                  where: { registry_name_version: { registry, name, version } },
+                });
+                return row ? toRecord(row) : null;
+              },
+
+              async getMaxVersion(registry, name) {
+                const rows = await ptx.$queryRaw<Array<{ max_ver: number }>>(
+                  Prisma.sql`SELECT COALESCE(MAX(version), 0)::int AS max_ver FROM "PromptRevision" WHERE registry = ${registry} AND name = ${name}`,
+                );
+                return rows[0]?.max_ver ?? 0;
+              },
+
+              async createRevision(data) {
+                const created = await ptx.promptRevision.create({
+                  data: {
+                    registry: data.registry,
+                    name: data.name,
+                    version: data.version,
+                    baseVersion: data.baseVersion,
+                    text: data.text,
+                    contentHash: data.contentHash,
+                    diffFromPrev: data.diffFromPrev,
+                    changeSource: data.changeSource,
+                    comment: data.comment,
+                    switchEvents:
+                      data.switchEvents === null
+                        ? Prisma.DbNull
+                        : (data.switchEvents as unknown as Prisma.InputJsonValue),
+                  },
+                });
+                return toRecord(created);
+              },
+
+              async updateRevisionSwitchEvents(id, switchEvents) {
+                await ptx.promptRevision.update({
+                  where: { id },
+                  data: { switchEvents: switchEvents as unknown as Prisma.InputJsonValue },
+                });
+              },
+
+              async upsertWorkingRow(registry, data) {
+                const updateData = {
+                  text: data.text,
+                  fileVersion: data.fileVersion,
+                  activeRevisionId: data.activeRevisionId,
+                  ...(data.order !== undefined ? { order: data.order } : {}),
+                };
+                const createData = {
+                  name: data.name,
+                  text: data.text,
+                  fileVersion: data.fileVersion,
+                  activeRevisionId: data.activeRevisionId,
+                  order: data.order ?? null,
+                };
+                if (registry === "generation") {
+                  await ptx.promptGenerationsFiles.upsert({
+                    where: { name: data.name },
+                    update: updateData,
+                    create: createData,
+                  });
+                } else {
+                  await ptx.validationFiles.upsert({
+                    where: { name: data.name },
+                    update: updateData,
+                    create: createData,
+                  });
+                }
+              },
+
+              async updateWorkingRowOrder(registry, name, order) {
+                if (registry === "generation") {
+                  await ptx.promptGenerationsFiles.update({ where: { name }, data: { order } });
+                } else {
+                  await ptx.validationFiles.update({ where: { name }, data: { order } });
+                }
+              },
             };
-            const createData = {
-              name: data.name,
-              text: data.text,
-              fileVersion: data.fileVersion,
-              activeRevisionId: data.activeRevisionId,
-              order: data.order ?? null,
-            };
-            if (registry === "generation") {
-              await ptx.promptGenerationsFiles.upsert({
-                where: { name: data.name },
-                update: updateData,
-                create: createData,
-              });
-            } else {
-              await ptx.validationFiles.upsert({
-                where: { name: data.name },
-                update: updateData,
-                create: createData,
-              });
-            }
-          },
-
-          async updateWorkingRowOrder(registry, name, order) {
-            if (registry === "generation") {
-              await ptx.promptGenerationsFiles.update({ where: { name }, data: { order } });
-            } else {
-              await ptx.validationFiles.update({ where: { name }, data: { order } });
-            }
-          },
-        };
-        return fn(adapter);
-      });
+            return fn(adapter);
+          }),
+        { label: "prompts.transaction" },
+      );
     },
   };
 }
@@ -400,44 +407,48 @@ async function backfillSingleRow(
   const contentHash = hashPromptText(normalized);
   const parsedVersion = Number.parseInt(row.fileVersion, 10);
 
-  await prisma.$transaction(async (ptx) => {
-    let rev = await ptx.promptRevision.findUnique({
-      where: { registry_name_contentHash: { registry, name: row.name, contentHash } },
-    });
-    if (!rev) {
-      const maxRows = await ptx.$queryRaw<Array<{ max_ver: number }>>(
-        Prisma.sql`SELECT COALESCE(MAX(version), 0)::int AS max_ver FROM "PromptRevision" WHERE registry = ${registry} AND name = ${row.name}`,
-      );
-      const maxVer = maxRows[0]?.max_ver ?? 0;
-      const version = Number.isFinite(parsedVersion) && parsedVersion > maxVer ? parsedVersion : maxVer + 1;
-      rev = await ptx.promptRevision.create({
-        data: {
-          registry,
-          name: row.name,
-          version,
-          baseVersion: null,
-          text: normalized,
-          contentHash,
-          diffFromPrev: null,
-          changeSource: "seed",
-          comment: "initial backfill",
-          switchEvents: Prisma.DbNull,
-        },
-      });
-    }
+  await withDbRetry(
+    () =>
+      prisma.$transaction(async (ptx) => {
+        let rev = await ptx.promptRevision.findUnique({
+          where: { registry_name_contentHash: { registry, name: row.name, contentHash } },
+        });
+        if (!rev) {
+          const maxRows = await ptx.$queryRaw<Array<{ max_ver: number }>>(
+            Prisma.sql`SELECT COALESCE(MAX(version), 0)::int AS max_ver FROM "PromptRevision" WHERE registry = ${registry} AND name = ${row.name}`,
+          );
+          const maxVer = maxRows[0]?.max_ver ?? 0;
+          const version = Number.isFinite(parsedVersion) && parsedVersion > maxVer ? parsedVersion : maxVer + 1;
+          rev = await ptx.promptRevision.create({
+            data: {
+              registry,
+              name: row.name,
+              version,
+              baseVersion: null,
+              text: normalized,
+              contentHash,
+              diffFromPrev: null,
+              changeSource: "seed",
+              comment: "initial backfill",
+              switchEvents: Prisma.DbNull,
+            },
+          });
+        }
 
-    if (registry === "generation") {
-      await ptx.promptGenerationsFiles.update({
-        where: { id: row.id },
-        data: { activeRevisionId: rev.id, fileVersion: String(rev.version), text: rev.text },
-      });
-    } else {
-      await ptx.validationFiles.update({
-        where: { id: row.id },
-        data: { activeRevisionId: rev.id, fileVersion: String(rev.version), text: rev.text },
-      });
-    }
-  });
+        if (registry === "generation") {
+          await ptx.promptGenerationsFiles.update({
+            where: { id: row.id },
+            data: { activeRevisionId: rev.id, fileVersion: String(rev.version), text: rev.text },
+          });
+        } else {
+          await ptx.validationFiles.update({
+            where: { id: row.id },
+            data: { activeRevisionId: rev.id, fileVersion: String(rev.version), text: rev.text },
+          });
+        }
+      }),
+    { label: `prompts.backfill:${row.name}` },
+  );
 }
 
 // Экспорт активных текстов из БД обратно в канонические .md-файлы (страховка и синхронизация после отката).

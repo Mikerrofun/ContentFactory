@@ -11,11 +11,8 @@ export const PILLAR_VALUES = ["PROOF", "METHOD", "TRUST", "HUMAN"] as const;
 // Заголовок поста: `## **POST VK-P-#### …**`. source-id нужен только для отчёта.
 export const HEADER_RE = /^##\s+\*\*POST\s+(VK-P-\d+)\b/;
 
-// Граница метаданных и тела поста (для извлечения pillar/format только из шапки).
+// Граница метаданных и тела поста (для извлечения pillar только из шапки).
 export const BODY_MARKER_RE = /^(?:Текст поста|RAW TEXT|Текст)\s*:\s*$/i;
-
-// Метка формата.
-export const FORMAT_LABEL_RE = /^Формат\s*:\s*(.*)$/i;
 
 // Плейсхолдеры в метаданных (значение ещё не заполнено) → трактуем как отсутствие.
 export const PLACEHOLDER_RE = /заполнить|не удалось|не извлеч|недоступен|TODO/i;

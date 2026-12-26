@@ -58,7 +58,6 @@ export interface PipelineOutput {
   anchorId: string;
   pillar: Pillar;
   topic: string | null;
-  format: string | null;
   result: GenerationResult;
   validation?: RunValidationOutput;
   regeneration?: RunRegenerationOutput;

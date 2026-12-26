@@ -4,9 +4,9 @@ import { writeChunkTree, writeReport } from "../lib/fs";
 import type { CanPublish, FactChunk, Report } from "../lib/types";
 
 const FACTS_PATH = "docs/Facts:Case:Best/FACTS.md";
-const PRODUCT_FACTS_PATH = "docs/Info_ForGeneration/PRODUCT_FACTS.md";
+const PRODUCT_FACTS_PATH = "docs/Facts:Case:Best/PRODUCT_FACTS.md";
 const SOURCE_FACTS = "docs/Facts:Case:Best/FACTS.md";
-const SOURCE_PF = "docs/Info_ForGeneration/PRODUCT_FACTS.md";
+const SOURCE_PF = "docs/Facts:Case:Best/PRODUCT_FACTS.md";
 
 const KNOWN_FIELDS = new Set(["ID", "Период", "Сцена", "Контекст", "Что произошло", "Мой вывод", "Эмоция/тон", "Можно публично", "Запреты/триггеры", "Теги"]);
 const TEXT_ORDER = ["Период", "Сцена", "Контекст", "Что произошло", "Мой вывод", "Эмоция/тон", "Можно публично", "Запреты/триггеры", "Теги"];

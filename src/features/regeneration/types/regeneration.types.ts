@@ -43,7 +43,6 @@ export interface RegenerationDiff {
 export interface PreparedRegenerationInput {
   pillar: Pillar;
   topic: string | null;
-  format: string | null;
   oldText: string;
   mode: RegenerationMode;
   hasGroundednessIssues: boolean;
@@ -58,7 +57,6 @@ export interface RunRegenerationInput {
   pipelineRunId: string | null;
   pillar: Pillar;
   topic: string | null;
-  format: string | null;
   oldText: string;
   verdict: ValidationVerdict | null;
   summary: ValidationSummary | null;

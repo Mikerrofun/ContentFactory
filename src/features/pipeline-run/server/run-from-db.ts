@@ -13,7 +13,6 @@ export interface RunFromDbPayload {
   type: string;
   anchorId: string | null;
   topic: string | null;
-  format: string | null;
   status: string;
   finalTitle: string | null;
   finalBody: string | null;
@@ -165,7 +164,6 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
     type: run.type,
     anchorId: run.anchorId,
     topic: run.topic,
-    format: run.format,
     status: run.status,
     finalTitle: run.finalTitle ?? null,
     finalBody: run.finalBody ?? null,
@@ -302,7 +300,6 @@ export function serializeRunForCompare(run: RunFromDbPayload): string {
     `Пиллар: ${run.type.toUpperCase()} · Якорь: ${run.anchorId ?? "—"}${run.anchor?.topic ? ` (${run.anchor.topic})` : ""} · Статус: ${run.status} · Дата: ${run.createdAt}`,
   );
   if (run.topic) push(`Тема: ${run.topic}`);
-  if (run.format) push(`Формат: ${run.format}`);
   if (run.error) push(`Ошибка: ${run.error}`);
   push(`Стоимость: $${sumCosts(run.costs).toFixed(4)} · по шагам: ${jsonBlock(run.costs)}`);
 

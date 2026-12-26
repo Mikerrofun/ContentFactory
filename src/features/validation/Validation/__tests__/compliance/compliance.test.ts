@@ -88,7 +88,7 @@ test("checkCompliance: system из трёх частей в порядке base/
     return { text: JSON.stringify(promiseConclusion), model: "deepseek-x", fallback: false, cost: 0.02 };
   };
   const result = await checkCompliance(
-    { text: TEXT, passport: passport(), pillar: "PROOF", topic: null, format: null },
+    { text: TEXT, passport: passport(), pillar: "PROOF", topic: null },
     chat,
     deps,
   );
@@ -136,7 +136,7 @@ test("checkCompliance: мусор дважды, затем валидный -> �
   };
   const chatB: ChatFn = async () => ({ text: JSON.stringify(promiseConclusion), model: "m-b", fallback: false, cost: 0.01 });
   const result = await checkCompliance(
-    { text: TEXT, passport: passport(), pillar: "PROOF", topic: null, format: null },
+    { text: TEXT, passport: passport(), pillar: "PROOF", topic: null },
     chatA,
     { ...deps, chatB },
   );
@@ -147,7 +147,7 @@ test("checkCompliance: мусор дважды, затем валидный -> �
 test("checkCompliance: всегда мусор -> throw после всех попыток", async () => {
   const chat: ChatFn = async () => ({ text: "мусор", model: "m", fallback: false, cost: 0.01 });
   await assert.rejects(
-    checkCompliance({ text: TEXT, passport: passport(), pillar: "PROOF", topic: null, format: null }, chat, deps),
+    checkCompliance({ text: TEXT, passport: passport(), pillar: "PROOF", topic: null }, chat, deps),
     /не удалось получить валидное заключение/,
   );
 });
@@ -157,6 +157,7 @@ test("computeVerdict(compliance): high(hard)->fail при 0.9, medium->warn, ч�
   const entry = complianceEntry(1, {
     conclusion: { score: 0.9, issues: [{ quote: "Ты тоже будешь получать 30–60 тысяч", claimId: "C2", reason: "r", severity: "high" }] },
     model: "m",
+    fallback: false,
     cost: 0.01,
     promptVersion: "1",
     basePromptVersion: "3",
@@ -245,7 +246,6 @@ test("runValidation: groundedness + compliance + voice_tone + ai_tells + structu
       text: golden.text,
       pillar: "PROOF",
       topic: null,
-      format: null,
       generatedPostId: "post1",
       pipelineRunId: "run1",
       bundleContext: "БАНДЛ: 18 000 и 70 000 есть.",
@@ -293,6 +293,6 @@ test("checkCompliance: при пустом suspicious[] секция и загл
     assert.doesNotMatch(user, /\n\n\n/, "не должно оставаться лишних пустых строк на стыке секций");
     return { text: JSON.stringify({ checkerId: "compliance", issues: [] }), model: "m", fallback: false, cost: 0.01 };
   };
-  await checkCompliance({ text: TEXT, passport: emptySuspiciousPassport, pillar: "PROOF", topic: null, format: null }, chat, deps);
+  await checkCompliance({ text: TEXT, passport: emptySuspiciousPassport, pillar: "PROOF", topic: null }, chat, deps);
 });
 

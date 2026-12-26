@@ -11,10 +11,7 @@ import {
   VALIDATION_COST_STEPS,
   type StepCostEntry,
 } from "@/shared/lib/costs";
-import {
-  normalizePipelineStepErrors,
-  normalizeValidationStepErrors,
-} from "@/shared/lib/step-errors";
+import { normalizeStepErrors } from "@/shared/lib/step-errors";
 import type {
   AnalyticsFilter,
   AngleWinRateItem,
@@ -89,6 +86,21 @@ function finalizeStepAggregates(accMap: Map<string, StepAccumulator>): StepCostA
   }));
 }
 
+function accumulateStepErrors(
+  errAcc: Map<string, StepErrorAggregate>,
+  source: "pipeline" | "validation",
+  raw: unknown,
+): void {
+  for (const err of normalizeStepErrors(raw)) {
+    const key = `${source}:${err.step}`;
+    const agg = errAcc.get(key) ?? { source, step: err.step, total: 0, fatal: 0, nonFatal: 0 };
+    agg.total += 1;
+    if (err.fatal) agg.fatal += 1;
+    else agg.nonFatal += 1;
+    errAcc.set(key, agg);
+  }
+}
+
 export async function listPipelineRuns(opts: ListPipelineRunsOptions = {}): Promise<ListPipelineRunsResult> {
   await maybeSweepStaleRuns();
   const where = buildPipelineWhere(opts);
@@ -108,7 +120,6 @@ export async function listPipelineRuns(opts: ListPipelineRunsOptions = {}): Prom
         type: true,
         anchorId: true,
         topic: true,
-        format: true,
         status: true,
         finalTitle: true,
         durationMs: true,
@@ -143,7 +154,6 @@ export async function listPipelineRuns(opts: ListPipelineRunsOptions = {}): Prom
       type: r.type,
       anchorId: r.anchorId,
       topic: r.topic,
-      format: r.format,
       status: r.status,
       finalTitle: r.finalTitle ?? null,
       durationMs: r.durationMs ?? null,
@@ -211,23 +221,8 @@ export async function getPipelineOverviewStats(filter: AnalyticsFilter = {}): Pr
       totalCost += valCost;
     }
 
-    for (const pe of normalizePipelineStepErrors(r.stepErrors)) {
-      const key = `pipeline:${pe.step}`;
-      const agg = errAcc.get(key) ?? { source: "pipeline", step: pe.step, total: 0, fatal: 0, nonFatal: 0 };
-      agg.total += 1;
-      if (pe.fatal) agg.fatal += 1;
-      else agg.nonFatal += 1;
-      errAcc.set(key, agg);
-    }
-
-    for (const ve of normalizeValidationStepErrors(valRow?.stepErrors)) {
-      const key = `validation:${ve.subStep}`;
-      const agg = errAcc.get(key) ?? { source: "validation", step: ve.subStep, total: 0, fatal: 0, nonFatal: 0 };
-      agg.total += 1;
-      if (ve.fatal) agg.fatal += 1;
-      else agg.nonFatal += 1;
-      errAcc.set(key, agg);
-    }
+    accumulateStepErrors(errAcc, "pipeline", r.stepErrors);
+    accumulateStepErrors(errAcc, "validation", valRow?.stepErrors);
   }
 
   durations.sort((a, b) => a - b);
@@ -290,14 +285,7 @@ export async function getValidationQualityStats(filter: AnalyticsFilter = {}): P
       totalCost += entry.cost;
     }
 
-    for (const ve of normalizeValidationStepErrors(row.stepErrors)) {
-      const key = `validation:${ve.subStep}`;
-      const agg = errAcc.get(key) ?? { source: "validation", step: ve.subStep, total: 0, fatal: 0, nonFatal: 0 };
-      agg.total += 1;
-      if (ve.fatal) agg.fatal += 1;
-      else agg.nonFatal += 1;
-      errAcc.set(key, agg);
-    }
+    accumulateStepErrors(errAcc, "validation", row.stepErrors);
   }
 
   return {

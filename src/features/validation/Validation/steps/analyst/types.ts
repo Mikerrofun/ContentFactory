@@ -98,7 +98,6 @@ export interface AnalystInput {
   text: string;
   pillar: Pillar;
   topic: string | null;
-  format: string | null;
 }
 
 // Результат шага аналитика. attempts/droppedQuotes — наблюдаемость для калибровки.

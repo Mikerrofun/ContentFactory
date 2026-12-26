@@ -11,7 +11,6 @@ interface BestRow {
   pillar: unknown;
   sScheme: string | null;
   closingType: string | null;
-  format: string | null;
   markers: unknown;
   topic: string | null;
   embedding: string | null;
@@ -19,14 +18,14 @@ interface BestRow {
 
 export async function selectBest(profile: AnchorProfile): Promise<ScoredChunk[]> {
   const rows = await prisma.$queryRaw<BestRow[]>`
-    SELECT id, text, pillar, "sScheme", "closingType", format, markers, topic, "chunkEmbedding"::text AS embedding
+    SELECT id, text, pillar, "sScheme", "closingType", markers, topic, "chunkEmbedding"::text AS embedding
     FROM "Chunk" WHERE type = 'best' AND "chunkEmbedding" IS NOT NULL
   `;
   return rows
     .map((r) =>
       makeChunk({
         id: r.id, type: "best", text: r.text, pillars: asStringArray(r.pillar),
-        sScheme: r.sScheme, closingType: r.closingType, format: r.format,
+        sScheme: r.sScheme, closingType: r.closingType,
         markers: asMarkers(r.markers), topic: r.topic, embedding: parseVector(r.embedding),
       }),
     )
