@@ -24,7 +24,6 @@ export async function GET(req: Request) {
         bestExampleIds: true,
         model: true,
         promptVersion: true,
-        cost: true,
         createdAt: true,
       },
       orderBy: { createdAt: "desc" },

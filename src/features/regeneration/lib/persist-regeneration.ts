@@ -30,7 +30,6 @@ export async function saveRegenerationRun(
             : Prisma.JsonNull,
         model: record.model,
         promptVersion: record.promptVersion,
-        cost: record.cost,
       },
       select: { id: true },
     });

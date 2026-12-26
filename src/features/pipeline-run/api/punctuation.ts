@@ -100,7 +100,6 @@ export function normalizePunctuation(raw: unknown): PunctuationData | null {
     promptVersion: typeof raw.promptVersion === "string" ? raw.promptVersion : null,
     diff: normalizePunctuationDiff(raw.diff),
     error: null,
-    cost: asNullableNumber(raw.cost),
     fetchState: "loaded",
     fetchError: null,
   };

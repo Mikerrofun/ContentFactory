@@ -216,7 +216,7 @@ test("computeVerdict(voice_tone): medium -> warn (не fail), score 0.5 -> warn,
   assert.equal(computeVerdict([entry]), "warn", "medium у voice_tone — warn, не fail");
 
   const mk = (over: Partial<CheckerEntry>): CheckerEntry => ({
-    checkerId: "voice_tone", round: 1, score: 1.0, issues: [], metrics: {}, model: "m", cost: 0,
+    checkerId: "voice_tone", round: 1, score: 1.0, issues: [], metrics: {}, model: "m",
     promptVersion: "1", basePromptVersion: "1", attempts: 1, droppedQuotes: 0, error: null, ...over,
   });
   assert.equal(computeVerdict([mk({ score: 0.5 })]), "warn");

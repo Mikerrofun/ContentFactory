@@ -47,7 +47,6 @@ export interface CheckerEntry {
   issues: CheckerIssue[];
   metrics: Record<string, number>;
   model: string | null;
-  cost: number;
   promptVersion: string | null;
   basePromptVersion: string | null;
   attempts: number;

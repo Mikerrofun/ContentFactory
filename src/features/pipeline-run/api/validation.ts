@@ -1,6 +1,7 @@
 // Паспорт и заключения чекеров из БД: GET /api/validation?pipelineRunId=.
 // События validated/validation_step — только сигналы; данные живут в ValidationRun
 // (analysis, checks, verdict).
+import { flattenStepCosts, VALIDATION_COST_STEPS, type FlatStepCosts } from "@/shared/lib/costs";
 import { setValidationPassport, setValidationSnapshot } from "../model/store";
 import type {
   CheckerConclusionView,
@@ -35,7 +36,9 @@ function normalizeVerdict(raw: unknown): ValidationVerdict | null {
   return raw === "pass" || raw === "warn" || raw === "fail" ? raw : null;
 }
 
-function normalizeChecks(raw: unknown): CheckerConclusionView[] {
+type ValidationStepCosts = FlatStepCosts<(typeof VALIDATION_COST_STEPS)[number]>;
+
+function normalizeChecks(raw: unknown, stepCosts: ValidationStepCosts): CheckerConclusionView[] {
   return asRecordArray(raw).flatMap((check) => {
     if (
       typeof check.checkerId !== "string" ||
@@ -72,7 +75,7 @@ function normalizeChecks(raw: unknown): CheckerConclusionView[] {
       score: check.score,
       issues,
       model: typeof check.model === "string" ? check.model : null,
-      cost: typeof check.cost === "number" && Number.isFinite(check.cost) ? check.cost : null,
+      cost: stepCosts[check.checkerId as keyof ValidationStepCosts] ?? null,
       attempts: typeof check.attempts === "number" && Number.isFinite(check.attempts) ? check.attempts : null,
       droppedQuotes:
         typeof check.droppedQuotes === "number" && Number.isFinite(check.droppedQuotes)
@@ -152,7 +155,7 @@ export function normalizePassport(raw: unknown): PassportView | null {
   };
 }
 
-export function normalizeSummary(raw: unknown): ValidationSummaryView | null {
+export function normalizeSummary(raw: unknown, stepCosts?: ValidationStepCosts): ValidationSummaryView | null {
   if (!isRecord(raw)) return null;
   const issues = asRecordArray(raw.issues).flatMap((issue) => {
     const severity = issue.severity;
@@ -191,7 +194,7 @@ export function normalizeSummary(raw: unknown): ValidationSummaryView | null {
     degraded: raw.degraded === true,
     error: typeof raw.error === "string" ? raw.error : null,
     model: typeof raw.model === "string" ? raw.model : null,
-    cost: asNumber(raw.cost),
+    cost: stepCosts?.synthesizer ?? null,
     promptVersion: typeof raw.promptVersion === "string" ? raw.promptVersion : null,
     attempts: asNumber(raw.attempts),
   };
@@ -202,15 +205,17 @@ export function normalizeEntry(
   checksRaw?: unknown,
   verdictRaw?: unknown,
   summaryRaw?: unknown,
+  costsRaw?: unknown,
 ): ValidationEntryView | null {
   const entry = isRecord(raw) ? raw : null;
-  const checks = normalizeChecks(checksRaw ?? entry?.checks);
-  const summary = normalizeSummary(summaryRaw ?? entry?.summary);
+  const stepCosts = flattenStepCosts(costsRaw, VALIDATION_COST_STEPS);
+  const checks = normalizeChecks(checksRaw ?? entry?.checks, stepCosts);
+  const summary = normalizeSummary(summaryRaw ?? entry?.summary, stepCosts);
   if (!entry && checks.length === 0 && !summary) return null;
   return {
     round: entry ? asNumber(entry.round) : null,
     model: entry && typeof entry.model === "string" ? entry.model : null,
-    cost: entry && typeof entry.cost === "number" && Number.isFinite(entry.cost) ? entry.cost : null,
+    cost: stepCosts.analyst ?? null,
     promptVersion: entry && typeof entry.promptVersion === "string" ? entry.promptVersion : null,
     passport: normalizePassport(entry?.passport),
     checks,
@@ -230,8 +235,9 @@ export async function fetchValidationSnapshot(runId: string): Promise<void> {
       checks?: unknown;
       summary?: unknown;
       verdict?: unknown;
+      costs?: unknown;
     };
-    const entry = normalizeEntry(body?.entry, body?.checks, body?.verdict, body?.summary);
+    const entry = normalizeEntry(body?.entry, body?.checks, body?.verdict, body?.summary, body?.costs);
     if (entry) setValidationSnapshot(runId, entry);
   } catch {
     /* снимок подэтапа — наблюдаемость: ошибка чтения не должна ломать ленту */
@@ -254,8 +260,9 @@ export async function fetchValidationPassport(runId: string): Promise<void> {
         checks?: unknown;
         summary?: unknown;
         verdict?: unknown;
+        costs?: unknown;
       };
-      const entry = normalizeEntry(body?.entry, body?.checks, body?.verdict, body?.summary);
+      const entry = normalizeEntry(body?.entry, body?.checks, body?.verdict, body?.summary, body?.costs);
       if (entry && (entry.passport || entry.checks.length > 0 || entry.summary)) {
         setValidationPassport(runId, entry, "loaded", null);
         return;

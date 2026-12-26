@@ -215,7 +215,6 @@ export function toCheckerEntry(input: { checkerId: string; round: number }, resu
     issues: result.conclusion.issues,
     metrics: {},
     model: result.model || null,
-    cost: result.cost,
     promptVersion: result.promptVersion,
     basePromptVersion: result.basePromptVersion,
     attempts: result.attempts,

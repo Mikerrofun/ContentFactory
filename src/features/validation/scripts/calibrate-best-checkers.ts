@@ -227,7 +227,7 @@ async function loadTargets(opts: CliOptions): Promise<BestTarget[]> {
   return selectBalanced(valid, opts.limit);
 }
 
-function errorCheckerEntry(checkerId: string, error: string, cost: number): CheckerEntry {
+function errorCheckerEntry(checkerId: string, error: string): CheckerEntry {
   return {
     checkerId,
     round: 1,
@@ -235,7 +235,6 @@ function errorCheckerEntry(checkerId: string, error: string, cost: number): Chec
     issues: [],
     metrics: {},
     model: null,
-    cost,
     promptVersion: null,
     basePromptVersion: null,
     attempts: 0,
@@ -288,7 +287,7 @@ async function runPostCheckers(target: BestTarget): Promise<CalibrationPostResul
     } catch (e) {
       const message = (e as Error).message;
       console.error(`[calibrate-best] ${target.chunkId}/${checkerId} FAIL: ${message}`);
-      return { entry: errorCheckerEntry(checkerId, message, trackedCost), trackedCost };
+      return { entry: errorCheckerEntry(checkerId, message), trackedCost };
     }
   };
 
@@ -317,7 +316,7 @@ async function runPostCheckers(target: BestTarget): Promise<CalibrationPostResul
     verdict: computeCheckerVerdict(entry),
   }));
   const verdict = computeVerdict(rawChecks);
-  const totalCost = results.reduce((sum, r) => sum + Math.max(r.trackedCost, r.entry.cost), 0);
+  const totalCost = results.reduce((sum, r) => sum + r.trackedCost, 0);
   const durationMs = Date.now() - t0;
 
   return {

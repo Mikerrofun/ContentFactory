@@ -140,7 +140,7 @@ test("checkGroundedness: всегда мусор -> throw после всех п
 // 4. Вердикт кодом: high у hard-чекера при score 0.9 -> fail; 0.5 -> warn; чисто -> pass; все упали -> null.
 test("computeVerdict: high(hard)->fail, score 0.5->warn, чисто->pass, все упали->null", () => {
   const entry = (over: Partial<CheckerEntry>): CheckerEntry => ({
-    checkerId: "groundedness", round: 1, score: 0.9, issues: [], metrics: {}, model: "m", cost: 0,
+    checkerId: "groundedness", round: 1, score: 0.9, issues: [], metrics: {}, model: "m",
     promptVersion: "1", basePromptVersion: "1", attempts: 1, droppedQuotes: 0, error: null, ...over,
   });
   assert.equal(computeVerdict([entry({ issues: [{ quote: "q", claimId: "C4", reason: "r", severity: "high" }] })]), "fail");
@@ -195,9 +195,9 @@ test("saveValidationRun: тот же хеш + пустые checks -> update с �
       pipelineRunId: "run1",
       pillar: "PROOF",
       inputText: text,
-      analysis: [{ round: 1, model: "m", cost: 0.01, promptVersion: "1", passport: passport() }],
+      analysis: [{ round: 1, model: "m", promptVersion: "1", passport: passport() }],
       checks: [{
-        checkerId: "groundedness", round: 1, score: 0.9, issues: [], metrics: {}, model: "m", cost: 0.02,
+        checkerId: "groundedness", round: 1, score: 0.9, issues: [], metrics: {}, model: "m",
         promptVersion: "1", basePromptVersion: "1", attempts: 1, droppedQuotes: 0, error: null,
       }],
       verdict: "pass",

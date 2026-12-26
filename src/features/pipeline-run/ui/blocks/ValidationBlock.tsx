@@ -22,9 +22,13 @@ export function ValidationBlock({
 }) {
   const checks = data.checks ?? [];
   const hasCostBreakdown =
-    data.cost != null && checks.every((check) => check.cost != null);
+    data.cost != null ||
+    checks.some((check) => check.cost != null) ||
+    data.summary?.cost != null;
   const breakdownTotal = hasCostBreakdown
-    ? data.cost! + checks.reduce((sum, check) => sum + (check.cost ?? 0), 0) + (data.summary?.cost ?? 0)
+    ? (data.cost ?? 0) +
+      checks.reduce((sum, check) => sum + (check.cost ?? 0), 0) +
+      (data.summary?.cost ?? 0)
     : undefined;
   const liveCost = VALIDATION_STEP_ORDER.reduce(
     (sum, step) => sum + (data.subSteps[step]?.cost ?? 0),

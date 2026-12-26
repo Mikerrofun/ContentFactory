@@ -24,7 +24,6 @@ export interface RunValidationInput {
 export interface AnalysisEntry {
   round: number;
   model: string;
-  cost: number;
   promptVersion: string;
   passport: TextPassport;
 }

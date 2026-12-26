@@ -30,7 +30,7 @@ const report: FinalReport = {
   cost: 0,
 };
 
-test("toEvalRunRow: успех — снимок + 4 шкалы + composite + cost + proxy, error=false", () => {
+test("toEvalRunRow: успех — снимок + 4 шкалы + composite + proxy (без cost — цена живёт в PipelineRun.costs), error=false", () => {
   const row = toEvalRunRow(snapshot, report);
   assert.equal(row.anchorId, "KNOW-0007");
   assert.deepEqual(row.trace, snapshot.trace);
@@ -38,7 +38,7 @@ test("toEvalRunRow: успех — снимок + 4 шкалы + composite + cos
   assert.equal(row.coherence, 2);
   assert.equal(row.noise, 1);
   assert.equal(row.composite, 1.75);
-  assert.equal(row.cost, 0);
+  assert.equal("cost" in row, false);
   assert.deepEqual(row.reasoning, report.reasoning);
   assert.equal(row.error, false);
   assert.equal(row.errorMsg, undefined);

@@ -21,7 +21,6 @@ export async function GET(req: Request) {
         durationMs: true,
         model: true,
         promptVersion: true,
-        cost: true,
         createdAt: true,
       },
       orderBy: { createdAt: "desc" },

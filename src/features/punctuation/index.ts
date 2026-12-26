@@ -163,7 +163,6 @@ export async function runPunctuation(
         durationMs,
         model,
         promptVersion,
-        cost: totalCost,
       });
 
       return {
@@ -202,7 +201,6 @@ export async function runPunctuation(
     durationMs,
     model,
     promptVersion,
-    cost: totalCost,
   });
 
   return {

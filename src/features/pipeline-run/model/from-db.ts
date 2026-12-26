@@ -87,6 +87,7 @@ export interface RunFromDb {
     checks: unknown;
     verdict: string | null;
     summary: unknown;
+    costs?: unknown;
   } | null;
   regeneration?: {
     id: string;
@@ -100,7 +101,6 @@ export interface RunFromDb {
     bestExampleIds: unknown;
     model: string | null;
     promptVersion: string | null;
-    cost: number | null;
   } | null;
   punctuation?: {
     id: string;
@@ -111,7 +111,6 @@ export interface RunFromDb {
     durationMs: number | null;
     model: string | null;
     promptVersion: string | null;
-    cost: number | null;
   } | null;
 }
 
@@ -233,7 +232,7 @@ function lastAnalysisEntry(analysis: unknown): unknown {
 
 function normalizeValidation(raw: RunFromDb["validation"]): ValidationData | null {
   if (!raw) return null;
-  const entry = normalizeEntry(lastAnalysisEntry(raw.analysis), raw.checks, raw.verdict, raw.summary);
+  const entry = normalizeEntry(lastAnalysisEntry(raw.analysis), raw.checks, raw.verdict, raw.summary, raw.costs);
   if (!entry) return null;
   const subSteps = mergeEntryIntoSubSteps(emptySubSteps(), entry);
   return {

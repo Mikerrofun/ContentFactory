@@ -476,6 +476,7 @@ test("runRegeneration: 0 замечаний -> skipped без LLM; retry с пр
   assert.equal(skipped.diff, null);
   assert.equal(skipped.cost, 0);
   assert.equal(persisted[0].status, "skipped");
+  assert.equal("cost" in persisted[0], false);
 
   // 2. Retry с пробросом ошибки гварда на 2-ю попытку -> done
   const seenUsers: string[] = [];
@@ -552,6 +553,7 @@ test("runRegeneration: 0 замечаний -> skipped без LLM; retry с пр
   assert.ok(failed.error);
   assert.ok(Math.abs(failed.cost - RETRY_DEFAULTS.validateAttempts * 0.01) < 1e-9);
   assert.equal(persisted[persisted.length - 1].status, "failed");
+  assert.equal("cost" in persisted[persisted.length - 1], false);
 });
 
 test("runPipeline: интеграция regeneration — финал получает regeneratedText, failed откатывает на G7", async () => {

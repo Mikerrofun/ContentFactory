@@ -3,7 +3,7 @@
 import { prisma } from "@/db/prisma";
 import { requireDevSession } from "@/shared/lib/auth/server";
 
-// ValidationRun.analysis — Json: массив { round, model, cost, promptVersion, passport }.
+// ValidationRun.analysis — Json: массив { round, model, promptVersion, passport }.
 // Отдаём последний элемент (раунд 1; второй раунд позже допишется в ту же строку).
 function lastEntry(analysis: unknown): unknown {
   if (!Array.isArray(analysis) || analysis.length === 0) return null;

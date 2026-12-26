@@ -96,7 +96,6 @@ export interface PersistRegenerationInput {
   bestExampleIds: string[];
   model: string | null;
   promptVersion: string | null;
-  cost: number;
 }
 
 export interface RegenerationDeps {

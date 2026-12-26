@@ -76,7 +76,6 @@ export function PunctuationBlock({
   const appliedEdits = allEdits.filter((e) => e.status === "applied");
   const rejectedEdits = allEdits.filter((e) => e.status === "rejected");
   const durationLabel = formatDuration(data.durationMs);
-  const displayCost = totalCost ?? data.cost;
 
   return (
     <div className="space-y-3 py-3">
@@ -93,7 +92,7 @@ export function PunctuationBlock({
           {data.promptVersion ? <Badge tone="violet">v{data.promptVersion}</Badge> : null}
         </div>
         <span className="shrink-0 text-xs font-semibold tabular-nums text-primary">
-          {formatCost(displayCost)}
+          {formatCost(totalCost)}
         </span>
       </div>
 

@@ -87,7 +87,6 @@ export interface PersistPunctuationInput {
   durationMs: number;
   model: string | null;
   promptVersion: string | null;
-  cost: number;
 }
 
 export interface PunctuationDeps {

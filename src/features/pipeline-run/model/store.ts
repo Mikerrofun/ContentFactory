@@ -270,7 +270,6 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
         bestExampleIds: prev?.bestExampleIds ?? [],
         model: evt.model ?? prev?.model ?? null,
         promptVersion: prev?.promptVersion ?? null,
-        cost: prev?.cost ?? null,
         hasText: evt.hasText,
         error: evt.error,
         fetchState: "loading",

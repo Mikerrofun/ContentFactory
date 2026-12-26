@@ -24,7 +24,6 @@ function makeCheck(checkerId: string, issues: CheckerEntry["issues"]): CheckerEn
     issues,
     metrics: {},
     model: "test-model",
-    cost: 0.01,
     promptVersion: "1",
     basePromptVersion: "1",
     attempts: 1,

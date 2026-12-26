@@ -260,7 +260,7 @@ export interface ValidationSummaryView {
   degraded: boolean;
   error: string | null;
   model: string | null;
-  cost: number;
+  cost: number | null;
   promptVersion: string | null;
   attempts: number;
 }
@@ -359,7 +359,6 @@ export interface RegenerationData {
   bestExampleIds: string[];
   model: string | null;
   promptVersion: string | null;
-  cost: number | null;
   hasText: boolean;
   error: string | null;
   fetchState: RegenerationFetchState;
@@ -408,7 +407,6 @@ export interface PunctuationData {
   promptVersion: string | null;
   diff: PunctuationDiffView | null;
   error: string | null;
-  cost?: number | null;
   fetchState?: PunctuationFetchState;
   fetchError?: string | null;
 }

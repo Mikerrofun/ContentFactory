@@ -71,7 +71,6 @@ export function RegenerationBlock({
   data: RegenerationData;
   totalCost?: number;
 }) {
-  const displayCost = totalCost ?? data.cost;
   const usedFiles = data.diff?.usedFiles ?? [];
   const lenDelta = data.diff ? formatLenDeltaPercent(data.diff.lenBefore, data.diff.lenAfter) : null;
   const contextBadge =
@@ -105,7 +104,7 @@ export function RegenerationBlock({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <span className="text-xs font-semibold tabular-nums text-primary">
-            {formatCost(displayCost)}
+            {formatCost(totalCost)}
           </span>
           <Badge tone={STATUS_TONE[data.status]}>{data.status}</Badge>
         </div>

@@ -18,7 +18,6 @@ const mkEntry = (over: Partial<CheckerEntry>): CheckerEntry => ({
   issues: [],
   metrics: {},
   model: "m",
-  cost: 0,
   promptVersion: "1",
   basePromptVersion: "1",
   attempts: 1,

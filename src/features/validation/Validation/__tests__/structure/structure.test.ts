@@ -251,7 +251,7 @@ test("computeVerdict(structure): medium -> warn (не fail), score 0.5 -> warn, 
   assert.equal(computeVerdict([entry]), "warn", "medium у structure — warn, не fail");
 
   const mk = (over: Partial<CheckerEntry>): CheckerEntry => ({
-    checkerId: "structure", round: 1, score: 1.0, issues: [], metrics: {}, model: "m", cost: 0,
+    checkerId: "structure", round: 1, score: 1.0, issues: [], metrics: {}, model: "m",
     promptVersion: "1", basePromptVersion: "1", attempts: 1, droppedQuotes: 0, error: null, ...over,
   });
   assert.equal(computeVerdict([mk({ score: 0.5 })]), "warn");

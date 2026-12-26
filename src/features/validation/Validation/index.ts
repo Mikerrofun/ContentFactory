@@ -192,7 +192,6 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     const analystEntry: AnalysisEntry = {
       round: 1,
       model: analyst.model,
-      cost: analystCostEntry.cost,
       promptVersion: analyst.promptVersion,
       passport: analyst.passport,
     };
@@ -551,7 +550,6 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
         {
           round: 1,
           model: analyst.model,
-          cost: costs.analyst?.cost ?? analyst.cost,
           promptVersion: analyst.promptVersion,
           passport: analyst.passport,
         },

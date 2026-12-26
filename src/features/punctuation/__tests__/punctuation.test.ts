@@ -180,6 +180,7 @@ test("runPunctuation: clean, done (с паритетом applyPunctuationEdits),
   assert.equal(cleanOut.cost, 0.001);
   assert.equal(persisted[0]?.status, "clean");
   assert.equal(persisted[0]?.promptVersion, "1");
+  assert.equal("cost" in persisted[0]!, false);
 
   // 2. done + реконструкция через applyPunctuationEdits совпадает байт-в-байт.
   const dirtyText = "Мы решили  что пора менять подход но сначала проверили цыфры .\n\n\nВторой абзац.";
@@ -247,16 +248,18 @@ test("runPunctuation: clean, done (с паритетом applyPunctuationEdits),
   );
   assert.equal(applyPunctuationEdits(dirtyText, doneOut.diff), doneOut.correctedText);
 
-  // 3. failed: ошибка сети → без throw, status="failed", score=null.
+  // 3. failed: ошибка сети → без throw, status="failed", score=null, persisted без cost.
+  const failedPersisted: PersistPunctuationInput[] = [];
   const failedOut = await runPunctuation(
     { pipelineRunId: "r3", pillar: "TRUST", text: "Текст" },
     {
       chat: async () => { throw new Error("network down"); },
       loadPrompt: mockLoadPrompt,
-      persist: async () => "p3",
+      persist: async (rec) => { failedPersisted.push(rec); return "p3"; },
     },
   );
   assert.equal(failedOut.status, "failed");
+  assert.equal("cost" in failedPersisted[0]!, false);
   assert.equal(failedOut.score, null);
   assert.equal(failedOut.correctedText, null);
   assert.equal(failedOut.errorCount, 0);

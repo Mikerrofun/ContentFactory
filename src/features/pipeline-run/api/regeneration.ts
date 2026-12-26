@@ -89,7 +89,6 @@ export function normalizeRegeneration(raw: unknown): RegenerationData | null {
     bestExampleIds: asStringArray(raw.bestExampleIds),
     model: typeof raw.model === "string" ? raw.model : null,
     promptVersion: typeof raw.promptVersion === "string" ? raw.promptVersion : null,
-    cost: asNullableNumber(raw.cost),
     hasText: Boolean(regeneratedText?.trim()),
     error: null,
     fetchState: "loaded",

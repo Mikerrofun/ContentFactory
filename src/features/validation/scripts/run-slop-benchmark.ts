@@ -206,7 +206,7 @@ async function withStepDeadline<T>(
   }
 }
 
-function errorCheckerEntry(checkerId: string, error: string, cost: number): CheckerEntry {
+function errorCheckerEntry(checkerId: string, error: string): CheckerEntry {
   return {
     checkerId,
     round: 1,
@@ -214,7 +214,6 @@ function errorCheckerEntry(checkerId: string, error: string, cost: number): Chec
     issues: [],
     metrics: {},
     model: null,
-    cost,
     promptVersion: "disk",
     basePromptVersion: "disk",
     attempts: 0,
@@ -340,7 +339,7 @@ async function runSinglePost(
     } catch (e) {
       const message = (e as Error).message;
       console.error(`[slop-benchmark] ${input.id}/${checkerId} FAIL: ${message}`);
-      return { entry: errorCheckerEntry(checkerId, message, trackedCost), trackedCost };
+      return { entry: errorCheckerEntry(checkerId, message), trackedCost };
     }
   };
 
@@ -462,7 +461,7 @@ async function runSinglePost(
     verdict: computeCheckerVerdict(entry),
   }));
   const verdict = computeVerdict(rawChecks);
-  const checkersCost = results.reduce((sum, r) => sum + Math.max(r.trackedCost, r.entry.cost), 0);
+  const checkersCost = results.reduce((sum, r) => sum + r.trackedCost, 0);
   const totalCost = analystCost + checkersCost;
   const durationMs = Date.now() - t0;
 

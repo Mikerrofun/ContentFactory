@@ -170,7 +170,7 @@ test("computeVerdict(compliance): high(hard)->fail при 0.9, medium->warn, ч�
   assert.equal(computeVerdict([entry]), "fail", "high у hard-чекера compliance = fail без правки вердикт-кода");
 
   const mk = (over: Partial<CheckerEntry>): CheckerEntry => ({
-    checkerId: "compliance", round: 1, score: 0.9, issues: [], metrics: {}, model: "m", cost: 0,
+    checkerId: "compliance", round: 1, score: 0.9, issues: [], metrics: {}, model: "m",
     promptVersion: "1", basePromptVersion: "1", attempts: 1, droppedQuotes: 0, error: null, ...over,
   });
   // После калибровки 1 medium при score >= 0.70 больше не форсирует warn; warn — при score < 0.70.

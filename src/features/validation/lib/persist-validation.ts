@@ -21,6 +21,14 @@ export function inputHash(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
+// Цена синтезатора живёт только в ValidationRun.costs.synthesizer; из JSON summary при записи в БД убираем дубль.
+function summaryForDb(summary: ValidationSummary | null): Prisma.InputJsonValue {
+  if (!summary) return Prisma.JsonNull as unknown as Prisma.InputJsonValue;
+  const { cost: _cost, ...rest } = summary;
+  void _cost;
+  return rest as unknown as Prisma.InputJsonValue;
+}
+
 export interface SaveValidationRunInput {
   generatedPostId: string | null;
   pipelineRunId: string | null;
@@ -135,7 +143,7 @@ export async function updateValidationRunPartial(
   if (patch.analysis !== undefined) data.analysis = patch.analysis as unknown as Prisma.InputJsonValue;
   if (patch.checks !== undefined) data.checks = patch.checks as unknown as Prisma.InputJsonValue;
   if (patch.summary !== undefined) {
-    data.summary = (patch.summary ?? Prisma.JsonNull) as unknown as Prisma.InputJsonValue;
+    data.summary = summaryForDb(patch.summary);
   }
   if (patch.verdict !== undefined) data.verdict = patch.verdict;
   if (patch.durationMs !== undefined) data.durationMs = patch.durationMs;
@@ -165,7 +173,7 @@ export async function saveValidationRun(report: SaveValidationRunInput, deps: Pe
   const hash = inputHash(report.inputText);
   const summaryData =
     report.summary !== undefined
-      ? { summary: (report.summary ?? Prisma.JsonNull) as unknown as Prisma.InputJsonValue }
+      ? { summary: summaryForDb(report.summary) }
       : {};
   const metaData = {
     ...(report.costs !== undefined && report.costs !== null

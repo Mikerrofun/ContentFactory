@@ -327,7 +327,6 @@ model EvalRun {
   reasoning     Json?
   judgeModel    String?
   promptVersion String?
-  cost          Float?
 
   error    Boolean @default(false)
   errorMsg String?
@@ -529,7 +528,6 @@ model RegenerationRun {
   bestExampleIds  Json?
   model           String?
   promptVersion   String?
-  cost            Float?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -556,7 +554,6 @@ model PunctuationRun {
   durationMs    Int?
   model         String?
   promptVersion String?
-  cost          Float?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

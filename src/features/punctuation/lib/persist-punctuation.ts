@@ -24,7 +24,6 @@ export async function savePunctuationRun(
         durationMs: record.durationMs,
         model: record.model,
         promptVersion: record.promptVersion,
-        cost: record.cost,
       },
       select: { id: true },
     });

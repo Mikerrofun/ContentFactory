@@ -1,6 +1,7 @@
 // Оркестратор этапа перегенерации (Regeneration): 1 проход после валидации.
 // Сбой перегенерации (отсутствует промпт в БД, ошибка LLM или гвардов) никогда не роняет пайплайн:
-// пишется RegenerationRun со status="failed" и накопленным cost, а исходный текст G7 сохраняется.
+// пишется RegenerationRun со status="failed", а исходный текст G7 сохраняется.
+// Стоимость этапа возвращается наружу в RunRegenerationOutput.cost для записи в PipelineRun.costs.
 import { chatWithFallback } from "@/shared/lib/llm";
 import { RETRY_DEFAULTS } from "@/shared/lib/net/with-retry";
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
@@ -74,7 +75,6 @@ export async function runRegeneration(
       bestExampleIds: [],
       model: null,
       promptVersion: null,
-      cost: 0,
     });
     return {
       regenerationRunId,
@@ -219,7 +219,6 @@ export async function runRegeneration(
         bestExampleIds,
         model,
         promptVersion,
-        cost: totalCost,
       });
 
       return {
@@ -263,7 +262,6 @@ export async function runRegeneration(
     bestExampleIds,
     model,
     promptVersion,
-    cost: totalCost,
   });
 
   return {

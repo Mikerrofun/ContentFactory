@@ -90,7 +90,6 @@ export interface RunFromDbPayload {
     bestExampleIds: unknown;
     model: string | null;
     promptVersion: string | null;
-    cost: number | null;
   } | null;
   punctuation: {
     id: string;
@@ -101,7 +100,6 @@ export interface RunFromDbPayload {
     durationMs: number | null;
     model: string | null;
     promptVersion: string | null;
-    cost: number | null;
   } | null;
 }
 
@@ -252,7 +250,6 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
           bestExampleIds: regeneration.bestExampleIds ?? null,
           model: regeneration.model,
           promptVersion: regeneration.promptVersion,
-          cost: regeneration.cost,
         }
       : null,
     punctuation: punctuation
@@ -265,7 +262,6 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
           durationMs: punctuation.durationMs,
           model: punctuation.model,
           promptVersion: punctuation.promptVersion,
-          cost: punctuation.cost,
         }
       : null,
   };

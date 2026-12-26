@@ -120,7 +120,6 @@ export interface EvalRunRow {
   reasoning?: Record<string, string> | null;
   judgeModel?: string | null;
   promptVersion?: string | null;
-  cost?: number | null;
   error?: boolean;
   errorMsg?: string | null;
 }
@@ -153,6 +152,5 @@ export function toEvalRunRow(
     reasoning: report.reasoning,
     judgeModel: report.judgeModel,
     promptVersion: report.promptVersion,
-    cost: report.cost,
   };
 }
