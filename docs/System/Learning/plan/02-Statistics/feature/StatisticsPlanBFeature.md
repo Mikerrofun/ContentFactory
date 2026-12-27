@@ -1,6 +1,6 @@
 **Дата:** 27.12.2026  
 **Теги:** `#features` `#statistics` `#rollups` `#studio-ui` `#recharts`  
-**Основа:** [StatisticsPlanB.md](./StatisticsPlanB.md) · опирается на контракты [StatisticsPlanAFeature.md](./StatisticsPlanAFeature.md)
+**Основа:** [StatisticsPlanB.md](../plan/StatisticsPlanB.md) · опирается на контракты [StatisticsPlanAFeature.md](./StatisticsPlanAFeature.md)
 
 ---
 
