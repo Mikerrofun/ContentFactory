@@ -27,3 +27,21 @@ export async function requireDevSession(): Promise<Response | null> {
   if (session.role !== "dev") return Response.json({ error: "Доступ только для роли dev" }, { status: 403 });
   return null;
 }
+
+// Доступ к API User Studio (/api/studio/*): разрешён обеим валидным ролям (user и dev).
+export async function requireStudioSession(): Promise<Response | null> {
+  let session: AuthSession | null;
+  try {
+    session = await getServerSession();
+  } catch (error) {
+    if (error instanceof AuthConfigError) {
+      return Response.json({ error: error.message, code: "auth_not_configured" }, { status: 503 });
+    }
+    throw error;
+  }
+  if (!session) return Response.json({ error: "Требуется вход" }, { status: 401 });
+  if (session.role !== "user" && session.role !== "dev") {
+    return Response.json({ error: "Недостаточно прав" }, { status: 403 });
+  }
+  return null;
+}

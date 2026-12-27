@@ -1,12 +1,13 @@
-// GET /api/runs — список прогонов из БД с фильтрами и пагинацией (делегирует в features/analytics).
+// GET /api/runs — список прогонов из БД с фильтрами и пагинацией (делегирует в features/statistics).
 // Совмещает PipelineRun.costs + ValidationRun.costs и выполняет троттлированный Stale Sweep.
-import { listPipelineRuns, type PostTypeFilter } from "@/features/analytics";
+import { listPipelineRuns } from "@/features/statistics";
+import type { PostType } from "@/generated/prisma/client";
 import type { RunSource, RunStatus } from "@/features/pipeline/lib/pipeline-run";
 import { requireDevSession } from "@/shared/lib/auth/server";
 
 const SOURCES: readonly RunSource[] = ["dev", "cron", "calibration"];
 const STATUSES: readonly RunStatus[] = ["pending", "retrieved", "evaluated", "generated", "failed"];
-const PILLARS: readonly PostTypeFilter[] = ["human", "proof", "method", "trust"];
+const PILLARS: readonly PostType[] = ["human", "proof", "method", "trust"];
 
 function parseDate(raw: string | null): Date | undefined {
   if (!raw) return undefined;
@@ -33,7 +34,7 @@ export async function GET(req: Request) {
     const result = await listPipelineRuns({
       source: rawSource && SOURCES.includes(rawSource as RunSource) ? (rawSource as RunSource) : undefined,
       status: rawStatus && STATUSES.includes(rawStatus as RunStatus) ? (rawStatus as RunStatus) : undefined,
-      pillar: rawPillar && PILLARS.includes(rawPillar as PostTypeFilter) ? (rawPillar as PostTypeFilter) : undefined,
+      pillar: rawPillar && PILLARS.includes(rawPillar as PostType) ? (rawPillar as PostType) : undefined,
       modelProfile,
       from: parseDate(sp.get("from")),
       to: parseDate(sp.get("to")),

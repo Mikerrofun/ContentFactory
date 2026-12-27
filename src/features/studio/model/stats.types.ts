@@ -1,129 +1,144 @@
-// Типы мок-данных вкладки «Статистика» (структура по StatisticsPlan.md).
-// На Этапе 1 всё статично; на Этапе 2 заменяется ответом /api/studio/stats.
+// Клиентские типы вкладки «Статистика» User Studio (реэкспорт серверных контрактов + UI-состояние стора).
+import type { PostType, RunStatus } from "@/generated/prisma/client";
+import type { ErrorCode } from "@/shared/lib/error-codes";
+import type {
+  ActiveRunsBySource,
+  CheckerQualityItem,
+  ChunkTypeInventoryItem,
+  ContourComparisonItem,
+  DraftAngleStatItem,
+  ErrorCodeBreakdownItem,
+  ErrorStepMatrixItem,
+  ErrorStreamSummary,
+  EvalQualitySummary,
+  InventorySnapshot,
+  ModelRadarRow,
+  PillarRunwayItem,
+  PillarVerdictItem,
+  ProfileComparisonRow,
+  PromptConfigSummaryRow,
+  PromptDiffFileItem,
+  PromptRevisionEventItem,
+  PunctuationSummary,
+  RecentErrorItem,
+  RegenerationSummary,
+  StatsDashboardPayload,
+  StatsEconomicsData,
+  StatsMode,
+  StatsModelRadarData,
+  StatsPeriod,
+  StatsPromptComparePayload,
+  StatsQualityData,
+  StatsReliabilityData,
+  StatsRunListItem,
+  StatsRunPreviewPayload,
+  StatsRunsPagePayload,
+  StatsSummaryOverview,
+  StepCostShareItem,
+  TopDepletedChunkItem,
+  TopIssueItem,
+  TrendPointItem,
+  UpdateStatisticsResult,
+} from "@/features/statistics/types/statistics.types";
 
-export type StatsPeriod = "7d" | "30d" | "90d";
-
-export type PillarId = "PROOF" | "METHOD" | "TRUST" | "HUMAN";
-
-export const PILLAR_LABELS: Record<PillarId, string> = {
-  PROOF: "PROOF · Доказательства",
-  METHOD: "METHOD · Метод",
-  TRUST: "TRUST · Доверие",
-  HUMAN: "HUMAN · Человек",
+export type {
+  ActiveRunsBySource,
+  CheckerQualityItem,
+  ChunkTypeInventoryItem,
+  ContourComparisonItem,
+  DraftAngleStatItem,
+  ErrorCodeBreakdownItem,
+  ErrorStepMatrixItem,
+  ErrorStreamSummary,
+  EvalQualitySummary,
+  InventorySnapshot,
+  ModelRadarRow,
+  PillarRunwayItem,
+  PillarVerdictItem,
+  ProfileComparisonRow,
+  PromptConfigSummaryRow,
+  PromptDiffFileItem,
+  PromptRevisionEventItem,
+  PunctuationSummary,
+  RecentErrorItem,
+  RegenerationSummary,
+  StatsDashboardPayload,
+  StatsEconomicsData,
+  StatsMode,
+  StatsModelRadarData,
+  StatsPeriod,
+  StatsPromptComparePayload,
+  StatsQualityData,
+  StatsReliabilityData,
+  StatsRunListItem,
+  StatsRunPreviewPayload,
+  StatsRunsPagePayload,
+  StatsSummaryOverview,
+  StepCostShareItem,
+  TopDepletedChunkItem,
+  TopIssueItem,
+  TrendPointItem,
+  UpdateStatisticsResult,
 };
 
-export interface StatsKpi {
-  totalSpendUsd: number;
-  spendDeltaPct: number;
-  avgSuccessCostUsd: number;
-  effectiveCostUsd: number;
-  effectiveCostDeltaPct: number;
-  generatedPosts: number;
-  totalRuns: number;
-  failedRuns: number;
-  successRatePct: number;
-  avgDurationSec: number;
-  p95DurationSec: number;
-  weeklyForecastUsd: number;
-  monthlyForecastUsd: number;
+export type PillarFilter = "all" | PostType;
+
+export const PILLAR_LABELS: Record<PostType, string> = {
+  proof: "PROOF · Доказательства",
+  method: "METHOD · Метод",
+  trust: "TRUST · Доверие",
+  human: "HUMAN · Человек",
+};
+
+export const PILLAR_SHORT_LABELS: Record<PostType, string> = {
+  proof: "PROOF",
+  method: "METHOD",
+  trust: "TRUST",
+  human: "HUMAN",
+};
+
+export const MODEL_PROFILE_LABELS: Record<string, string> = {
+  all: "Все профили",
+  base: "Base (OpenRouter)",
+  gemini: "Gemini",
+  claudehub: "ClaudeHub",
+  unknown: "Не указан",
+};
+
+export interface StatsFilterState {
+  mode: StatsMode;
+  period: StatsPeriod;
+  from: string;
+  to: string;
+  pillar: PillarFilter;
+  profile: string;
+  includeCalibration: boolean;
 }
 
-export interface StepCost {
-  id: string;
-  label: string;
-  sharePct: number;
-  avgUsd: number;
+export interface StatsRunsFilterState {
+  status: "all" | RunStatus;
+  errorCode: "all" | ErrorCode;
+  promptConfigHash: string;
+  search: string;
+  page: number;
+  limit: number;
 }
 
-export interface TrendPoint {
-  label: string;
-  spendUsd: number;
-  runs: number;
-  avgDurationSec: number;
-}
+export type StatsSyncPhase = "idle" | "syncing" | "loading" | "ready" | "error";
 
-export interface FailureStep {
-  step: string;
-  count: number;
-  sharePct: number;
-}
-
-export interface LastError {
-  id: string;
-  ago: string;
-  runId: string;
-  step: string;
-  message: string;
-}
-
-export interface ReliabilityStats {
-  funnel: { id: string; label: string; count: number }[];
-  failuresByStep: FailureStep[];
-  lastErrors: LastError[];
-  fallbackPct: number;
-  regeneration: { done: number; skipped: number; failed: number; surgicalPct: number; avgAntiDelta: number };
-  punctuation: { done: number; clean: number; failed: number; avgScore: number; avgErrors: number; avgDurationMs: number };
-}
-
-export interface CheckerScore {
-  id: string;
-  label: string;
-  avgScore: number;
-  agreedPct: number;
-}
-
-export interface PillarVerdict {
-  pillar: PillarId;
-  passPct: number;
-  warnPct: number;
-  failPct: number;
-}
-
-export interface IssueStat {
-  code: string;
-  label: string;
-  count: number;
-}
-
-export interface AngleStat {
-  id: string;
-  label: string;
-  winRatePct: number;
-  wins: number;
-}
-
-export interface EvalQuality {
-  coherence: number;
-  coverage: number;
-  legibility: number;
-  noise: number;
-  composite: number;
-}
-
-export interface ProfileStats {
-  id: string;
-  label: string;
-  runs: number;
-  successRatePct: number;
-  avgCostUsd: number;
-  avgDurationSec: number;
-  passPct: number;
-}
-
-export interface QualityStats {
-  verdicts: { passPct: number; warnPct: number; failPct: number; total: number };
-  byPillar: PillarVerdict[];
-  checkers: CheckerScore[];
-  topIssues: IssueStat[];
-  angles: AngleStat[];
-  eval: EvalQuality;
-  profiles: ProfileStats[];
-}
-
-export interface InventoryStats {
-  byType: { type: string; label: string; total: number; humanFinal: number | null }[];
-  runway: { pillar: PillarId; fresh: number; runwayWeeks: number }[];
-  topChunks: { id: string; topic: string; type: string; useCount: number; depletionPct: number }[];
+export interface StatsStoreSnapshot {
+  hydrated: boolean;
+  phase: StatsSyncPhase;
+  error: string | null;
+  filter: StatsFilterState;
+  runsFilter: StatsRunsFilterState;
+  syncToken: string | null;
+  lastSyncedAt: string | null;
+  activeRunsBySource: ActiveRunsBySource;
+  dashboard: StatsDashboardPayload | null;
+  runs: StatsRunsPagePayload | null;
+  runsLoading: boolean;
+  runsError: string | null;
 }
 
 export interface ReservedMetric {
@@ -134,15 +149,29 @@ export interface ReservedMetric {
   preview: string;
 }
 
-export interface StatsMock {
-  period: StatsPeriod;
-  periodLabel: string;
-  updatedLabel: string;
-  kpi: StatsKpi;
-  stepCosts: StepCost[];
-  trend: TrendPoint[];
-  reliability: ReliabilityStats;
-  quality: QualityStats;
-  inventory: InventoryStats;
-  reserved: ReservedMetric[];
-}
+export const RESERVED_LEARNING_SLOTS: ReadonlyArray<ReservedMetric> = [
+  {
+    id: "editorial",
+    stage: "Этап 3",
+    title: "Редакционная эффективность",
+    description:
+      "Acceptance Rate недельных сетов, Human Edit Distance и карта зональных правок копирайтера.",
+    preview: "HED · принято из 7 · карта правок абзацев",
+  },
+  {
+    id: "depletion-cron",
+    stage: "Этапы 4–5",
+    title: "Изнашиваемость и ритм Cron",
+    description:
+      "Фактическое списание ресурса чанков ядра, просадки по cooldown и выполнение недельного плана 21 прогон.",
+    preview: "Runway по пилларам · SLA расписания · повторы якорей",
+  },
+  {
+    id: "self-learning",
+    stage: "Этап 6",
+    title: "Эффективность самообучения",
+    description:
+      "Воронка правил (candidate → active → veto), дельта HED после включения правил и автооткатов промптов.",
+    preview: "правила · активные · вето · эффект на pass rate",
+  },
+];

@@ -1,7 +1,7 @@
 // Детерминированный классификатор ошибок шагов → ErrorCode + форматирование сообщения.
 // Переиспользует ReasoningLoopError и isTransientDbError без дублирования логики.
 import { ReasoningLoopError } from "../llm/reasoning-loop";
-import { isTransientDbError } from "../net/db-retry";
+import { isTransientDbError } from "../net/db-transient";
 import type { ErrorCode } from "./types";
 
 interface ClassificationRule {

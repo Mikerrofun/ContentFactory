@@ -1,5 +1,12 @@
 // Типы мок-данных вкладки «Посты» (недельный выпуск 7 слотов × 3 варианта).
-import type { PillarId } from "./stats.types";
+export type PillarId = "PROOF" | "METHOD" | "TRUST" | "HUMAN";
+
+export const POST_PILLAR_LABELS: Record<PillarId, string> = {
+  PROOF: "PROOF · Доказательства",
+  METHOD: "METHOD · Метод",
+  TRUST: "TRUST · Доверие",
+  HUMAN: "HUMAN · Человек",
+};
 
 export type PostSlotStatus = "review" | "approved" | "generating";
 

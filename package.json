@@ -36,7 +36,9 @@
     "test:punctuation": "node --import tsx --test src/features/punctuation/__tests__/*.test.ts",
     "prompts:export": "tsx src/features/prompts/scripts/export-prompts.ts",
     "describe:best": "tsx src/features/validation/scripts/describe-best.ts",
-    "test:pipeline-run": "node --import tsx --test src/features/pipeline-run/__tests__/*.test.ts"
+    "stats:rebuild": "tsx --env-file=.env src/features/statistics/scripts/rebuild-stats.ts",
+    "test:pipeline-run": "node --import tsx --test src/features/pipeline-run/__tests__/*.test.ts",
+    "test:statistics": "node --import tsx --test src/features/statistics/__tests__/*.test.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.123",
@@ -55,6 +57,7 @@
     "pgvector": "^0.3.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "recharts": "^3.11.3",
     "swr": "^2.5.1",
     "tailwind-merge": "^3.7.1",
     "zod": "^4.6.7"

@@ -582,3 +582,67 @@ model BestPassport {
 
   chunk Chunk @relation(fields: [chunkId], references: [id], onDelete: Cascade)
 }
+
+// ─────────────────────── СТАТИСТИКА И РОЛЛАПЫ (Этап 2B) ───────────────────────
+
+// Разреженный дневной агрегат завершённых прогонов (status IN ('generated', 'failed')).
+// Обновляется лениво через updateStatistics() по Dirty-Bucket Recompute, вне runPipeline.
+model StatsDailyRollup {
+  id           String    @id @default(cuid())
+  bucketDate   DateTime  @db.Date
+  source       RunSource
+  modelProfile String
+  pillar       PostType
+
+  // Скалярные счётчики прогонов
+  totalRuns     Int @default(0)
+  generatedRuns Int @default(0)
+  failedRuns    Int @default(0)
+  zombieRuns    Int @default(0)
+
+  // Скалярные деньги (USD)
+  totalCost      Float @default(0)
+  goodCost       Float @default(0)
+  wastedCost     Float @default(0)
+  failedRunCost  Float @default(0)
+  retryWasteCost Float @default(0)
+  reworkCost     Float @default(0)
+
+  // Скорость
+  durationSumMs BigInt @default(0)
+  durationCount Int    @default(0)
+  durationsMs   Json
+
+  // 6 аддитивных JSON-полей
+  stepsJson            Json
+  modelsJson           Json
+  pipelineErrorsJson   Json
+  validationErrorsJson Json
+  qualityJson          Json
+  promptConfigsJson    Json
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([bucketDate, source, modelProfile, pillar])
+  @@index([source, bucketDate])
+  @@index([bucketDate])
+}
+
+// Глобальное состояние синхронизации статистики (всегда 1 строка id = "global"):
+// Watermark завершённых PipelineRun + снапшоты Chunk и PromptRevision + syncToken кэша.
+model StatsSyncState {
+  id                      String    @id
+  rollupSchemaVersion     Int       @default(1)
+  syncToken               String
+  lastSyncedAt            DateTime
+  lastRunId               String?
+  lastTerminalUpdatedAt   DateTime?
+  terminalRunsCount       Int       @default(0)
+  chunksFingerprint       String?
+  inventorySnapshot       Json?
+  revisionsFingerprint    String?
+  promptRevisionsSnapshot Json?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+}

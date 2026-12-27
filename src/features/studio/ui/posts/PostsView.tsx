@@ -8,8 +8,14 @@ import {
 } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import { postsMock } from "../../mocks/posts.mock";
-import { PILLAR_LABELS, type PillarId } from "../../model/stats.types";
-import type { PostSlot, PostSlotStatus, PostVariant, PostsMock } from "../../model/posts.types";
+import {
+  POST_PILLAR_LABELS,
+  type PillarId,
+  type PostSlot,
+  type PostSlotStatus,
+  type PostVariant,
+  type PostsMock,
+} from "../../model/posts.types";
 import { DemoBadge } from "../common/DemoBadge";
 import { StudioPageHeader } from "../common/StudioPageHeader";
 import { SectionTitle, StudioCard, StudioCardHeader } from "../common/StudioCard";
@@ -88,7 +94,7 @@ function SlotCard({ slot }: { slot: PostSlot }) {
                 "rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide",
                 PILLAR_TONE[slot.pillar],
               )}
-              title={PILLAR_LABELS[slot.pillar]}
+              title={POST_PILLAR_LABELS[slot.pillar]}
             >
               {slot.pillar}
             </span>
