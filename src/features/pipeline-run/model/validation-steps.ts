@@ -1,4 +1,4 @@
-// Подэтапы Validation: пустые статусы, нормализация легаси-снапшотов и слияние с БД.
+// Подэтапы Validation: пустые статусы, нормализация из localStorage и слияние с БД.
 import { VALIDATION_STEP_ORDER } from "../config";
 import type {
   CheckerConclusionView,
@@ -63,7 +63,7 @@ export function emptyValidationData(): ValidationData {
 
 const STEP_STATUSES: ValidationStepStatus[] = ["pending", "active", "done", "error"];
 
-// Легаси-снапшоты: subSteps появились позже — отсутствующие подэтапы добираем pending.
+// Нормализация subSteps при гидрации из localStorage: отсутствующие подэтапы добираем pending.
 export function normalizeSubSteps(raw: unknown): Record<ValidationStepId, ValidationSubStepView> {
   const out = emptySubSteps();
   if (!isRecord(raw)) return out;

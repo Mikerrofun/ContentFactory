@@ -89,6 +89,8 @@ export async function runRegeneration(
       model: null,
       promptVersion: null,
       cost: 0,
+      goodCost: 0,
+      wastedCost: 0,
       attempts: 0,
       error: null,
     };
@@ -108,6 +110,7 @@ export async function runRegeneration(
   let model: string | null = null;
   let usedFallback = false;
   let totalCost = 0;
+  let winningCallCost = 0;
   let attempts = 0;
   let lastError: string | null = null;
   const addCost = (c: number) => {
@@ -187,6 +190,7 @@ export async function runRegeneration(
             continue;
           }
 
+          winningCallCost = llm.cost ?? 0;
           return parsed.text;
         }
 
@@ -221,6 +225,9 @@ export async function runRegeneration(
         promptVersion,
       });
 
+      const goodCost = Math.min(totalCost, Math.max(0, winningCallCost));
+      const wastedCost = Math.max(0, totalCost - goodCost);
+
       return {
         regenerationRunId,
         status: "done",
@@ -235,6 +242,8 @@ export async function runRegeneration(
         fallback: usedFallback,
         promptVersion,
         cost: totalCost,
+        goodCost,
+        wastedCost,
         attempts,
         durationMs: Date.now() - startedAt,
         error: null,
@@ -278,6 +287,8 @@ export async function runRegeneration(
     fallback: usedFallback,
     promptVersion,
     cost: totalCost,
+    goodCost: 0,
+    wastedCost: totalCost,
     attempts,
     durationMs: Date.now() - startedAt,
     error: lastError,

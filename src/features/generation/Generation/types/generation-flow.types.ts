@@ -12,7 +12,7 @@ import type { CleanerResult, EvalContext } from "../steps/cleaner/types";
 import type { JudgeStepRecord } from "../steps/judge/types";
 import type { ChatTempFn } from "../steps/multi/types";
 import type { CostStep, PipelineObserver } from "@/features/pipeline/events";
-import type { StepCostValue } from "@/shared/lib/costs";
+import type { StepCostEntry } from "@/shared/lib/costs";
 import type { PipelineStepError } from "@/shared/lib/step-errors";
 import type { DraftAngle } from "@/features/prompts";
 
@@ -82,7 +82,7 @@ export interface GenerationDeps {
   signal?: AbortSignal;
   onEvent?: PipelineObserver;
   onStepError?: (error: PipelineStepError) => void;
-  recordCost?: (step: CostStep, cost: StepCostValue) => Promise<void>;
+  recordCost?: (step: CostStep, cost: StepCostEntry) => Promise<void>;
   loadDraftAngles?: () => Promise<DraftAngle[]>;
 
   assemble?: (input: GenerationInput) => Promise<string>;
@@ -109,6 +109,7 @@ export interface GenerationDeps {
     steps: JudgeStepRecord[];
     promptFileVersion: string;
     cost: number;
+    goodCost?: number;
     model?: string | null;
     fallback?: boolean;
     attempts?: number;

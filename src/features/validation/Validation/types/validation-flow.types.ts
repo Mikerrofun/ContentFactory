@@ -76,8 +76,8 @@ export interface ValidationDeps {
     },
   ) => Promise<string | null>;
   recordSubStepCost?: (validationRunId: string, subStep: ValidationStepId, entry: StepCostEntry) => Promise<void>;
-  // Устаревший колбэк оставлен только для обратной совместимости старых unit-тестов;
-  // в pipeline/index.ts НЕ передаётся, чтобы ValidationRun.costs не дублировались в PipelineRun.costs.
-  recordCost?: (step: import("@/features/pipeline/events").CostStep, cost: number) => Promise<void>;
+  // Колбэк агрегированной стоимости валидации (в pipeline/index.ts НЕ передаётся,
+  // чтобы ValidationRun.costs не дублировались в PipelineRun.costs).
+  recordCost?: (step: import("@/features/pipeline/events").CostStep, cost: StepCostEntry) => Promise<void>;
   onEvent?: (evt: import("@/features/pipeline/events").PipelineEvent) => void;
 }

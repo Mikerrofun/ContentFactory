@@ -60,6 +60,7 @@ export interface CheckerResult {
   model: string;
   fallback: boolean;
   cost: number;
+  goodCost?: number;
   promptVersion: string;
   basePromptVersion: string;
   attempts: number;

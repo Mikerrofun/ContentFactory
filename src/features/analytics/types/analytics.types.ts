@@ -1,6 +1,6 @@
 // Типы серверного слоя агрегации (фундамент для «Статистики», BeforeLearning §4.4).
 import type { RunSource, RunStatus } from "@/features/pipeline/lib/pipeline-run";
-import type { FlatStepCosts, LEGACY_ALL_COST_STEPS } from "@/shared/lib/costs";
+import type { FlatStepCosts, MergedCostStep } from "@/shared/lib/costs";
 
 export type PostTypeFilter = "human" | "proof" | "method" | "trust";
 
@@ -28,7 +28,7 @@ export interface PipelineRunListItem {
   status: string;
   finalTitle: string | null;
   durationMs: number | null;
-  costs: FlatStepCosts<(typeof LEGACY_ALL_COST_STEPS)[number]>;
+  costs: FlatStepCosts<MergedCostStep>;
   createdAt: string;
   anchor: { id: string; type: string; topic: string | null } | null;
 }

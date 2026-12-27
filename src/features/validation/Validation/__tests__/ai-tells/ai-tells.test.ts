@@ -363,7 +363,7 @@ test("runValidation: groundedness + compliance + voice_tone + ai_tells + structu
         persistedVerdict = report.verdict;
         return "vr1";
       },
-      async (step, cost) => { costs.push([step, cost]); },
+      async (step, cost) => { costs.push([step, cost.cost]); },
     ),
   });
 
@@ -396,7 +396,7 @@ test("runValidation: всегда мусор у ai_tells -> throw, persist не 
           persistCalls += 1;
           return "vrX";
         },
-        async (step, cost) => { costs.push([step, cost]); },
+        async (step, cost) => { costs.push([step, cost.cost]); },
       ),
     }),
     /ai_tells(\/[AB])?: не удалось получить валидное заключение/,

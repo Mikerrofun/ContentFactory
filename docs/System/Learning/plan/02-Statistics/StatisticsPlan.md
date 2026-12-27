@@ -1,4 +1,4 @@
-> **Статус: НЕ РЕАЛИЗОВАНО (обновлён 27.12.2026 — разделён на два последовательных плана реализации для исполнителей).**
+> **Статус: ЧАСТИЧНО РЕАЛИЗОВАНО (обновлён 27.12.2026 — Подэтап 2A реализован, Подэтап 2B не реализован).**
 > **Этап 2** в системе [LearningPlan.md](../LearningPlan.md).
 > **Зависит от:** завершённого Этапа 0 ([BeforeLearningFeature.md](../../feature/BeforeLearningFeature.md)) и Этапа 1 ([FrontendSplitFeature.md](../../../frontend/FrontendSplit/FrontendSplitFeature.md)).
 
@@ -10,7 +10,7 @@
 
 | Порядок | План | Что делает | Зависит от |
 |---|---|---|---|
-| **2A** | **[StatisticsPlanA.md](./StatisticsPlanA.md)** | **Подготовка фундамента телеметрии и чистка legacy:** удаление всех старых адаптеров `costs` / `stepErrors`, единый справочник кодов ошибок (`ErrorCode` / `ERROR_CATALOG`), обязательный `StepErrorEntry.code` по всему пайплайну и валидации, строгая тройная стоимость `cost / goodCost / wastedCost` на всех 7 шагах пайплайна и 7 подэтапах валидации, колонка `PipelineRun.promptConfigHash`. | Этап 0 (`BeforeLearning`) |
+| **2A** | **[StatisticsPlanA.md](./StatisticsPlanA.md)** ✅ ([фича](./StatisticsPlanAFeature.md)) | **Подготовка фундамента телеметрии и чистка legacy:** удаление всех старых адаптеров `costs` / `stepErrors`, единый справочник кодов ошибок (`ErrorCode` / `ERROR_CATALOG`), обязательный `StepErrorEntry.code` по всему пайплайну и валидации, строгая тройная стоимость `cost / goodCost / wastedCost` на всех 7 шагах пайплайна и 7 подэтапах валидации, колонка `PipelineRun.promptConfigHash`. | Этап 0 (`BeforeLearning`) |
 | **2B** | **[StatisticsPlanB.md](./StatisticsPlanB.md)** | **Основная система статистики:** таблицы `StatsDailyRollup` и `StatsSyncState` (включая снапшоты базы чанков `inventorySnapshot` и ревизий `promptRevisionsSnapshot`), ленивый `updateStatistics()` по точному равенству Watermark + Dirty-Bucket Recompute, серверный модуль `src/features/statistics/`, API `/api/studio/stats/*`, `localStorage`-кэш по `syncToken`, живой UI в 3 режимах (`Cron` подробно / `Dev` подробно + `calibration` / `Общий` кратко) с якорной навигацией, диаграммами, `%` побед инструкций `DraftJudge`, `%` долей расходов по этапам, раздельными ошибками `Pipeline` vs `Validation` и радаром моделей. | Подэтап 2A, Этап 1 (`FrontendSplit`) |
 
 ---

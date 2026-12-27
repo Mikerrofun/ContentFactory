@@ -266,7 +266,7 @@ test("runValidation: groundedness + compliance + voice_tone + ai_tells + structu
         persistedVerdict = report.verdict;
         return "vr1";
       },
-      recordCost: async (step, cost) => { costs.push([step, cost]); },
+      recordCost: async (step, cost) => { costs.push([step, cost.cost]); },
     },
   );
 

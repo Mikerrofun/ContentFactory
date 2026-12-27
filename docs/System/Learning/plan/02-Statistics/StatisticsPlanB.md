@@ -27,7 +27,8 @@
 - `src/features/studio/ui/stats/*` (`StatsView.tsx`, `KpiRow.tsx`, `SpendSection.tsx`, `ReliabilitySection.tsx`, `QualitySection.tsx`, `InventorySection.tsx`, `ReservedSection.tsx`) — существующий визуальный каркас на моках в стиле «Editorial Studio».
 - `src/features/studio/ui/common/*` (`StudioCard.tsx`, `StudioPageHeader.tsx`, `PillTabs.tsx`, `DemoBadge.tsx`) и `src/features/studio/lib/format.ts` — переиспользуемые UI-примитивы и форматтеры (`formatUsd`, `formatDuration`).
 - `src/features/studio/model/stats.types.ts` и `src/features/studio/mocks/stats.mock.ts` — текущие типы и моки (понять, что заменяется на реальные типы и удаляется).
-- `src/app/globals.css` и `package.json` — дизайн-токены темы (`bg-surface`, `bg-surface-2`, `text-ink`, `text-primary`, `divide-line`, светлая и белая темы) и список установленных зависимостей (обратить внимание: `recharts` не установлен; графики в моках строятся на чистых SVG/CSS + `lucide-react` + `motion`).
+- `src/features/pipeline-run/model/store.ts` — принятый в проекте паттерн клиентского стора (`useSyncExternalStore` + `localStorage`), на который нужно опереться при создании клиентского стора статистики.
+- `src/app/globals.css` и `package.json` — дизайн-токены темы (`bg-surface`, `bg-surface-2`, `text-ink`, `text-primary`, `divide-line`, светлая и белая темы) и список установленных зависимостей (для выразительных диаграмм планируется подключить специализированную библиотеку графиков, например `recharts`, с проверкой совместимости с React 19).
 
 ### Типы доменных JSON-полей, которые будет читать роллап-билдер
 - `src/features/validation/Validation/steps/checkers/types.ts` — `CheckerEntry` (`checkerId`, `score`, `issues[].agreedByBoth`, `droppedQuotes`).
@@ -63,9 +64,9 @@
 
 ---
 
-### Шаг 2. Серверный модуль статистики (`src/features/statistics/`)
+### Шаг 2. Бэкенд как самостоятельный подэтап (`src/features/statistics/`)
 
-Построить модуль по FSD с чистым разделением на конфиги, типы, чистую математику (`lib/`) и БД-слой (`server/`). Модуль `src/features/analytics/` после переноса `listPipelineRuns` либо перевести на реэкспорт из `statistics`, либо удалить мёртвые функции, чтобы не было двух конкурирующих источников аналитики.
+Построить серверную часть как **отдельный самостоятельный подэтап** по тем же архитектурным принципам FSD, что уже приняты в `retrieval`, `validation`, `regeneration` и `punctuation`: чёткое разделение на `config/` (константы, пороги, регулярки), `types/` (все контракты), `steps/` или `lib/` (чистые шаги сборки и слияния бакетов), `server/` (персистенция, снапшоты, единый оркестратор `updateStatistics()` и функции чтения) и `index.ts` (публичный фасад подэтапа). Модуль `src/features/analytics/` после переноса `listPipelineRuns` либо перевести на реэкспорт из `statistics`, либо удалить мёртвые функции, чтобы не было двух конкурирующих источников аналитики.
 
 #### 2.1. Конфигурация и типы (`config/`, `types/`)
 - В `config/` вынести: `ROLLUP_SCHEMA_VERSION`, `STATS_PERIODS`, `WEEKLY_CRON_TARGET_RUNS = 21`, `MONTHLY_CRON_TARGET_RUNS = 90`, `FRESH_DEPLETION_THRESHOLD = 0.7`, `WEEKLY_APPROVED_POSTS = 7`, regex-правила нормализации маркеров `M01..M22` / `C01..C08` (с приведением кириллицы/латиницы `М→M`, `С→C`), лейблы шагов и пилларов.
@@ -151,19 +152,31 @@
 
 ---
 
-### Шаг 4. Клиентский кэш `localStorage` и UI вкладки «Статистика» (`src/features/studio/`)
+### Шаг 4. Клиентский стор, 4-шаговый цикл обновления, дизайн и диаграммы (`src/features/studio/`)
 
-#### 4.1. Клиентский кэш (`src/features/studio/lib/stats-cache.ts`)
-- Хранить кэш в `localStorage` под версионированным ключом `cf.studio.stats.v1` (с ограничением числа кэшированных ключей фильтров, например до 12 записей, и безопасным `try/catch` на `QuotaExceededError` / SSR).
-- **Поток при открытии `/studio/stats` или перезагрузке F5:**
-  1. Сразу читать кэш под текущий набор `(mode, period, pillar, profile, includeCalibration)` — если есть, мгновенно рендерить данные без блокирующего спиннера.
-  2. Отправить 1 лёгкий `POST /api/studio/stats/update`.
-  3. Сравнить `response.syncToken` с `cached.syncToken`:
-     - если совпали и кэш под активный фильтр есть → **не отправлять** повторные `GET /dashboard` и `GET /runs`; обновить только `lastSyncedAt` и `activeRunsBySource`;
-     - если `syncToken` изменился → сбросить устаревшие записи кэша, загрузить свежий `GET /dashboard` (и текущую страницу `GET /runs` в подробном режиме) и записать в `localStorage` с новым `syncToken`.
-  4. Кнопка **«Обновить»** в шапке вручную перезапускает тот же цикл `POST /update` → при изменении подтягивает свежие данные.
+#### 4.1. Клиентский стор, API-клиент и `localStorage`-кэш
+Разнести логику фронта по принятому в проекте паттерну (`useSyncExternalStore` + `localStorage`, как в `src/features/pipeline-run/model/store.ts`), не смешивая загрузку, кэширование и рендер в одном компоненте:
+- `src/features/studio/api/stats.api.ts` — чистый API-клиент с 1 функцией запуска пересчёта (`requestStatisticsUpdate()`) и функциями получения готовых срезов (`fetchStatsDashboard()`, `fetchStatsRuns()`, `fetchRunPreview()`, `fetchPromptCompare()`).
+- `src/features/studio/lib/stats-cache.ts` — версионированный кэш `localStorage` (`cf.studio.stats.v1`, до 12 записей фильтров, безопасный `try/catch` на `QuotaExceededError` / SSR).
+- `src/features/studio/model/stats.store.ts` — единый внешний стор (`useSyncExternalStore`): хранит активный режим (`cron | dev | summary`), фильтры (`period`, `pillar`, `profile`, `includeCalibration`), фазу цикла (`idle | syncing | loading | ready | error`), `syncToken`, `lastSyncedAt`, `activeRunsBySource`, данные дашборда и текущую страницу реестра прогонов.
 
-#### 4.2. Режимы, фильтры, якорная навигация и диаграммы (`src/features/studio/ui/stats/`)
+**Строгий 4-шаговый цикл взаимодействия фронт ↔ бэк (при открытии `/studio/stats`, после F5 и по кнопке «Обновить»):**
+1. **Запрос сделать:** фронт (стор) поднимает мгновенное состояние из `localStorage` (если есть кэш под текущий фильтр — экран отрисовывается сразу) и вызывает **одну функцию/ручку** `POST /api/studio/stats/update`.
+2. **Бэк делает:** на сервере единый оркестратор `updateStatistics()` сам проверяет свежесть всех 3 маркеров (`PipelineRun`, `Chunk`, `PromptRevision`), при необходимости пересчитывает грязные дни в `StatsDailyRollup` и обновляет снапшоты в `StatsSyncState`, возвращая `{ updated, syncToken, lastSyncedAt, activeRunsBySource }`.
+3. **Запрос на получение:** стор сравнивает `response.syncToken` с кэшированным `syncToken`:
+   - если токен совпал и кэш под активный фильтр уже есть в `localStorage` → повторные GET-запросы **не отправляются** (обновляются только `lastSyncedAt` и `activeRunsBySource`);
+   - если `syncToken` изменился (или под новый выбранный фильтр в кэше нет данных) → при смене `syncToken` устаревший кэш очищается, и стор делает запрос на получение готовых данных (`GET /api/studio/stats/dashboard`, а при открытом/видимом реестре — `GET /api/studio/stats/runs`).
+4. **Обновление UI:** стор сохраняет полученные данные в состояние и в `localStorage` под актуальным `syncToken`, а подписанные UI-компоненты и диаграммы реактивно обновляются.
+
+#### 4.2. Обновление визуального дизайна, типографики и декомпозиция компонентов (`src/features/studio/ui/stats/`)
+Поверх существующего каркаса `Editorial Studio` освежить визуальную подачу и разнести экран на чистые переиспользуемые компоненты:
+- **Типографика и дизайн текста:** усилить визуальную иерархию — выразительные заголовки секций и карточек (Spectral / display), чёткие акцентные KPI-числа с `tabular-nums`, контрастные и аккуратные подписи осей, легенд и бейджей (без мелкого нечитаемого текста и перегруза), полная поддержка обеих тем (`light` и `[data-theme="white"]` из `globals.css`).
+- **Декомпозиция UI:**
+  - `ui/stats/StatsView.tsx` — тонкий контейнер-композиция, читающий состояние из `stats.store.ts`;
+  - `ui/stats/StatsControls.tsx` + `ui/stats/StatsAnchorNav.tsx` — верхний переключатель 3 режимов, фильтры, статус свежести + кнопка «Обновить» и липкая якорная навигация;
+  - `ui/stats/charts/*` — изолированные переиспользуемые компоненты диаграмм на базе специализированной библиотеки графиков (см. ниже);
+  - `ui/stats/sections/*` — отдельные секции (`SummaryOverviewSection`, `EconomicsSection`, `ReliabilitySection`, `ModelRadarSection`, `QualitySection`, `PromptCompareSection`, `InventorySection`, `RunsRegistrySection`, `ReservedSection`);
+  - модальные окна/панели для предпросмотра `finalBody` и сравнения `promptConfigHash` (`diffFromPrev`).
 - **Верхняя панель управления:**
   - Переключатель 3 режимов (`PillTabs`): **`Cron`** (подробно) | **`Dev`** (подробно, рядом компактный чекбокс «+ calibration») | **`Общий`** (кратко).
   - Фильтры: период (`7d | 30d | 90d | all | свой диапазон`), пиллар (`Все | PROOF | METHOD | TRUST | HUMAN`, только в `Cron`/`Dev`), профиль (`Все | Base | Gemini | ClaudeHub`, только в `Cron`/`Dev`), бейдж свежести + кнопка «Обновить» + бейдж активных прогонов в работе (если > 0).
@@ -171,28 +184,29 @@
 - **Пустое состояние:** если `dashboard.isEmpty === true` (например, в `Cron` до запуска Этапа 5), показать аккуратную карточку-заглушку («Прогонов в этом режиме пока нет»), при этом секция «База чанков» из `inventorySnapshot` остаётся видимой.
 - **Режим `Общий` (кратко):**
   - 4 верхних KPI (общие $, потери `wasted + failed $`, всего прогонов, общий Success Rate);
-  - сравнительный блок контуров (`Cron` vs `Dev` vs `Calibration`: кольцевая/стековая диаграмма долей бюджета % + компактная таблица + быстрые кнопки перехода в `Cron` / `Dev`);
+  - сравнительный блок контуров (`Cron` vs `Dev` vs `Calibration`): **круговая/кольцевая диаграмма (Pie/Donut)** долей бюджета (%) + компактная таблица + быстрые кнопки перехода в `Cron` / `Dev`;
   - компактный дневной график общих трат;
   - краткая карточка запаса базы чанков и минимального Runway.
-- **Подробные режимы `Cron` и `Dev` — обязательные диаграммы (единый стиль «Editorial Studio», светлая и белая темы, `tabular-nums`, интерактивные тултипы; строить на чистых SVG/CSS компонентах без тяжёлых зависимостей, либо согласовать добавление `recharts` — см. §4):**
+- **Подробные режимы `Cron` и `Dev` — чёткие и выразительные диаграммы на базе специализированной библиотеки (`recharts` или совместимого с React 19 аналога):**
+  - вместо примитивных CSS-полосок использовать полноценную библиотеку графиков с чёткими осями, сеткой, контрастной палитрой в токенах «Editorial Studio», подписями значений и интерактивными кастомными тултипами при наведении;
   1. **Экономика и потери (`#economics`):**
      - KPI-ряд (общие $, `goodCost` vs `wastedCost`, средняя и эффективная цена, прогноз недели ×21 / месяца ×90 для `Cron`, `Success Rate`, `avg / p50 / p95` скорости).
-     - **Кольцевая диаграмма (Donut Chart) + легенда с `%` долями расходов по этапам** (7 шагов пайплайна + раскрытие `validation` на 7 подэтапов — сразу видно, какой этап тратит больше всего).
-     - **Стековая полоса потерь (`%` и `$`):** `goodCost` vs `retryWasteCost` vs `failedRunCost` + индикатор доли переделки `reworkCost` (`validation + regeneration`).
-     - **Комбинированный график тренда по дням** (столбики расходов стеком `good + wasted`, число прогонов/скорость, вертикальные маркеры изменений и откатов из `promptRevisionsSnapshot` с тултипом).
+     - **Круговая / кольцевая диаграмма (Donut Chart) + чёткая легенда с `%` долями и `$` по этапам:** сразу видно, какой из 7 шагов пайплайна тратит больше всего бюджета, с переключателем/раскрытием `validation` на 7 подэтапов (`analyst`, 5 чекеров, `synthesizer`).
+     - **Круговая или 100% стековая диаграмма структуры потерь (`%` и `$`):** `goodCost` vs `retryWasteCost` vs `failedRunCost` + индикатор доли переделки `reworkCost` (`validation + regeneration`).
+     - **Комбинированный график тренда по дням (Composed Stacked Bar + Line Chart):** столбики расходов стеком (`goodCost` + `wastedCost`), линия кол-ва прогонов / скорости, вертикальные референс-линии дат изменений и откатов из `promptRevisionsSnapshot` с интерактивным тултипом.
   2. **Надёжность, раздельные ошибки и радар моделей (`#reliability`):**
      - Воронка статусов + счётчик `zombieRuns`.
-     - **Две раздельные секции/вкладки ошибок — «Ошибки пайплайна» и «Ошибки валидации»:** горизонтальные ранжированные бары по `ErrorCode` (названия, группы и цвета из `ERROR_CATALOG`, % от всех ошибок, разделение `fatal` / `nonFatal`) + разбивка «Шаг × Код ошибки» + лента последних 10 сбоев со ссылкой на `/dev` (для роли `dev`).
-     - **Радар моделей со свитчером `Все | Base (OpenRouter) | Gemini | ClaudeHub`:** таблица с мини-барами (`% ошибок`, `% фоллбеков`, доля `wastedCost %`, топ-коды ошибок, среднее `attempts`, средняя длительность и цена вызова).
-     - Компактные долевые полосы `Regeneration` (`done / skipped / failed`, `surgical vs deep`, дельта `antiCount`, `editRatio`) и `Punctuation` (`done / clean / failed`, средний `score`, `errorCount`, `durationMs`).
+     - **Две раздельные секции/вкладки ошибок — «Ошибки пайплайна» и «Ошибки валидации»:** чёткие горизонтальные столбчатые диаграммы по `ErrorCode` (названия, группы и цвета из `ERROR_CATALOG`, % от всех ошибок, стек `fatal` / `nonFatal`) + разбивка «Шаг × Код ошибки» + лента последних 10 сбоев со ссылкой на `/dev` (для роли `dev`).
+     - **Радар моделей со свитчером `Все | Base (OpenRouter) | Gemini | ClaudeHub`:** наглядная таблица с графическими индикаторами (`% ошибок`, `% фоллбеков`, доля `wastedCost %`, топ-коды ошибок, среднее `attempts`, средняя длительность и цена вызова).
+     - Компактные диаграммы долей пост-обработки: `Regeneration` (`done / skipped / failed`, круговая/долевая `surgical vs deep`, дельта `antiCount`, `editRatio`) и `Punctuation` (`done / clean / failed`, средний `score`, `errorCount`, `durationMs`).
   3. **Качество, чекеры, инструкции драфтов и эффект промптов (`#quality`):**
-     - **100% stacked-бары вердиктов (`pass / warn / fail`) по 4 пилларам.**
-     - **Парные шкалы 5 чекеров валидации:** средний `score` и **`% согласия x2-ансамбля (agreedByBoth %)`** + карточка синтезатора (`degraded %`).
+     - **Круговая диаграмма общих вердиктов (`pass / warn / fail`)** + **100% stacked-бары вердиктов по 4 пилларам**.
+     - **Парная столбчатая диаграмма 5 чекеров валидации:** средний `score` и **`% согласия x2-ансамбля (agreedByBoth %)`** + карточка синтезатора (`degraded %`).
      - Горизонтальный рейтинг **Топ-10 маркеров** (`M01..M22`, `C01..C08`, `checker:severity`).
-     - **Процентная диаграмма побед инструкций драфтов (`DraftJudge`):** горизонтальные бары с точным `%` и количеством побед по каждому `winnerAngleId` + отображение текста `winnerInstruction` (реагирует на фильтр пиллара!).
-     - Профиль 4 шкал `EvalRun` (0–3) + % обрезанных бандлов (`truncated`).
+     - **Горизонтальная процентная диаграмма (или Donut + рейтинг) побед инструкций драфтов (`DraftJudge`):** для каждого `winnerAngleId` чётко показываются `%` побед, количество побед и сам текст `winnerInstruction` (реагирует на фильтр пиллара!).
+     - Диаграмма 4 шкал `EvalRun` (0–3) + % обрезанных бандлов (`truncated`).
      - Сравнительная таблица профилей (`Base` vs `Gemini` vs `ClaudeHub`) и таблица сравнения **`promptConfigHash`** (выбор двух хэшей → запрос `GET /prompt-compare` → показ изменившихся файлов из 32 и их `diffFromPrev`).
-  4. **База знаний и Runway (`#inventory`):** карточки по 6 типам чанков (для `best` — отдельно исходные и `isHumanFinal`), прогресс-бары Runway по 4 пилларам, топ-10 изношенных чанков.
+  4. **База знаний и Runway (`#inventory`):** карточки по 6 типам чанков (для `best` — отдельно исходные и `isHumanFinal`), чёткие горизонтальные полосы Runway по 4 пилларам, топ-10 изношенных чанков.
   5. **Реестр прогонов (`#runs`):** пагинированная таблица с фильтрами (статус, `ErrorCode`, `promptConfigHash`, поиск), колонками `total / wasted $`, вердикта, статусов пост-обработки, кнопкой предпросмотра `finalBody` и (для роли `dev`) переходами в `/dev` и `/dev/compare`.
   6. **Слоты Этапов 3–6 (`#learning`):** сохранить переиспользуемый `ReservedSection.tsx` с каркасами будущих метрик копирайтера и самообучения.
 - Удалить мок-файлы `src/features/studio/mocks/stats.mock.ts` и бейдж `DemoBadge` со страницы «Статистика» после переключения на реальные API.
@@ -202,8 +216,8 @@
 ## 3. Архитектурные требования, организация кода и комментарии
 
 - **Границы FSD:**
-  - Серверная логика статистики, сборщики роллапов и Prisma-запросы живут в `src/features/statistics/` (с чётким разделением `config/`, `types/`, `lib/`, `server/`).
-  - Клиентский UI, хуки загрузки/кэша и диаграммы живут в `src/features/studio/` (`api/`, `lib/stats-cache.ts`, `model/stats.types.ts`, `ui/stats/`).
+  - Серверная логика статистики строится как самостоятельный подэтап в `src/features/statistics/` (по образцу `retrieval` / `validation` / `regeneration` / `punctuation`: `config/`, `types/`, `lib/`, `server/`, публичный фасад `index.ts`).
+  - Клиентская часть разнесена в `src/features/studio/`: API-клиент (`api/stats.api.ts`), кэш (`lib/stats-cache.ts`), внешний стор на `useSyncExternalStore` (`model/stats.store.ts`), типы (`model/stats.types.ts`), изолированные диаграммы (`ui/stats/charts/*`) и секции (`ui/stats/sections/*`).
   - Route Handlers в `src/app/api/studio/stats/` остаются тонкими обёртками: проверка сессии (`requireStudioSession`), валидация query/body (Zod), вызов `src/features/statistics/server/*`, возврат JSON.
   - Переиспользовать `StudioCard`, `StudioPageHeader`, `PillTabs`, `formatUsd`/`formatDuration`, `ERROR_CATALOG`, `withDbRetry`, `maybeSweepStaleRuns` — не дублировать.
 - **Организация типов и конфигов:**
@@ -216,7 +230,7 @@
 
 ## 4. Явно обозначенные неопределённости (проверить перед стартом 2B)
 
-- **Библиотека диаграмм:** в `package.json` сейчас нет `recharts` — базовый путь плана предполагает лёгкие кастомные SVG/CSS-диаграммы в стиле «Editorial Studio» (как уже начато в `SpendSection.tsx`, без внешних зависимостей). Если для интерактивности и сложных тултипов потребуется `recharts`, согласовать добавление зависимости до старта UI-части.
+- **Выбор и совместимость библиотеки диаграмм:** утверждено использование специализированной библиотеки диаграмм (ориентир — `recharts` последней версии с проверкой совместимости с React 19 и Next.js 16 в `package.json`, без конфликтов peerDependencies; если у `recharts` возникнут проблемы с React 19 — подобрать ближайший совместимый аналог с поддержкой Pie/Donut, Composed Bar+Line и кастомных тултипов).
 - **Формат поля `Chunk.pillar`:** в БД `Chunk.pillar` хранится как `Json?` (массив строк/пилларов или одиночное значение у разных типов чанков). Перед написанием `buildInventorySnapshot()` сверить фактический формат `pillar` у `case` и `knowledge` в `src/scripts/chunking/{case,knowledge}/`.
 - **Судьба `src/features/analytics/`:** проверить все импорты `@/features/analytics` в проекте (включая `before-learning.test.ts` и API) и либо перевести их на `@/features/statistics`, либо оставить тонкий реэкспорт, чтобы не сломать существующие потребители.
 

@@ -9,7 +9,7 @@ import { pillarToPostType } from "@/features/generation/BodyGeneration/lib/persi
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 import { isMissingParentError } from "@/features/pipeline/lib/prisma-errors";
 import type { ValidationStepId } from "@/features/pipeline/events";
-import type { StepCostEntry, StepCostsMap } from "@/shared/lib/costs";
+import { normalizeStepCostEntry, type StepCostEntry, type StepCostsMap } from "@/shared/lib/costs";
 import type { ValidationStepError } from "@/shared/lib/step-errors";
 import type { TextPassport } from "../Validation/steps/analyst/types";
 import type { CheckerEntry } from "../Validation/steps/checkers/types";
@@ -24,8 +24,9 @@ export function inputHash(text: string): string {
 // Цена синтезатора живёт только в ValidationRun.costs.synthesizer; из JSON summary при записи в БД убираем дубль.
 function summaryForDb(summary: ValidationSummary | null): Prisma.InputJsonValue {
   if (!summary) return Prisma.JsonNull as unknown as Prisma.InputJsonValue;
-  const { cost: _cost, ...rest } = summary;
+  const { cost: _cost, goodCost: _goodCost, ...rest } = summary;
   void _cost;
+  void _goodCost;
   return rest as unknown as Prisma.InputJsonValue;
 }
 
@@ -110,9 +111,10 @@ export async function recordValidationRunCost(
   subStep: ValidationStepId,
   entry: StepCostEntry,
 ): Promise<void> {
-  if (!Number.isFinite(entry.cost) || entry.cost < 0) return;
+  const normalized = normalizeStepCostEntry(entry);
+  if (!normalized) return;
   try {
-    const jsonPayload = JSON.stringify(entry);
+    const jsonPayload = JSON.stringify(normalized);
     await withDbRetry(
       () =>
         prisma.$executeRaw(

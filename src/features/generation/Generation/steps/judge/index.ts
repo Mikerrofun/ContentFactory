@@ -64,9 +64,11 @@ export async function judgeDrafts(
     winnerInstruction: winner.instruction,
   });
 
+  // Судья делает 2 независимых попарных сравнения (1v2 и Победитель vs 3): оба успешных вызова полезны.
   const cost = (step1.cost ?? 0) + (step2.cost ?? 0);
+  const goodCost = (step1.goodCost ?? step1.cost ?? 0) + (step2.goodCost ?? step2.cost ?? 0);
   const attempts = (step1.attempts ?? 1) + (step2.attempts ?? 1);
   const fallback = Boolean(step1.fallback || step2.fallback);
   const model = step2.model ?? step1.model ?? null;
-  return { winner, steps: [step1, step2], promptFileVersion: version, cost, model, fallback, attempts };
+  return { winner, steps: [step1, step2], promptFileVersion: version, cost, goodCost, model, fallback, attempts };
 }

@@ -4,6 +4,7 @@
 //   не дублируют запросы. При ошибке загрузки ячейка сбрасывается, чтобы повторный вызов прошёл заново.
 // - Вне контекста функции обращаются к БД напрямую (точечные findUnique / findMany).
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { prisma } from "../../db/prisma";
 import type { MarkerRule } from "../../scripts/chunking/lib/markers/regex-markers";
 
@@ -16,6 +17,23 @@ export interface CachedPromptFile {
 export interface PromptSnapshot {
   generation: Record<string, number>;
   validation: Record<string, number>;
+}
+
+function sortRecordKeys(record: Record<string, number>): Record<string, number> {
+  const sorted: Record<string, number> = {};
+  for (const key of Object.keys(record).sort()) {
+    sorted[key] = record[key];
+  }
+  return sorted;
+}
+
+// Детерминированный 12-символьный SHA-256 хэш конфигурации промптов (не зависит от порядка ключей).
+export function computePromptConfigHash(snapshot: PromptSnapshot): string {
+  const canonical = JSON.stringify({
+    generation: sortRecordKeys(snapshot.generation),
+    validation: sortRecordKeys(snapshot.validation),
+  });
+  return createHash("sha256").update(canonical).digest("hex").slice(0, 12);
 }
 
 export interface PromptCacheFetcher {

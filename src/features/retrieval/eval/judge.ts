@@ -73,14 +73,20 @@ export async function judgeBundle(
           : [...base, { role: "user", content: `Прошлый ответ не прошёл схему: ${lastError}. Верни СТРОГО JSON по формату.` }];
 
       try {
-        const { data, model, fallback, cost } = await evalChatJSONWithFallback(messages, { signal }, deps);
+        const { data, model, fallback, cost, goodCost: callGoodCost } = await evalChatJSONWithFallback(
+          messages,
+          { signal },
+          deps,
+        );
         totalCost += cost;
         lastModel = model;
         if (fallback) usedFallback = true;
         const checked = judgeAnswerSchema.safeParse(data);
         if (checked.success) {
           const answer: JudgeAnswer = checked.data;
-          return { answer, model, fallback: usedFallback, cost: totalCost, attempts };
+          const goodCost = Math.min(totalCost, Math.max(0, callGoodCost));
+          const wastedCost = Math.max(0, totalCost - goodCost);
+          return { answer, model, fallback: usedFallback, cost: totalCost, goodCost, wastedCost, attempts };
         }
         lastError = checked.error.message;
       } catch (e) {

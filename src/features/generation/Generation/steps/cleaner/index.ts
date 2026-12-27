@@ -54,6 +54,7 @@ export async function cleanPrompt(
   let model: string | null = null;
   let usedFallback = false;
   let attempts = 0;
+  let goodCost = 0;
 
   for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
     attempts = attempt;
@@ -67,9 +68,11 @@ export async function cleanPrompt(
       rejectedBlocks: pendingRejected,
     });
     let raw: string;
+    let callCost = 0;
     try {
       const llm = await chat(messages);
       raw = llm.text;
+      callCost = llm.cost ?? 0;
       if (llm.model) model = llm.model;
       if (llm.fallback) usedFallback = true;
     } catch (e) {
@@ -104,6 +107,7 @@ export async function cleanPrompt(
     }
 
     if (guard.ok) {
+      goodCost += callCost;
       allApplied = [...allApplied, ...applied];
       const fullCleanedBody = anchorPrefix + cleanedBundle;
       return {
@@ -116,6 +120,7 @@ export async function cleanPrompt(
         model,
         fallback: usedFallback,
         attempts,
+        goodCost,
         error: null,
       };
     }
@@ -125,6 +130,8 @@ export async function cleanPrompt(
     // в workingBundle и в следующей попытке отдаём модели уже обновлённый бандл + только rejectedBlocks.
     if (invariants.ok && rejectedBlocks.length > 0) {
       if (applied.length > 0) {
+        // Раунд применил валидные правки, оставшиеся в workingBundle — его вызов полезен.
+        goodCost += callCost;
         workingBundle = cleanedBundle;
         allApplied = [...allApplied, ...applied];
       }
@@ -151,6 +158,7 @@ export async function cleanPrompt(
     model,
     fallback: usedFallback,
     attempts,
+    goodCost: 0,
     error: lastError,
   };
 }

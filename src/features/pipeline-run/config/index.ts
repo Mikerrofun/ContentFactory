@@ -1,5 +1,5 @@
 // Константы pipeline-run: стор, шаги, подписи, формат цены.
-import { sumStepCosts as sharedSumStepCosts } from "@/shared/lib/costs";
+import { sumFlatStepCosts } from "@/shared/lib/costs";
 import type { Pillar, StepId, ValidationStepId } from "../model/types";
 
 export const STORAGE_KEY = "cf.pipeline-run.v1";
@@ -77,7 +77,7 @@ export const MODE_LABELS: Record<string, string> = {
 };
 
 export function sumStepCosts(costs: unknown): number {
-  return sharedSumStepCosts(costs);
+  return sumFlatStepCosts(costs);
 }
 
 // USD: free → $0, мелкие — 4 знака.

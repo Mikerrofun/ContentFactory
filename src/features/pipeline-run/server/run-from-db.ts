@@ -1,10 +1,9 @@
 // Сборка полного прогона из БД для сравнения и загрузки карточек (read-only).
-// Читает финал напрямую из PipelineRun.finalTitle/finalBody (fallback на реконструкцию только для исторических прогонов),
-// promptFiles — из PipelineRun.promptSnapshot (вместо удалённой PromptFileUsage),
+// Читает финал строго из PipelineRun.finalTitle/finalBody,
+// promptFiles — из PipelineRun.promptSnapshot,
 // ValidationRun — строго с фильтром targetKind: "generated", совмещая PipelineRun.costs + ValidationRun.costs.
 import { prisma } from "@/db/prisma";
-import { mergePipelineAndValidationCosts, normalizeStepCostsMap, sumStepCosts } from "@/shared/lib/costs";
-import { applyPunctuationEdits, type ApplicablePunctuationDiff } from "@/shared/lib/punctuation/apply-edits";
+import { mergePipelineAndValidationCosts, normalizeStepCostsMap, sumFlatStepCosts } from "@/shared/lib/costs";
 import { configuredPromptFileNames } from "@/features/generation/lib/prompt-file-usage";
 import { TITLE_FILE_NAMES } from "@/features/generation/title/config/title.config";
 
@@ -308,7 +307,7 @@ function jsonBlock(v: unknown): string {
 }
 
 function sumCosts(costs: unknown): number {
-  return sumStepCosts(costs);
+  return sumFlatStepCosts(costs);
 }
 
 export function serializeRunForCompare(run: RunFromDbPayload): string {
@@ -427,24 +426,13 @@ export function serializeRunForCompare(run: RunFromDbPayload): string {
     push("(нет данных)");
   }
 
-  const resolvedTitle = run.finalTitle?.trim() || run.post?.title?.trim() || "";
+  const resolvedTitle = run.finalTitle?.trim() || "";
   push("\n--- TITLE ---");
   push(resolvedTitle ? `Заголовок: ${resolvedTitle}` : "(нет данных)");
 
   push("\n--- FINAL ---");
   if (run.finalBody?.trim()) {
     push(resolvedTitle ? `${resolvedTitle}\n\n${run.finalBody}` : run.finalBody);
-  } else if (run.post) {
-    // Fallback только для исторических прогонов до BeforeLearning, где finalBody = null.
-    const baseBody =
-      run.regeneration?.status === "done" && run.regeneration.regeneratedText?.trim()
-        ? run.regeneration.regeneratedText
-        : run.post.body;
-    const finalBody =
-      run.punctuation?.status === "done" && run.punctuation.diff
-        ? applyPunctuationEdits(baseBody, run.punctuation.diff as ApplicablePunctuationDiff)
-        : baseBody;
-    push(resolvedTitle ? `${resolvedTitle}\n\n${finalBody}` : finalBody);
   } else {
     push("(нет данных)");
   }

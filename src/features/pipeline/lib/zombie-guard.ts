@@ -5,7 +5,7 @@ import { prisma } from "@/db/prisma";
 import { withDbRetry } from "@/shared/lib/net/db-retry";
 import { Prisma } from "@/generated/prisma/client";
 import { STALE_SWEEP_COOLDOWN_MS, STALE_SWEEP_MAX_AGE_MINUTES } from "../config/pipeline.config";
-import type { PipelineStepError } from "@/shared/lib/step-errors";
+import { createStepError, type PipelineStepError } from "@/shared/lib/step-errors";
 
 interface ActiveRunEntry {
   runId: string;
@@ -28,12 +28,13 @@ async function markActiveRunsInterrupted(): Promise<void> {
     entries.map(async (entry) => {
       const step = entry.getLastStep() || "run";
       const error = `[${step}] Прервано перезапуском сервера`;
-      const stepErr: PipelineStepError = {
+      const stepErr: PipelineStepError = createStepError({
         step: "timeout",
+        code: "timeout_zombie",
         message: error,
         fatal: true,
         at: nowIso,
-      };
+      });
       const durationMs = Math.max(0, Date.now() - entry.startedAt);
       const errJson = JSON.stringify([stepErr]);
       await prisma.$executeRaw(
@@ -83,12 +84,13 @@ export async function sweepStaleRuns(maxAgeMinutes = STALE_SWEEP_MAX_AGE_MINUTES
   const cutoff = new Date(Date.now() - maxAgeMinutes * 60 * 1000);
   const now = new Date();
   const message = "[timeout] Прогон прерван (таймаут или рестарт процесса)";
-  const stepErr: PipelineStepError = {
+  const stepErr: PipelineStepError = createStepError({
     step: "timeout",
+    code: "timeout_zombie",
     message,
     fatal: true,
     at: now.toISOString(),
-  };
+  });
   const errJson = JSON.stringify([stepErr]);
 
   const affected = await withDbRetry(

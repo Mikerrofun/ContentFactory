@@ -247,25 +247,26 @@ enum RunStatus {
 // бандл (RetrievalBundle), eval (EvalRun), пост (GeneratedPost). Создаётся в начале,
 // статус обновляется по шагам; при крахе — failed + error (остаётся след для отладки).
 model PipelineRun {
-  id             String    @id @default(cuid())
-  source         RunSource @default(dev)
-  modelProfile   String?
-  type           PostType
-  anchorId       String?
-  topic          String?
-  status         RunStatus @default(pending)
-  finalTitle     String?
-  finalBody      String?
-  error          String?
+  id               String    @id @default(cuid())
+  source           RunSource @default(dev)
+  modelProfile     String?
+  type             PostType
+  anchorId         String?
+  topic            String?
+  status           RunStatus @default(pending)
+  finalTitle       String?
+  finalBody        String?
+  error            String?
   // Лог ошибок/ретраев только шагов пайплайна (детали валидации живут в ValidationRun.stepErrors).
-  stepErrors     Json?
+  stepErrors       Json?
   // Цена по 7 собственным шагам (единый контракт StepCostsMap; валидация — в ValidationRun.costs).
-  costs          Json?
-  promptSnapshot Json?
-  durationMs     Int?
-  finishedAt     DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  costs            Json?
+  promptSnapshot   Json?
+  promptConfigHash String?
+  durationMs       Int?
+  finishedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   // Дочерние артефакты (FK на детях: pipelineRunId → PipelineRun, ON DELETE CASCADE).
   bundle        RetrievalBundle?
@@ -282,6 +283,7 @@ model PipelineRun {
   @@index([modelProfile, createdAt])
   @@index([type, createdAt])
   @@index([anchorId])
+  @@index([promptConfigHash])
   @@index([promptSnapshot], type: Gin)
 }
 

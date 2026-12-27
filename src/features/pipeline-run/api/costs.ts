@@ -1,10 +1,10 @@
 // GET costs прогона из PipelineRun + ValidationRun → setRunCosts. Ошибки глотаем: цена не критична.
-import { flattenStepCosts, LEGACY_ALL_COST_STEPS } from "@/shared/lib/costs";
+import { MERGED_COST_STEPS, normalizeFlatStepCosts } from "@/shared/lib/costs";
 import { setRunCosts } from "../model/store";
 import type { StepCosts } from "../model/types";
 
 function normalizeCosts(raw: unknown): StepCosts {
-  return flattenStepCosts(raw, LEGACY_ALL_COST_STEPS);
+  return normalizeFlatStepCosts(raw, MERGED_COST_STEPS);
 }
 
 export async function fetchRunCosts(runId: string): Promise<void> {

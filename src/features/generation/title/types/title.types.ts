@@ -23,6 +23,7 @@ export interface TitleOutput {
   files: PromptFileRef[];
   // Стоимость вызова (USD; free → 0).
   cost: number;
+  goodCost?: number;
   attempts?: number;
 }
 

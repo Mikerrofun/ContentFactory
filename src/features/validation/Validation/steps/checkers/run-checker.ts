@@ -8,7 +8,7 @@ import { validateCheckerAnswer } from "./validate";
 import { mergeEnsembleIssues } from "./dedup";
 import { computeCheckerScore } from "./score";
 import type { ChatFn, ChatMessage } from "@/shared/lib/llm";
-import type { ValidationErrorStep, ValidationStepError } from "@/shared/lib/step-errors";
+import { createStepError, type ValidationErrorStep, type ValidationStepError } from "@/shared/lib/step-errors";
 import type { CheckerDeps, CheckerEntry, CheckerResult, LocatedCheckerIssue } from "./types";
 
 export type { CheckerEntry };
@@ -32,6 +32,7 @@ interface SingleRunOutput {
   model: string;
   fallback: boolean;
   cost: number;
+  goodCost: number;
   attempts: number;
   durationMs: number;
   droppedQuotes: number;
@@ -67,14 +68,16 @@ async function runSingleAttemptCycle(params: {
       llm = await params.chat(messages);
     } catch (e) {
       const msg = (e as Error).message;
-      params.onStepError?.({
-        step: params.checkerId as ValidationErrorStep,
-        attempts: attempt,
-        message: `${params.label}: ${msg}`,
-        fatal: true,
-        model: model || null,
-        at: new Date().toISOString(),
-      });
+      params.onStepError?.(
+        createStepError({
+          step: params.checkerId as ValidationErrorStep,
+          error: e,
+          attempts: attempt,
+          message: `${params.label}: ${msg}`,
+          fatal: true,
+          model: model || null,
+        }),
+      );
       throw e;
     }
     totalCost += llm.cost ?? 0;
@@ -85,14 +88,16 @@ async function runSingleAttemptCycle(params: {
     if (!jsonText) {
       lastError = "ответ не содержит JSON-объект заключения";
       console.warn(`[validation/${params.label}] попытка ${attempt}: ${lastError}`);
-      params.onStepError?.({
-        step: params.checkerId as ValidationErrorStep,
-        attempts: attempt,
-        message: `${params.label}: ${lastError}`,
-        fatal: attempt === RETRY_DEFAULTS.validateAttempts,
-        model: model || null,
-        at: new Date().toISOString(),
-      });
+      params.onStepError?.(
+        createStepError({
+          step: params.checkerId as ValidationErrorStep,
+          code: "parse_schema_error",
+          attempts: attempt,
+          message: `${params.label}: ${lastError}`,
+          fatal: attempt === RETRY_DEFAULTS.validateAttempts,
+          model: model || null,
+        }),
+      );
       continue;
     }
     let parsed: unknown;
@@ -101,14 +106,16 @@ async function runSingleAttemptCycle(params: {
     } catch {
       lastError = "JSON заключения не парсится";
       console.warn(`[validation/${params.label}] попытка ${attempt}: ${lastError}`);
-      params.onStepError?.({
-        step: params.checkerId as ValidationErrorStep,
-        attempts: attempt,
-        message: `${params.label}: ${lastError}`,
-        fatal: attempt === RETRY_DEFAULTS.validateAttempts,
-        model: model || null,
-        at: new Date().toISOString(),
-      });
+      params.onStepError?.(
+        createStepError({
+          step: params.checkerId as ValidationErrorStep,
+          code: "parse_schema_error",
+          attempts: attempt,
+          message: `${params.label}: ${lastError}`,
+          fatal: attempt === RETRY_DEFAULTS.validateAttempts,
+          model: model || null,
+        }),
+      );
       continue;
     }
     const verdict = validateCheckerAnswer(parsed, params.text, params.claimIds, params.quoteIndex);
@@ -119,6 +126,7 @@ async function runSingleAttemptCycle(params: {
         model,
         fallback: usedFallback,
         cost: totalCost,
+        goodCost: llm.cost ?? 0,
         attempts: attempt,
         durationMs: Date.now() - startedAt,
         droppedQuotes: verdict.droppedQuotes,
@@ -126,14 +134,16 @@ async function runSingleAttemptCycle(params: {
     }
     lastError = verdict.error;
     console.warn(`[validation/${params.label}] попытка ${attempt}: невалидное заключение — ${verdict.error}`);
-    params.onStepError?.({
-      step: params.checkerId as ValidationErrorStep,
-      attempts: attempt,
-      message: `${params.label}: ${verdict.error}`,
-      fatal: attempt === RETRY_DEFAULTS.validateAttempts,
-      model: model || null,
-      at: new Date().toISOString(),
-    });
+    params.onStepError?.(
+      createStepError({
+        step: params.checkerId as ValidationErrorStep,
+        code: "parse_schema_error",
+        attempts: attempt,
+        message: `${params.label}: ${verdict.error}`,
+        fatal: attempt === RETRY_DEFAULTS.validateAttempts,
+        model: model || null,
+      }),
+    );
   }
 
   throw new Error(
@@ -200,6 +210,7 @@ export async function runChecker(
     model: `${resA.model || "—"} + ${resB.model || "—"}`,
     fallback: resA.fallback || resB.fallback,
     cost: resA.cost + resB.cost,
+    goodCost: resA.goodCost + resB.goodCost,
     promptVersion: specific.version,
     basePromptVersion: base.version,
     attempts: resA.attempts + resB.attempts,

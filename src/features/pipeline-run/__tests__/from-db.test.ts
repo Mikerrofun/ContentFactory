@@ -19,7 +19,7 @@ function baseRun(overrides: Partial<RunFromDb> = {}): RunFromDb {
     finalBody: "Финальный текст поста.",
     error: null,
     stepErrors: null,
-    costs: { bundle: { cost: 0.01 }, title: { cost: 0.002 } },
+    costs: { eval: 0.01, title: 0.002 },
     promptSnapshot: { generation: { "assembler.md": 3 } },
     durationMs: 42_500,
     finishedAt: "2026-12-26T10:00:00.000Z",
@@ -89,11 +89,12 @@ test("runFromDbToLoaded: finalTitle/finalBody важнее post, метадан�
   assert.equal(run.loadedFromDb.dbStatus, "generated");
 });
 
-test("runFromDbToLoaded: исторический прогон без finalBody реконструируется из post", () => {
+test("runFromDbToLoaded: без PipelineRun.finalTitle/finalBody шаги title и final остаются pending (без legacy-реконструкции из post)", () => {
   const run = runFromDbToLoaded(baseRun({ finalTitle: null, finalBody: null }));
-  assert.equal(run.steps.title?.title, "Заголовок из поста");
-  assert.equal(run.steps.final?.body, "Текст из поста.");
-  assert.equal(run.stepStatus.final, "done");
+  assert.equal(run.steps.title, undefined);
+  assert.equal(run.steps.final, undefined);
+  assert.equal(run.stepStatus.title, "pending");
+  assert.equal(run.stepStatus.final, "pending");
 });
 
 test("runFromDbToLoaded: судья получает угол и инструкцию победителя", () => {
@@ -111,8 +112,8 @@ test("runFromDbToLoaded: pipeline stepErrors красят пустой шаг в
       status: "failed",
       error: "Пайплайн упал на регенерации",
       stepErrors: [
-        { step: "regeneration", message: "Модель вернула пустой ответ", fatal: true, attempts: 2, at: "2026-12-26T10:00:00.000Z" },
-        { step: "punctuation", message: "retry после 429", fatal: false, attempts: 1, at: "2026-12-26T09:59:30.000Z" },
+        { step: "regeneration", code: "empty_response", message: "Модель вернула пустой ответ", fatal: true, attempts: 2, at: "2026-12-26T10:00:00.000Z" },
+        { step: "punctuation", code: "provider_rate_limit", message: "retry после 429", fatal: false, attempts: 1, at: "2026-12-26T09:59:30.000Z" },
       ],
     }),
   );
@@ -132,10 +133,10 @@ test("runFromDbToLoaded: упавшая валидация с error/stepErrors �
         checks: [],
         verdict: null,
         summary: null,
-        costs: { analyst: { cost: 0.02 } },
+        costs: { analyst: { cost: 0.02, goodCost: 0, wastedCost: 0.02 } },
         error: "Аналитик не вернул паспорт",
         stepErrors: [
-          { step: "analyst", message: "Аналитик не вернул паспорт", fatal: true, attempts: 3, at: "2026-12-26T09:59:10.000Z" },
+          { step: "analyst", code: "parse_schema_error", message: "Аналитик не вернул паспорт", fatal: true, attempts: 3, at: "2026-12-26T09:59:10.000Z" },
         ],
       },
     }),
@@ -156,10 +157,10 @@ test("runFromDbToLoaded: валидация с результатом и stepErr
         checks: [{ checkerId: "structure", score: 0.8, round: 1, issues: [] }],
         verdict: "pass",
         summary: null,
-        costs: { structure: { cost: 0.01 } },
+        costs: { structure: { cost: 0.01, goodCost: 0.005, wastedCost: 0.005 } },
         error: null,
         stepErrors: [
-          { step: "structure", message: "временная ошибка сети", fatal: false, attempts: 2, at: "2026-12-26T09:59:20.000Z" },
+          { step: "structure", code: "network_error", message: "временная ошибка сети", fatal: false, attempts: 2, at: "2026-12-26T09:59:20.000Z" },
         ],
       },
     }),
@@ -189,7 +190,7 @@ test("runFromDbToCompare: ошибки и метаданные судьи мап
         verdict: null,
         summary: null,
         error: "Валидатор упал",
-        stepErrors: [{ step: "synthesizer", message: "Синтезатор упал", fatal: true, at: "2026-12-26T09:59:59.000Z" }],
+        stepErrors: [{ step: "synthesizer", code: "synthesizer_degraded", message: "Синтезатор упал", fatal: true, at: "2026-12-26T09:59:59.000Z" }],
       },
     }),
   );

@@ -14,10 +14,16 @@ import { runValidation } from "@/features/validation/Validation";
 import { runRegeneration } from "@/features/regeneration";
 import { runPunctuation } from "@/features/punctuation";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
-import { runWithPromptCache, warmupPromptCacheAndSnapshot, type PromptSnapshot } from "@/shared/lib/prompt-cache";
+import {
+  computePromptConfigHash,
+  runWithPromptCache,
+  warmupPromptCacheAndSnapshot,
+  type PromptSnapshot,
+} from "@/shared/lib/prompt-cache";
 import { getModelProfile, runWithModelProfile, type ModelProfile } from "@/shared/lib/llm/model-profile-context";
 import { isModelProfile } from "@/config/model-profiles";
-import type { PipelineErrorStep, PipelineStepError } from "@/shared/lib/step-errors";
+import { buildStepCostEntry } from "@/shared/lib/costs";
+import { createStepError, type PipelineErrorStep, type PipelineStepError } from "@/shared/lib/step-errors";
 import { createPipelineRun, recordPipelineRunCost, updatePipelineRun, type RunSource } from "./lib/pipeline-run";
 import { saveRetrievalBundle } from "./lib/persist-bundle";
 import { registerActiveRun } from "./lib/zombie-guard";
@@ -101,11 +107,12 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
     : !deps.createRun
       ? await warmupPromptCacheAndSnapshot()
       : null;
+  const promptConfigHash = promptSnapshot ? computePromptConfigHash(promptSnapshot) : null;
 
   const anchorId = anchorOverride ?? (await pickAnchor(pillar));
 
-  // PipelineRun до retrieval — крах оставит failed-след с source/modelProfile/promptSnapshot.
-  const runId = await createRun({ pillar, anchorId, source, modelProfile, promptSnapshot });
+  // PipelineRun до retrieval — крах оставит failed-след с source/modelProfile/promptSnapshot/promptConfigHash.
+  const runId = await createRun({ pillar, anchorId, source, modelProfile, promptSnapshot, promptConfigHash });
   const unregisterActive = !deps.createRun ? registerActiveRun(runId, () => lastStep, startedAt) : () => {};
   emit({ type: "run_start", runId, mode: deps.mode ?? "exact", pillar, anchorId });
 
@@ -136,13 +143,18 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
     const evalStartedAt = Date.now();
     const evaluation = await runEval(bundle, bundle.trace ?? null, runId);
     if (typeof evaluation?.cost === "number") {
-      await recordCost(runId, "eval", {
-        cost: evaluation.cost,
-        model: evaluation.judgeModel,
-        fallback: evaluation.fallback ?? false,
-        attempts: evaluation.attempts ?? 1,
-        durationMs: evaluation.durationMs ?? Date.now() - evalStartedAt,
-      });
+      await recordCost(
+        runId,
+        "eval",
+        buildStepCostEntry({
+          totalCost: evaluation.cost,
+          goodCost: evaluation.ok ? (evaluation.goodCost ?? evaluation.cost) : 0,
+          model: evaluation.judgeModel,
+          fallback: evaluation.fallback ?? false,
+          attempts: evaluation.attempts ?? 1,
+          durationMs: evaluation.durationMs ?? Date.now() - evalStartedAt,
+        }),
+      );
     }
     emit({
       type: "eval",
@@ -254,22 +266,29 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
           hasText: false,
           error: message,
         });
-        stepErrors.push({
-          step: "regeneration",
-          message,
-          fatal: true,
-          at: new Date().toISOString(),
-        });
+        stepErrors.push(
+          createStepError({
+            step: "regeneration",
+            error: re,
+            message,
+            fatal: true,
+          }),
+        );
         throw re;
       }
 
-      await recordCost(runId, "regeneration", {
-        cost: regeneration.cost,
-        model: regeneration.model,
-        fallback: regeneration.fallback ?? false,
-        attempts: regeneration.attempts,
-        durationMs: regeneration.durationMs ?? Date.now() - regenStartedAt,
-      });
+      await recordCost(
+        runId,
+        "regeneration",
+        buildStepCostEntry({
+          totalCost: regeneration.cost,
+          goodCost: regeneration.status === "done" ? (regeneration.goodCost ?? regeneration.cost) : 0,
+          model: regeneration.model,
+          fallback: regeneration.fallback ?? false,
+          attempts: regeneration.attempts,
+          durationMs: regeneration.durationMs ?? Date.now() - regenStartedAt,
+        }),
+      );
       emit({
         type: "regenerated",
         runId,
@@ -281,14 +300,15 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
       });
       if (regeneration.status === "failed") {
         const message = regeneration.error ?? "regeneration завершилась со статусом failed";
-        stepErrors.push({
-          step: "regeneration",
-          message,
-          fatal: true,
-          attempts: regeneration.attempts,
-          model: regeneration.model,
-          at: new Date().toISOString(),
-        });
+        stepErrors.push(
+          createStepError({
+            step: "regeneration",
+            message,
+            fatal: true,
+            attempts: regeneration.attempts,
+            model: regeneration.model,
+          }),
+        );
         throw new Error(message);
       }
     }
@@ -312,13 +332,18 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
         },
         { chat: deps.chat, signal: deps.signal },
       );
-      await recordCost(runId, "punctuation", {
-        cost: punctuation.cost,
-        model: punctuation.model,
-        fallback: punctuation.fallback ?? false,
-        attempts: punctuation.attempts,
-        durationMs: punctuation.durationMs ?? Date.now() - punctStartedAt,
-      });
+      await recordCost(
+        runId,
+        "punctuation",
+        buildStepCostEntry({
+          totalCost: punctuation.cost,
+          goodCost: punctuation.status !== "failed" ? (punctuation.goodCost ?? punctuation.cost) : 0,
+          model: punctuation.model,
+          fallback: punctuation.fallback ?? false,
+          attempts: punctuation.attempts,
+          durationMs: punctuation.durationMs ?? Date.now() - punctStartedAt,
+        }),
+      );
       emit({
         type: "punctuated",
         runId,
@@ -334,24 +359,27 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
       if (punctuation.status === "failed") {
         const message = punctuation.error ?? "punctuation завершилась со статусом failed";
         console.warn(`[pipeline] пунктуация завершилась с ошибкой: ${message}`);
-        stepErrors.push({
-          step: "punctuation",
-          message,
-          fatal: false,
-          attempts: punctuation.attempts,
-          model: punctuation.model,
-          at: new Date().toISOString(),
-        });
+        stepErrors.push(
+          createStepError({
+            step: "punctuation",
+            message,
+            fatal: false,
+            attempts: punctuation.attempts,
+            model: punctuation.model,
+          }),
+        );
       }
     } catch (pe) {
       const message = (pe as Error).message;
       console.error(`[pipeline] пунктуация упала (используем входной текст): ${message}`);
-      stepErrors.push({
-        step: "punctuation",
-        message,
-        fatal: false,
-        at: new Date().toISOString(),
-      });
+      stepErrors.push(
+        createStepError({
+          step: "punctuation",
+          error: pe,
+          message,
+          fatal: false,
+        }),
+      );
       punctuation = {
         punctuationRunId: null,
         status: "failed",
@@ -363,6 +391,8 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
         model: null,
         promptVersion: null,
         cost: 0,
+        goodCost: 0,
+        wastedCost: 0,
         attempts: 0,
         error: message,
       };
@@ -435,13 +465,18 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
       );
     } catch (te) {
       if (trackedTitleCost > 0) {
-        await recordCost(runId, "title", {
-          cost: trackedTitleCost,
-          model: titleModel,
-          fallback: titleFallback,
-          attempts: titleAttempts,
-          durationMs: Date.now() - titleStartedAt,
-        }).catch((ce) => {
+        await recordCost(
+          runId,
+          "title",
+          buildStepCostEntry({
+            totalCost: trackedTitleCost,
+            goodCost: 0,
+            model: titleModel,
+            fallback: titleFallback,
+            attempts: titleAttempts,
+            durationMs: Date.now() - titleStartedAt,
+          }),
+        ).catch((ce) => {
           console.error(`[pipeline] не удалось записать частичную цену шага title: ${(ce as Error).message}`);
         });
       }
@@ -449,13 +484,18 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
     }
 
     await persistTitle(gen.generatedPostId, titleOut.title);
-    await recordCost(runId, "title", {
-      cost: Math.max(trackedTitleCost, titleOut.cost),
-      model: titleOut.model || titleModel,
-      fallback: titleOut.fallback || titleFallback,
-      attempts: titleOut.attempts ?? titleAttempts,
-      durationMs: Date.now() - titleStartedAt,
-    });
+    await recordCost(
+      runId,
+      "title",
+      buildStepCostEntry({
+        totalCost: Math.max(trackedTitleCost, titleOut.cost),
+        goodCost: titleOut.goodCost ?? titleOut.cost,
+        model: titleOut.model || titleModel,
+        fallback: titleOut.fallback || titleFallback,
+        attempts: titleOut.attempts ?? titleAttempts,
+        durationMs: Date.now() - titleStartedAt,
+      }),
+    );
 
     // ── 11. Final → финализация PipelineRun (finalTitle + finalBody + durationMs + finishedAt) ──
     const finishedAt = new Date();
@@ -508,11 +548,25 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
     // Записываем фатальную ошибку в PipelineRun.stepErrors ТОЛЬКО для собственных шагов пайплайна
     // (детали валидации живут исключительно в ValidationRun.stepErrors, без дублирования).
     if (isTimeoutAbort) {
-      stepErrors.push({ step: "timeout", message: error, fatal: true, at: new Date().toISOString() });
+      stepErrors.push(
+        createStepError({
+          step: "timeout",
+          code: "timeout_step",
+          message: error,
+          fatal: true,
+        }),
+      );
     } else {
       const errStep = toPipelineErrorStep(lastStep);
       if (errStep && !stepErrors.some((se) => se.step === errStep && se.fatal)) {
-        stepErrors.push({ step: errStep, message: rawMessage, fatal: true, at: new Date().toISOString() });
+        stepErrors.push(
+          createStepError({
+            step: errStep,
+            error: e,
+            message: rawMessage,
+            fatal: true,
+          }),
+        );
       }
     }
 

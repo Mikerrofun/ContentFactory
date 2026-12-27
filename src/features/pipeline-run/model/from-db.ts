@@ -22,8 +22,12 @@ import { STEP_ORDER, VALIDATION_STEP_ORDER } from "../config";
 import { normalizeEntry } from "../api/validation";
 import { normalizeRegeneration } from "../api/regeneration";
 import { normalizePunctuation } from "../api/punctuation";
-import { applyPunctuationEdits } from "@/shared/lib/punctuation/apply-edits";
-import { flattenStepCosts, LEGACY_ALL_COST_STEPS, VALIDATION_COST_STEPS } from "@/shared/lib/costs";
+import {
+  flattenStepCosts,
+  MERGED_COST_STEPS,
+  normalizeFlatStepCosts,
+  VALIDATION_COST_STEPS,
+} from "@/shared/lib/costs";
 import {
   normalizeStepErrors,
   type PipelineErrorStep,
@@ -242,7 +246,7 @@ function deriveLegend(drafts: DraftView[]): Record<string, string[]> {
 }
 
 function normalizeCosts(v: unknown): StepCosts {
-  return flattenStepCosts(v, LEGACY_ALL_COST_STEPS);
+  return normalizeFlatStepCosts(v, MERGED_COST_STEPS);
 }
 
 function lastAnalysisEntry(analysis: unknown): unknown {
@@ -290,11 +294,6 @@ function normalizeValidation(raw: RunFromDb["validation"]): ValidationData | nul
   if (!entry && stepErrors.length === 0 && !error) return null;
   const base = entry ? mergeEntryIntoSubSteps(emptySubSteps(), entry) : emptySubSteps();
   const subSteps = applyValidationErrors(base, raw.stepErrors);
-  // Ошибка без паспорта должна быть видна на подэтапе аналитика, даже если stepErrors
-  // не содержит записи (старые строки БД).
-  if (error && !entry?.passport && subSteps.analyst.status !== "error") {
-    subSteps.analyst = { ...subSteps.analyst, status: "error", error: subSteps.analyst.error ?? error };
-  }
   // Цена подэтапа есть в ValidationRun.costs даже у упавшей валидации без analysis.
   const stepCosts = flattenStepCosts(raw.costs, VALIDATION_COST_STEPS);
   for (const stepId of VALIDATION_STEP_ORDER) {
@@ -430,8 +429,8 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
       : "done"
     : "pending";
 
-  // Заголовок: приоритет PipelineRun.finalTitle (fallback на GeneratedPost.title для старых прогонов).
-  const resolvedTitle = raw.finalTitle?.trim() || raw.post?.title?.trim() || "";
+  // Заголовок и финал читаются строго из неизменяемых PipelineRun.finalTitle / PipelineRun.finalBody.
+  const resolvedTitle = raw.finalTitle?.trim() || "";
   const hasTitle = Boolean(resolvedTitle);
   if (hasTitle) {
     steps.title = {
@@ -442,29 +441,15 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
   }
   mark("title", !!steps.title);
 
-  // Final: приоритет неизменяемого PipelineRun.finalBody (fallback на реконструкцию только для исторических прогонов).
-  if (hasTitle && !failed) {
-    const finalBody =
-      raw.finalBody?.trim() ||
-      (() => {
-        if (!raw.post) return "";
-        const baseBody =
-          regeneration?.status === "done" && regeneration.regeneratedText?.trim()
-            ? regeneration.regeneratedText
-            : raw.post.body;
-        return punctuation?.status === "done" && punctuation.diff
-          ? applyPunctuationEdits(baseBody, punctuation.diff)
-          : baseBody;
-      })();
-    if (finalBody) {
-      steps.final = {
-        title: resolvedTitle,
-        body: finalBody,
-        model: raw.post?.model ?? "",
-        fallback: raw.post?.fallback ?? false,
-        status: "done",
-      } satisfies FinalData;
-    }
+  const finalBody = raw.finalBody?.trim() || "";
+  if (hasTitle && !failed && finalBody) {
+    steps.final = {
+      title: resolvedTitle,
+      body: finalBody,
+      model: raw.post?.model ?? "",
+      fallback: raw.post?.fallback ?? false,
+      status: "done",
+    } satisfies FinalData;
   }
   mark("final", !!steps.final);
 
@@ -583,7 +568,7 @@ export function runFromDbToLoaded(raw: RunFromDb): RunState {
       : "done"
     : "pending";
 
-  const resolvedTitle = raw.finalTitle?.trim() || raw.post?.title?.trim() || "";
+  const resolvedTitle = raw.finalTitle?.trim() || "";
   const hasTitle = Boolean(resolvedTitle);
   if (hasTitle) {
     steps.title = {
@@ -594,19 +579,8 @@ export function runFromDbToLoaded(raw: RunFromDb): RunState {
   }
   mark("title", !!steps.title);
 
-  // Текст поста показываем всегда, когда он есть в БД — приоритет PipelineRun.finalBody.
-  if (hasTitle && (raw.finalBody?.trim() || raw.post?.body.trim())) {
-    const finalBody =
-      raw.finalBody?.trim() ||
-      (() => {
-        const baseBody =
-          regeneration?.status === "done" && regeneration.regeneratedText?.trim()
-            ? regeneration.regeneratedText
-            : raw.post!.body;
-        return punctuation?.status === "done" && punctuation.diff
-          ? applyPunctuationEdits(baseBody, punctuation.diff)
-          : baseBody;
-      })();
+  const finalBody = raw.finalBody?.trim() || "";
+  if (hasTitle && finalBody) {
     steps.final = {
       title: resolvedTitle,
       body: finalBody,

@@ -4,12 +4,12 @@ import { withDbRetry } from "@/shared/lib/net/db-retry";
 import { Prisma } from "@/generated/prisma/client";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
 import { pillarToPostType } from "@/features/generation/BodyGeneration/lib/persist-generation";
-import type { PromptSnapshot } from "@/shared/lib/prompt-cache";
+import { computePromptConfigHash, type PromptSnapshot } from "@/shared/lib/prompt-cache";
 import {
   flattenStepCosts,
-  LEGACY_ALL_COST_STEPS,
   normalizeStepCostEntry,
-  type StepCostValue,
+  PIPELINE_COST_STEPS,
+  type StepCostEntry,
 } from "@/shared/lib/costs";
 import type { PipelineStepError } from "@/shared/lib/step-errors";
 import { isMissingParentError } from "./prisma-errors";
@@ -24,6 +24,7 @@ export interface CreateRunMeta {
   source?: RunSource;
   modelProfile?: string | null;
   promptSnapshot?: PromptSnapshot | null;
+  promptConfigHash?: string | null;
 }
 
 export interface UpdateRunPatch {
@@ -38,6 +39,8 @@ export interface UpdateRunPatch {
 }
 
 export async function createPipelineRun(meta: CreateRunMeta): Promise<string> {
+  const promptConfigHash =
+    meta.promptConfigHash ?? (meta.promptSnapshot ? computePromptConfigHash(meta.promptSnapshot) : null);
   const row = await prisma.pipelineRun.create({
     data: {
       type: pillarToPostType(meta.pillar),
@@ -47,6 +50,7 @@ export async function createPipelineRun(meta: CreateRunMeta): Promise<string> {
       promptSnapshot: meta.promptSnapshot
         ? (meta.promptSnapshot as unknown as Prisma.InputJsonValue)
         : Prisma.DbNull,
+      promptConfigHash,
       status: "pending",
     },
     select: { id: true },
@@ -56,13 +60,13 @@ export async function createPipelineRun(meta: CreateRunMeta): Promise<string> {
 
 export type StepCosts = Partial<Record<CostStep, number>>;
 
-// Обратно совместимый парсер PipelineRun.costs: читает и старые плоские числа, и новые StepCostEntry.
+// Строгий парсер PipelineRun.costs (7 собственных шагов пайплайна, только строгие StepCostEntry).
 export function normalizeStepCosts(raw: unknown): StepCosts {
-  return flattenStepCosts(raw, LEGACY_ALL_COST_STEPS);
+  return flattenStepCosts(raw, PIPELINE_COST_STEPS);
 }
 
-// Атомарный JSONB-merge стоимости шага в PipelineRun.costs (единый контракт StepCostsMap).
-export async function recordPipelineRunCost(id: string, step: CostStep, cost: StepCostValue): Promise<void> {
+// Атомарный JSONB-merge стоимости шага в PipelineRun.costs (строгий контракт StepCostEntry).
+export async function recordPipelineRunCost(id: string, step: CostStep, cost: StepCostEntry): Promise<void> {
   const entry = normalizeStepCostEntry(cost);
   if (!entry) return;
   try {

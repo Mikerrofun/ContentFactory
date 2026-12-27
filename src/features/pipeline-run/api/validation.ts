@@ -209,8 +209,8 @@ export function normalizeEntry(
 ): ValidationEntryView | null {
   const entry = isRecord(raw) ? raw : null;
   const stepCosts = flattenStepCosts(costsRaw, VALIDATION_COST_STEPS);
-  const checks = normalizeChecks(checksRaw ?? entry?.checks, stepCosts);
-  const summary = normalizeSummary(summaryRaw ?? entry?.summary, stepCosts);
+  const checks = normalizeChecks(checksRaw, stepCosts);
+  const summary = normalizeSummary(summaryRaw, stepCosts);
   if (!entry && checks.length === 0 && !summary) return null;
   return {
     round: entry ? asNumber(entry.round) : null,
@@ -220,7 +220,7 @@ export function normalizeEntry(
     passport: normalizePassport(entry?.passport),
     checks,
     summary,
-    verdict: normalizeVerdict(verdictRaw ?? entry?.verdict),
+    verdict: normalizeVerdict(verdictRaw),
   };
 }
 
