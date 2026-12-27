@@ -4,8 +4,14 @@
 import { chatWithFallback } from "@/features/generation/BodyGeneration/lib/llm";
 import { loadMarkerDictsFromDb } from "@/shared/lib/marker-dicts";
 import { getCachedMarkerRules } from "@/shared/lib/prompt-cache";
-import { sumStepCosts, type StepCostEntry, type StepCostsMap } from "@/shared/lib/costs";
-import type { ValidationStepError } from "@/shared/lib/step-errors";
+import {
+  buildStepCostEntry,
+  sumStepCostBreakdown,
+  sumStepCosts,
+  type StepCostEntry,
+  type StepCostsMap,
+} from "@/shared/lib/costs";
+import { createStepError, type ValidationStepError } from "@/shared/lib/step-errors";
 import {
   recordValidationRunCost,
   saveValidationRun,
@@ -180,13 +186,14 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       deps.signal,
     );
 
-    const analystCostEntry: StepCostEntry = {
-      cost: Math.max(analystCost, analyst.cost),
+    const analystCostEntry: StepCostEntry = buildStepCostEntry({
+      totalCost: Math.max(analystCost, analyst.cost),
+      goodCost: analyst.goodCost ?? analyst.cost,
       model: analyst.model || analystModel,
       fallback: analyst.fallback ?? analystFallback,
       attempts: analyst.attempts || analystAttempts,
       durationMs: Date.now() - analystStartedAt,
-    };
+    });
     await recordSubCost("analyst", analystCostEntry);
 
     const analystEntry: AnalysisEntry = {
@@ -201,25 +208,29 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     const message = (e as Error).message;
     const durationMs = Date.now() - validationStartedAt;
     if (!stepErrors.some((err) => err.step === "analyst" && err.fatal)) {
-      pushStepError({
-        step: "analyst",
-        attempts: analystAttempts || 1,
-        message,
-        fatal: true,
-        model: analystModel,
-        at: new Date().toISOString(),
-      });
+      pushStepError(
+        createStepError({
+          step: "analyst",
+          error: e,
+          attempts: analystAttempts || 1,
+          message,
+          fatal: true,
+          model: analystModel,
+        }),
+      );
     }
-    await recordSubCost("analyst", {
-      cost: analystCost,
+    const failedAnalystEntry = buildStepCostEntry({
+      totalCost: analystCost,
+      goodCost: 0,
       model: analystModel,
       fallback: analystFallback,
       attempts: analystAttempts,
       durationMs: Date.now() - analystStartedAt,
     });
+    await recordSubCost("analyst", failedAnalystEntry);
     await enqueueWrite({ durationMs, error: message, stepErrors: [...stepErrors] });
     emitStep({ step: "analyst", status: "error", error: message });
-    if (deps.recordCost) await deps.recordCost("validation", analystCost).catch(() => {});
+    if (deps.recordCost) await deps.recordCost("validation", failedAnalystEntry).catch(() => {});
     deps.onEvent?.({ type: "validated", runId, model: null, hasPassport: false, error: message });
     return {
       validationRunId,
@@ -295,13 +306,16 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
       if (costRecorded) return;
       const combinedModel =
         result?.model || (modelA || modelB ? `${modelA ?? "—"} + ${modelB ?? "—"}` : null);
-      const checkerEntryCost: StepCostEntry = {
-        cost: Math.max(totalCost, result?.cost ?? 0),
+      const checkerTotalCost = Math.max(totalCost, result?.cost ?? 0);
+      const checkerGoodCost = result ? (result.goodCost ?? result.cost) : 0;
+      const checkerEntryCost: StepCostEntry = buildStepCostEntry({
+        totalCost: checkerTotalCost,
+        goodCost: checkerGoodCost,
         model: combinedModel,
         fallback: Boolean(result?.fallback || usedFallback),
         attempts: Math.max(attempts, result?.attempts ?? 0),
         durationMs: Date.now() - startedAt,
-      };
+      });
       if (checkerEntryCost.cost > 0 || (checkerEntryCost.attempts ?? 0) > 0 || result) {
         costRecorded = true;
         await recordSubCost(step, checkerEntryCost).catch(() => {});
@@ -336,12 +350,14 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   try {
     if (!bundleContext) {
       const message = "groundedness: нет bundleContext — сверка с бандлом невозможна";
-      pushStepError({
-        step: "groundedness",
-        message,
-        fatal: true,
-        at: new Date().toISOString(),
-      });
+      pushStepError(
+        createStepError({
+          step: "groundedness",
+          code: "unknown",
+          message,
+          fatal: true,
+        }),
+      );
       emitStep({ step: "groundedness", status: "error", error: message });
       throw new Error(message);
     }
@@ -467,8 +483,15 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     const message = (e as Error).message;
     const durationMs = Date.now() - validationStartedAt;
     await enqueueWrite({ durationMs, error: message, stepErrors: [...stepErrors] });
-    const failedCost = sumStepCosts(costs);
-    if (deps.recordCost) await deps.recordCost("validation", failedCost).catch(() => {});
+    const failedBreakdown = sumStepCostBreakdown(costs);
+    if (deps.recordCost) {
+      await deps
+        .recordCost(
+          "validation",
+          buildStepCostEntry({ totalCost: failedBreakdown.cost, goodCost: failedBreakdown.goodCost, durationMs }),
+        )
+        .catch(() => {});
+    }
     deps.onEvent?.({ type: "validated", runId, model: analyst.model, hasPassport: true, error: message });
     throw e;
   }
@@ -520,30 +543,44 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   );
 
   if (summary.degraded) {
-    pushStepError({
-      step: "synthesizer",
-      attempts: summary.attempts || synthAttempts || 1,
-      message: summary.error ?? "synthesizer degraded to code fallback",
-      fatal: false,
-      model: summary.model ?? synthModel,
-      at: new Date().toISOString(),
-    });
+    pushStepError(
+      createStepError({
+        step: "synthesizer",
+        code: "synthesizer_degraded",
+        attempts: summary.attempts || synthAttempts || 1,
+        message: summary.error ?? "synthesizer degraded to code fallback",
+        fatal: false,
+        model: summary.model ?? synthModel,
+      }),
+    );
   }
 
-  await recordSubCost("synthesizer", {
-    cost: Math.max(synthesizerCost, summary.cost),
-    model: summary.model ?? synthModel,
-    fallback: synthFallback,
-    attempts: summary.attempts || synthAttempts,
-    durationMs: Date.now() - synthStartedAt,
-  });
+  const synthTotalCost = Math.max(synthesizerCost, summary.cost);
+  const synthGoodCost = summary.degraded ? 0 : (summary.goodCost ?? summary.cost);
+  await recordSubCost(
+    "synthesizer",
+    buildStepCostEntry({
+      totalCost: synthTotalCost,
+      goodCost: synthGoodCost,
+      model: summary.model ?? synthModel,
+      fallback: synthFallback,
+      attempts: summary.attempts || synthAttempts,
+      durationMs: Date.now() - synthStartedAt,
+    }),
+  );
 
   await enqueueWrite({ summary });
   emitStep({ step: "synthesizer", status: "done" });
 
   const verdict = computeFinalVerdict(checks, summary);
+  const breakdown = sumStepCostBreakdown(costs);
   const totalCost = sumStepCosts(costs);
   const durationMs = Date.now() - validationStartedAt;
+  const aggregatedValidationEntry = buildStepCostEntry({
+    totalCost: breakdown.cost,
+    goodCost: breakdown.goodCost,
+    durationMs,
+  });
 
   let savedId: string | null;
   try {
@@ -572,7 +609,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     });
   } catch (e) {
     const message = (e as Error).message;
-    if (deps.recordCost) await deps.recordCost("validation", totalCost).catch(() => {});
+    if (deps.recordCost) await deps.recordCost("validation", aggregatedValidationEntry).catch(() => {});
     deps.onEvent?.({ type: "validated", runId, model: analyst.model, hasPassport: true, error: message });
     return {
       validationRunId,
@@ -590,7 +627,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
     };
   }
 
-  if (deps.recordCost) await deps.recordCost("validation", totalCost);
+  if (deps.recordCost) await deps.recordCost("validation", aggregatedValidationEntry);
   deps.onEvent?.({
     type: "validated",
     runId,

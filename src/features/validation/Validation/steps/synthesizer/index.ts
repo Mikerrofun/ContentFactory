@@ -35,6 +35,7 @@ export async function synthesizeValidation(
       error: null,
       model: null,
       cost: 0,
+      goodCost: 0,
       promptVersion: null,
       attempts: 0,
     };
@@ -63,6 +64,7 @@ export async function synthesizeValidation(
       error: null,
       model: null,
       cost: 0,
+      goodCost: 0,
       promptVersion: null,
       attempts: 0,
     };
@@ -134,6 +136,7 @@ export async function synthesizeValidation(
           error: null,
           model,
           cost: totalCost,
+          goodCost: llm.cost ?? 0,
           promptVersion,
           attempts,
         };

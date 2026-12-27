@@ -57,6 +57,8 @@ export interface JudgeResult {
   model: string;
   fallback: boolean;
   cost: number;
+  goodCost?: number;
+  wastedCost?: number;
   attempts?: number;
 }
 
@@ -95,6 +97,8 @@ export interface EvalResult {
   error: string | null;
   // Стоимость judge (USD; free → 0). Для блока стоимости на фронте.
   cost: number;
+  goodCost?: number;
+  wastedCost?: number;
   fallback?: boolean;
   attempts?: number;
   durationMs?: number;

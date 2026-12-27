@@ -30,6 +30,7 @@ export interface ValidationSummary {
   error: string | null; // причина деградации, если degraded=true
   model: string | null;
   cost: number;
+  goodCost?: number;
   promptVersion: string | null;
   attempts: number;
 }

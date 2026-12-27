@@ -8,7 +8,7 @@ import type { ChatFn } from "../../BodyGeneration/lib/chat-types";
 import type { ChatTempFn } from "../steps/multi/types";
 import type { Draft } from "../types/generation-flow.types";
 import type { CostStep } from "@/features/pipeline/events";
-import { extractEntryCost, type StepCostValue } from "@/shared/lib/costs";
+import { extractEntryCost, type StepCostEntry } from "@/shared/lib/costs";
 
 const draft = (label: Draft["label"]): Draft => ({
   label,
@@ -29,7 +29,7 @@ function baseDeps(recorded: Array<[CostStep, number]>) {
     createGeneratedPost: async () => "post1",
     persistPrompts: async () => {},
     saveResult: async () => {},
-    recordCost: async (step: CostStep, cost: StepCostValue) => {
+    recordCost: async (step: CostStep, cost: StepCostEntry) => {
       recorded.push([step, extractEntryCost(cost) ?? 0]);
     },
   };

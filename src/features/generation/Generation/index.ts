@@ -19,7 +19,9 @@ import type { ChatFn } from "../BodyGeneration/lib/chat-types";
 import type { GenerationInput, PromptFileRef } from "../BodyGeneration/types/generation.types";
 import type { ChatTempFn } from "./steps/multi/types";
 import type { CostStep } from "@/features/pipeline/events";
-import type { StepCostEntry } from "@/shared/lib/costs";
+import { buildStepCostEntry, type StepCostEntry } from "@/shared/lib/costs";
+import { classifyStepError } from "@/shared/lib/error-codes";
+import { createStepError } from "@/shared/lib/step-errors";
 import type {
   FlowState,
   GenerationDeps,
@@ -94,6 +96,8 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
   // default chatWithFallback отдаёт цену через onCost; DI-моки учитываем по возвращённому r.cost.
   const partialCosts: Partial<Record<CostStep, number>> = {};
   const recordedCostSteps = new Set<CostStep>();
+  let draftsSlotStatsRef: Record<string, StepCostEntry> = {};
+  let draftsStartedAtRef = 0;
   const recordCostOnce = async (step: CostStep, entry: StepCostEntry): Promise<void> => {
     if (recordedCostSteps.has(step)) return;
     recordedCostSteps.add(step);
@@ -168,25 +172,33 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
     } else {
       console.warn(`[generation] cleaner откатился на assembled (ok=false) для ${flow.generatedPostId}`);
       await writePrompts(flow.generatedPostId!, { status: "cleaned" });
-      deps.onStepError?.({
-        step: "cleaned",
-        message: cleaned.error
-          ? `cleaner откатился на assembled (ok=false): ${cleaned.error}`
-          : "cleaner откатился на assembled (ok=false)",
-        fatal: false,
-        attempts: cleaned.attempts ?? cleanerAttempts,
-        model: cleaned.model ?? cleanerModel,
-        at: new Date().toISOString(),
-      });
+      deps.onStepError?.(
+        createStepError({
+          step: "cleaned",
+          message: cleaned.error
+            ? `cleaner откатился на assembled (ok=false): ${cleaned.error}`
+            : "cleaner откатился на assembled (ok=false)",
+          code: cleaned.error ? classifyStepError(cleaned.error) : "guard_rejected",
+          fatal: false,
+          attempts: cleaned.attempts ?? cleanerAttempts,
+          model: cleaned.model ?? cleanerModel,
+        }),
+      );
     }
 
-    await recordCostOnce("cleaned", {
-      cost: partialCosts.cleaned ?? 0,
-      model: cleaned.model ?? cleanerModel,
-      fallback: cleaned.fallback ?? cleanerFallback,
-      attempts: cleaned.attempts ?? cleanerAttempts,
-      durationMs: Date.now() - cleanerStartedAt,
-    });
+    const cleanerTotalCost = Math.max(partialCosts.cleaned ?? 0, cleaned.goodCost ?? 0);
+    const cleanerGoodCost = cleaned.ok ? (cleaned.goodCost ?? cleanerTotalCost) : 0;
+    await recordCostOnce(
+      "cleaned",
+      buildStepCostEntry({
+        totalCost: cleanerTotalCost,
+        goodCost: cleanerGoodCost,
+        model: cleaned.model ?? cleanerModel,
+        fallback: cleaned.fallback ?? cleanerFallback,
+        attempts: cleaned.attempts ?? cleanerAttempts,
+        durationMs: Date.now() - cleanerStartedAt,
+      }),
+    );
     emit?.({
       type: "cleaned",
       runId: flow.pipelineRunId!,
@@ -199,7 +211,9 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
 
     // ── G3: Drafts ×3 ──
     const draftsStartedAt = Date.now();
+    draftsStartedAtRef = draftsStartedAt;
     const slotStats: Record<string, StepCostEntry> = {};
+    draftsSlotStatsRef = slotStats;
     const draftAnglesPool = deps.loadDraftAngles
       ? await deps.loadDraftAngles()
       : deps.generateDrafts
@@ -210,45 +224,64 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
       const tracked: ChatTempFn = async (m, t, slotLabel) => {
         const key = slotLabel ?? String(Object.keys(slotStats).length + 1);
         const slotStartedAt = Date.now();
-        let slotCost = 0;
+        let slotTotalCost = 0;
         const addSlotCost = (c: number) => {
           if (Number.isFinite(c) && c >= 0) {
-            slotCost += c;
+            slotTotalCost += c;
             trackCost("drafts")(c);
           }
         };
-        const r = deps.chatTemp
-          ? await deps.chatTemp(m, t, slotLabel)
-          : await chatWithFallback(m, {
-              case: "drafts",
-              temperature: t,
-              maxTokens: DRAFTS_MAX_TOKENS,
-              signal: sig,
-              slotLabel,
-              onCost: addSlotCost,
+        try {
+          const r = deps.chatTemp
+            ? await deps.chatTemp(m, t, slotLabel)
+            : await chatWithFallback(m, {
+                case: "drafts",
+                temperature: t,
+                maxTokens: DRAFTS_MAX_TOKENS,
+                signal: sig,
+                slotLabel,
+                onCost: addSlotCost,
+              });
+          if (deps.chatTemp) addSlotCost(r.cost ?? 0);
+          slotStats[key] = buildStepCostEntry({
+            totalCost: slotTotalCost,
+            goodCost: r.cost ?? 0,
+            model: r.model,
+            fallback: r.fallback,
+            attempts: (slotStats[key]?.attempts ?? 0) + 1,
+            durationMs: Date.now() - slotStartedAt,
+          });
+          return r;
+        } catch (err) {
+          if (slotTotalCost > 0) {
+            slotStats[key] = buildStepCostEntry({
+              totalCost: slotTotalCost,
+              goodCost: 0,
+              attempts: (slotStats[key]?.attempts ?? 0) + 1,
+              durationMs: Date.now() - slotStartedAt,
             });
-        if (deps.chatTemp) addSlotCost(r.cost ?? 0);
-        slotStats[key] = {
-          cost: slotCost,
-          model: r.model,
-          fallback: r.fallback,
-          attempts: (slotStats[key]?.attempts ?? 0) + 1,
-          durationMs: Date.now() - slotStartedAt,
-        };
-        return r;
+          }
+          throw err;
+        }
       };
       return doDrafts(flow.cleanPrompt!, tracked, input.pillar, flow.generatedPostId!, draftAnglesPool);
     });
     await writePrompts(flow.generatedPostId!, { status: "drafted" });
 
     const slotEntries = Object.values(slotStats);
-    const draftsEntry: StepCostEntry = {
-      cost: partialCosts.drafts ?? 0,
+    const draftsTotalCost = Math.max(
+      partialCosts.drafts ?? 0,
+      slotEntries.reduce((sum, s) => sum + s.cost, 0),
+    );
+    const draftsGoodCost = slotEntries.reduce((sum, s) => sum + s.goodCost, 0);
+    const draftsEntry: StepCostEntry = buildStepCostEntry({
+      totalCost: draftsTotalCost,
+      goodCost: draftsGoodCost,
       fallback: slotEntries.some((s) => s.fallback === true),
       attempts: slotEntries.reduce((sum, s) => sum + (s.attempts ?? 1), 0),
       durationMs: Date.now() - draftsStartedAt,
-      ...(Object.keys(slotStats).length > 0 ? { slots: slotStats } : {}),
-    };
+      slots: slotStats,
+    });
     await recordCostOnce("drafts", draftsEntry);
     const legend = draftAnglesPool
       ? buildDraftLegend(draftAnglesPool)
@@ -300,13 +333,19 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
     await writePrompts(flow.generatedPostId!, { status: "judged" });
 
     // max: tracked видит невалидные попытки, judged.cost страхует DI-judge без chat-вызовов.
-    await recordCostOnce("judge", {
-      cost: Math.max(partialCosts.judge ?? 0, judged.cost),
-      model: judged.model ?? judgeModel,
-      fallback: judged.fallback ?? judgeFallback,
-      attempts: judged.attempts ?? judgeAttempts,
-      durationMs: Date.now() - judgeStartedAt,
-    });
+    const judgeTotalCost = Math.max(partialCosts.judge ?? 0, judged.cost);
+    const judgeGoodCost = judged.goodCost ?? judged.cost;
+    await recordCostOnce(
+      "judge",
+      buildStepCostEntry({
+        totalCost: judgeTotalCost,
+        goodCost: judgeGoodCost,
+        model: judged.model ?? judgeModel,
+        fallback: judged.fallback ?? judgeFallback,
+        attempts: judged.attempts ?? judgeAttempts,
+        durationMs: Date.now() - judgeStartedAt,
+      }),
+    );
     emit?.({
       type: "judge",
       runId: flow.pipelineRunId!,
@@ -332,7 +371,35 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
   } catch (e) {
     // Частичная цена: накопленное по шагам с вызовами (recordCostOnce идемпотентен).
     for (const [step, cost] of Object.entries(partialCosts) as Array<[CostStep, number]>) {
-      await recordCostOnce(step, { cost }).catch((ce) => {
+      let entry: StepCostEntry;
+      if (step === "drafts" && Object.keys(draftsSlotStatsRef).length > 0) {
+        // При падении шага drafts целиком вся сумма (включая успевшие завершиться слоты)
+        // уходит в wastedCost; слоты обнуляют goodCost для согласованности с родителем.
+        const failedSlots: Record<string, StepCostEntry> = {};
+        for (const [slotKey, slotEntry] of Object.entries(draftsSlotStatsRef)) {
+          failedSlots[slotKey] = buildStepCostEntry({
+            totalCost: slotEntry.cost,
+            goodCost: 0,
+            model: slotEntry.model,
+            fallback: slotEntry.fallback,
+            attempts: slotEntry.attempts,
+            durationMs: slotEntry.durationMs,
+          });
+        }
+        const slotsArr = Object.values(failedSlots);
+        const total = Math.max(cost, slotsArr.reduce((s, e) => s + e.cost, 0));
+        entry = buildStepCostEntry({
+          totalCost: total,
+          goodCost: 0,
+          fallback: slotsArr.some((s) => s.fallback === true),
+          attempts: slotsArr.reduce((s, e) => s + (e.attempts ?? 1), 0),
+          durationMs: draftsStartedAtRef > 0 ? Date.now() - draftsStartedAtRef : undefined,
+          slots: failedSlots,
+        });
+      } else {
+        entry = buildStepCostEntry({ totalCost: cost, goodCost: 0 });
+      }
+      await recordCostOnce(step, entry).catch((ce) => {
         console.error(`[generation] не удалось записать частичную цену шага ${step}: ${(ce as Error).message}`);
       });
     }

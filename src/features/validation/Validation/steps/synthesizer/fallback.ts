@@ -87,6 +87,7 @@ export function buildFallbackSummary(
     error: meta.error,
     model: meta.model,
     cost: meta.cost,
+    goodCost: 0,
     promptVersion: meta.promptVersion,
     attempts: meta.attempts,
   };

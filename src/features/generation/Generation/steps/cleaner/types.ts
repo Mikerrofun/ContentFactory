@@ -50,6 +50,7 @@ export interface CleanerResult {
   model?: string | null;
   fallback?: boolean;
   attempts?: number;
+  goodCost?: number;
   error?: string | null;
 }
 

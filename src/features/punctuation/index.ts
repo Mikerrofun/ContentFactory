@@ -55,6 +55,7 @@ export async function runPunctuation(
   const persist = deps.persist ?? ((record) => savePunctuationRun(record));
   const loadPrompt = deps.loadPrompt ?? loadPunctuationPrompt;
   let totalCost = 0;
+  let goodCost = 0;
   let model: string | null = null;
   let usedFallback = false;
   let promptVersion: string | null = null;
@@ -126,10 +127,17 @@ export async function runPunctuation(
           accumulatedApplied = [...accumulatedApplied, ...guarded.appliedEdits];
         }
 
+        // Stateful-раунды пунктуации: если раунд применил >= 1 валидную правку ИЛИ закрыл шаг чисто,
+        // стоимость его принятого LLM-вызова относится к goodCost; пустые/отклонённые целиком — к wastedCost.
+        const isCleanRound = guarded.rejectedRatio < PUNCTUATION_MAX_REJECTED_RATIO;
+        if (guarded.appliedEdits.length > 0 || isCleanRound) {
+          goodCost += llm.cost ?? 0;
+        }
+
         unresolvedRejected = guarded.rejectedEdits.length;
 
         // Если доля отклонённых < 30% (включая edits: []), принимаем результат без доп. ретрая.
-        if (guarded.rejectedRatio < PUNCTUATION_MAX_REJECTED_RATIO) {
+        if (isCleanRound) {
           completed = true;
           break;
         }
@@ -165,6 +173,9 @@ export async function runPunctuation(
         promptVersion,
       });
 
+      const clampedGood = Math.min(totalCost, Math.max(0, goodCost));
+      const wastedCost = Math.max(0, totalCost - clampedGood);
+
       return {
         punctuationRunId,
         status: scored.status,
@@ -177,6 +188,8 @@ export async function runPunctuation(
         fallback: usedFallback,
         promptVersion,
         cost: totalCost,
+        goodCost: clampedGood,
+        wastedCost,
         attempts,
         error: null,
       };
@@ -215,6 +228,8 @@ export async function runPunctuation(
     fallback: usedFallback,
     promptVersion,
     cost: totalCost,
+    goodCost: 0,
+    wastedCost: totalCost,
     attempts,
     error: lastError,
   };

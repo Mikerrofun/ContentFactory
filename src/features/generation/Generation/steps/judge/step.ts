@@ -81,6 +81,7 @@ export async function runJudgeStep(
         winnerLabel: winner,
         justification: verdict.justification,
         cost: totalCost,
+        goodCost: llm.cost ?? 0,
         model: llm.model,
         fallback: usedFallback,
         attempts: attempt,

@@ -414,37 +414,3 @@ export function getPrimary(modelCase: ModelCase): ModelSpec {
 export function getFallback(modelCase: ModelCase): ModelSpec {
   return MODEL_REGISTRY[modelCase].fallback;
 }
-
-// --- Совместимость: legacy-формат матрицы claudehub ---
-
-export interface ClaudeHubModelSpec {
-  maxOutputTokens: number;
-  inputPricePerMTok: number;
-  outputPricePerMTok: number;
-}
-
-export const CLAUDEHUB_MODELS: Record<ClaudeHubModel, ClaudeHubModelSpec> = Object.fromEntries(
-  CLAUDEHUB_MODEL_IDS.map((id) => {
-    const def = CLAUDEHUB_MODELS_DEF[id];
-    return [
-      id,
-      {
-        maxOutputTokens: def.maxOutputTokens ?? 0,
-        inputPricePerMTok: def.pricing?.inputPricePerMTok ?? 0,
-        outputPricePerMTok: def.pricing?.outputPricePerMTok ?? 0,
-      },
-    ];
-  }),
-) as Record<ClaudeHubModel, ClaudeHubModelSpec>;
-
-export const CLAUDEHUB_EXCLUDED_CASES: ReadonlySet<ModelCase> = new Set<ModelCase>(
-  MODEL_CASES.filter((modelCase) => !MODEL_PROFILES.claudehub.cases[modelCase]),
-);
-
-export function getClaudeHubChain(
-  modelCase: ModelCase,
-  slotLabel?: ClaudeHubDraftSlot,
-): readonly ClaudeHubModel[] | null {
-  const chain = getProfileCaseChain(MODEL_PROFILES.claudehub, modelCase, slotLabel);
-  return chain ? (chain as readonly ClaudeHubModel[]) : null;
-}

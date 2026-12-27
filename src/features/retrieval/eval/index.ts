@@ -25,6 +25,8 @@ export async function evalRetrieve(
   let report = null;
   let judgeError: string | null = null;
   let partialCost = 0;
+  let goodCost = 0;
+  let wastedCost = 0;
   let fallback = false;
   let attempts = 0;
   let lastModel: string | null = null;
@@ -33,6 +35,8 @@ export async function evalRetrieve(
     fallback = judge.fallback;
     attempts = judge.attempts ?? 1;
     lastModel = judge.model;
+    goodCost = judge.goodCost ?? judge.cost;
+    wastedCost = judge.wastedCost ?? Math.max(0, judge.cost - goodCost);
     report = {
       tracker: snapshot,
       metrics: toMetrics(judge.answer),
@@ -62,6 +66,8 @@ export async function evalRetrieve(
       judgeModel: lastModel,
       error: judgeError,
       cost: partialCost,
+      goodCost: 0,
+      wastedCost: partialCost,
       fallback,
       attempts,
       durationMs,
@@ -74,6 +80,8 @@ export async function evalRetrieve(
     judgeModel: report.judgeModel,
     error: null,
     cost: report.cost,
+    goodCost,
+    wastedCost,
     fallback,
     attempts,
     durationMs,

@@ -5,7 +5,7 @@ import { runPipeline } from "../index";
 import type { BundleResult } from "@/features/retrieval";
 import type { GenerationResult } from "@/features/generation/BodyGeneration/types/generation.types";
 import type { EvalResult } from "@/features/retrieval/eval/types";
-import { extractEntryCost } from "@/shared/lib/costs";
+import { buildStepCostEntry, extractEntryCost } from "@/shared/lib/costs";
 import type { PipelineDeps } from "../types";
 
 const okEval = (cost = 0): EvalResult => ({
@@ -280,7 +280,7 @@ test("runPipeline: recordCost пробрасывается в Generation (шаг
     recordCost: async (_runId, step, cost) => { recorded.push([step, extractEntryCost(cost) ?? 0]); },
     runGeneration: async (_input, gdeps) => {
       seenRecordCost = typeof gdeps?.recordCost;
-      await gdeps?.recordCost?.("drafts", 0.07);
+      await gdeps?.recordCost?.("drafts", buildStepCostEntry({ totalCost: 0.07, goodCost: 0.07 }));
       return genOut;
     },
   });
@@ -308,17 +308,30 @@ test("runPipeline: сбой eval → цена пишется, generation не в
   assert.match(failed ?? "", /EvalKit-контекста/);
 });
 
-test("normalizeStepCosts: null/мусор → {}, невалидные значения отбрасываются", async () => {
+test("normalizeStepCosts: null/мусор/плоские числа → {}, строгие StepCostEntry проходят", async () => {
   const { normalizeStepCosts } = await import("../lib/pipeline-run");
   assert.deepEqual(normalizeStepCosts(null), {});
   assert.deepEqual(normalizeStepCosts(undefined), {});
   assert.deepEqual(normalizeStepCosts("x"), {});
   assert.deepEqual(normalizeStepCosts([1, 2]), {});
   assert.deepEqual(
-    normalizeStepCosts({ eval: 0.1, cleaned: -1, judge: "x", title: Number.NaN, drafts: 0 }),
+    normalizeStepCosts({
+      eval: buildStepCostEntry({ totalCost: 0.1, goodCost: 0.1 }),
+      cleaned: { cost: -1, goodCost: 0, wastedCost: 0 },
+      judge: "x",
+      title: 0.05, // legacy плоское число отбрасывается
+      drafts: buildStepCostEntry({ totalCost: 0, goodCost: 0 }),
+    }),
     { eval: 0.1, drafts: 0 },
   );
-  assert.deepEqual(normalizeStepCosts({ bundle: 5, eval: 1 }), { eval: 1 });
+  assert.deepEqual(
+    normalizeStepCosts({
+      bundle: buildStepCostEntry({ totalCost: 5, goodCost: 5 }),
+      validation: buildStepCostEntry({ totalCost: 0.2, goodCost: 0.2 }),
+      eval: buildStepCostEntry({ totalCost: 1, goodCost: 1 }),
+    }),
+    { eval: 1 },
+  );
 });
 
 test("runPipeline: результат содержит тело из generation и заголовок из шага title", async () => {

@@ -4,9 +4,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildStepCostEntry,
   flattenStepCosts,
   mergePipelineAndValidationCosts,
   normalizeStepCostsMap,
+  sumStepCostBreakdown,
   sumStepCosts,
   type StepCostEntry,
 } from "@/shared/lib/costs";
@@ -21,66 +23,57 @@ import type { EvalResult } from "@/features/retrieval/eval/types";
 import type { PipelineDeps } from "../types";
 import type { CreateRunMeta, UpdateRunPatch } from "../lib/pipeline-run";
 
-test("StepCostsMap: обратная совместимость плоских чисел и StepCostEntry + merge PipelineRun и ValidationRun", () => {
-  // Старый плоский формат
+test("StepCostsMap: строгий контракт тройной стоимости без legacy-адаптеров + merge PipelineRun и ValidationRun", () => {
+  // Старый плоский формат и объекты без goodCost/wastedCost строго отбрасываются
   const legacy = { eval: 0.01, drafts: 0.05, validation: 0.03 };
-  assert.equal(Math.abs(sumStepCosts(legacy) - 0.09) < 1e-9, true);
-  assert.deepEqual(flattenStepCosts(legacy), { eval: 0.01, drafts: 0.05, validation: 0.03 });
+  assert.equal(sumStepCosts(legacy), 0);
+  assert.deepEqual(flattenStepCosts(legacy), {});
+  assert.deepEqual(normalizeStepCostsMap({ eval: { cost: 0.01 } }), {});
 
-  // Новый формат StepCostEntry (одинаковый для PipelineRun.costs и ValidationRun.costs)
+  // Строгий формат StepCostEntry (одинаковый для PipelineRun.costs и ValidationRun.costs)
   const pipelineCosts = {
-    eval: { cost: 0.002, model: "deepseek", fallback: false, attempts: 1, durationMs: 1200 },
-    drafts: {
-      cost: 0.03,
+    eval: buildStepCostEntry({ totalCost: 0.002, goodCost: 0.002, model: "deepseek", fallback: false, attempts: 1, durationMs: 1200 }),
+    drafts: buildStepCostEntry({
+      totalCost: 0.03,
+      goodCost: 0.025,
       fallback: false,
       attempts: 3,
       durationMs: 25000,
       slots: {
-        "1": { cost: 0.01, model: "m1", fallback: false, attempts: 1, durationMs: 20000 },
-        "2": { cost: 0.01, model: "m2", fallback: false, attempts: 1, durationMs: 22000 },
-        "3": { cost: 0.01, model: "m1", fallback: false, attempts: 1, durationMs: 25000 },
+        "1": buildStepCostEntry({ totalCost: 0.01, goodCost: 0.01, model: "m1", fallback: false, attempts: 1, durationMs: 20000 }),
+        "2": buildStepCostEntry({ totalCost: 0.01, goodCost: 0.005, model: "m2", fallback: false, attempts: 2, durationMs: 22000 }),
+        "3": buildStepCostEntry({ totalCost: 0.01, goodCost: 0.01, model: "m1", fallback: false, attempts: 1, durationMs: 25000 }),
       },
-    },
-    title: { cost: 0.001, model: "gpt", fallback: false, attempts: 1, durationMs: 900 },
+    }),
+    title: buildStepCostEntry({ totalCost: 0.001, goodCost: 0.001, model: "gpt", fallback: false, attempts: 1, durationMs: 900 }),
+    // Даже если кто-то передаст validation внутри PipelineRun.costs — merge его игнорирует.
+    validation: buildStepCostEntry({ totalCost: 0.99, goodCost: 0.99 }),
   };
   const validationCostsFlat = {
-    analyst: { cost: 0.004, model: "gpt", fallback: false, attempts: 1, durationMs: 8000 },
-    groundedness: {
-      cost: 0.006,
+    analyst: buildStepCostEntry({ totalCost: 0.004, goodCost: 0.004, model: "gpt", fallback: false, attempts: 1, durationMs: 8000 }),
+    groundedness: buildStepCostEntry({
+      totalCost: 0.006,
+      goodCost: 0.004,
       model: "gpt + glm",
       fallback: true,
       attempts: 3,
       durationMs: 12000,
-    },
-  };
-  const validationCostsLegacySlots = {
-    analyst: { cost: 0.004, model: "gpt", fallback: false, attempts: 1, durationMs: 8000 },
-    groundedness: {
-      cost: 0.006,
-      fallback: true,
-      attempts: 3,
-      durationMs: 12000,
-      slots: {
-        A: { cost: 0.002, model: "gpt", fallback: false, attempts: 1, durationMs: 10000 },
-        B: { cost: 0.004, model: "glm", fallback: true, attempts: 2, durationMs: 12000 },
-      },
-    },
+    }),
   };
 
   const normPipe = normalizeStepCostsMap(pipelineCosts);
   assert.equal(normPipe.drafts?.slots?.["2"]?.model, "m2");
+  assert.equal(normPipe.drafts?.wastedCost, 0.005);
   assert.ok(Math.abs(sumStepCosts(validationCostsFlat) - 0.01) < 1e-9);
-  assert.ok(Math.abs(sumStepCosts(validationCostsLegacySlots) - 0.01) < 1e-9);
+  assert.deepEqual(sumStepCostBreakdown(validationCostsFlat), { cost: 0.01, goodCost: 0.008, wastedCost: 0.002 });
 
-  // Совмещение PipelineRun.costs + sumStepCosts(ValidationRun.costs) — одинаково для плоского и старого слотового формата.
-  const mergedFlat = mergePipelineAndValidationCosts(pipelineCosts, validationCostsFlat);
-  const mergedSlots = mergePipelineAndValidationCosts(pipelineCosts, validationCostsLegacySlots);
-  assert.deepEqual(mergedFlat, { eval: 0.002, drafts: 0.03, title: 0.001, validation: 0.01 });
-  assert.deepEqual(mergedSlots, { eval: 0.002, drafts: 0.03, title: 0.001, validation: 0.01 });
+  // Совмещение PipelineRun.costs (7 шагов) + ValidationRun.costs (validation берётся ТОЛЬКО из validationCosts)
+  const merged = mergePipelineAndValidationCosts(pipelineCosts, validationCostsFlat);
+  assert.deepEqual(merged, { eval: 0.002, drafts: 0.03, title: 0.001, validation: 0.01 });
 
-  // Fallback для исторических прогонов (ValidationRun.costs === null -> остаётся старый PipelineRun.costs.validation)
-  const mergedLegacy = mergePipelineAndValidationCosts(legacy, null);
-  assert.deepEqual(mergedLegacy, { eval: 0.01, drafts: 0.05, validation: 0.03 });
+  // Без ValidationRun.costs ключ validation не появляется (fallback на PipelineRun.costs.validation удалён)
+  const mergedWithoutVal = mergePipelineAndValidationCosts(pipelineCosts, null);
+  assert.deepEqual(mergedWithoutVal, { eval: 0.002, drafts: 0.03, title: 0.001 });
 });
 
 test("chatWithFallback: onCost учитывает сгоревшую попытку primary при переходе на fallback строго без двойного сложения", async () => {
@@ -379,17 +372,18 @@ test("ValidationRun.costs: чекеры пишут плоский StepCostEntry 
   }
 });
 
-test("normalizeStepErrors: читает единый StepErrorEntry и обратно совместимо legacy subStep/attempt/slot", () => {
+test("normalizeStepErrors: строгий StepErrorEntry с обязательным code (legacy subStep/attempt без code отбрасывается)", () => {
   const mixed = [
-    { step: "regeneration", attempts: 2, message: "guard rejected", fatal: true, model: "m1", at: "2026-12-26T10:00:00Z" },
+    { step: "regeneration", code: "guard_rejected", attempts: 2, message: "guard rejected", fatal: true, model: "m1", at: "2026-12-26T10:00:00Z" },
     { subStep: "ai_tells", slot: "B", attempt: 3, message: "ai_tells/B: bad json", fatal: false, model: "m2", at: "2026-12-25T10:00:00Z" },
+    { step: "punctuation", message: "без code — отбрасывается", fatal: false, at: "2026-12-26T10:00:00Z" },
+    { step: "punctuation", code: "not_a_real_code", message: "невалидный code", fatal: false, at: "2026-12-26T10:00:00Z" },
     { message: "без шага — отбрасывается" },
     null,
   ];
   const normalized = normalizeStepErrors(mixed);
   assert.deepEqual(normalized, [
-    { step: "regeneration", attempts: 2, message: "guard rejected", fatal: true, model: "m1", at: "2026-12-26T10:00:00Z" },
-    { step: "ai_tells", attempts: 3, message: "ai_tells/B: bad json", fatal: false, model: "m2", at: "2026-12-25T10:00:00Z" },
+    { step: "regeneration", code: "guard_rejected", attempts: 2, message: "guard rejected", fatal: true, model: "m1", at: "2026-12-26T10:00:00Z" },
   ]);
 });
 

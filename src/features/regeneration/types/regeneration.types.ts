@@ -78,6 +78,8 @@ export interface RunRegenerationOutput {
   fallback?: boolean;
   promptVersion: string | null;
   cost: number;
+  goodCost?: number;
+  wastedCost?: number;
   attempts: number;
   durationMs?: number;
   error: string | null;

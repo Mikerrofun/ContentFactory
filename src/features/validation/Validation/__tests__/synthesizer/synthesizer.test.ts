@@ -551,7 +551,7 @@ test("runValidation: запускает синтезатор после чеке
         return "val-1";
       },
       recordCost: async (_step, cost) => {
-        totalCostRecorded = cost;
+        totalCostRecorded = cost.cost;
       },
       onEvent: (evt) => {
         if (evt.type === "validation_step" && (evt as ValidationStepEvent).step === "synthesizer") {

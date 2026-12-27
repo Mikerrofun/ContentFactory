@@ -96,6 +96,8 @@ export interface EvalChatOutcome<T> {
   model: string;
   fallback: boolean;
   cost: number;
+  goodCost: number;
+  wastedCost: number;
 }
 
 // Primary (все провайдеры по одному) → fallback-модель (тоже по одному) → throw наверх.
@@ -117,7 +119,10 @@ export async function evalChatJSONWithFallback<T = unknown>(
   let primaryError: Error;
   try {
     const r = await runEvalModel<T>(JUDGE_MODEL, PRIMARY_PROVIDER, deps.primary, messages, trackedOpts);
-    return { data: r.data, model: JUDGE_MODEL, fallback: false, cost: totalCost > 0 ? totalCost : r.cost };
+    const finalTotal = totalCost > 0 ? totalCost : r.cost;
+    const goodCost = Math.min(finalTotal, Math.max(0, r.cost));
+    const wastedCost = Math.max(0, finalTotal - goodCost);
+    return { data: r.data, model: JUDGE_MODEL, fallback: false, cost: finalTotal, goodCost, wastedCost };
   } catch (err) {
     primaryError = err instanceof Error ? err : new Error(String(err));
     // Если DI primary-мок бросил ошибку с полем cost, учитываем сгоревшую цену primary.
@@ -138,7 +143,10 @@ export async function evalChatJSONWithFallback<T = unknown>(
   ];
   try {
     const r = await runEvalModel<T>(JUDGE_FALLBACK_MODEL, FALLBACK_PROVIDER, deps.fallback, fallbackMessages, trackedOpts);
-    return { data: r.data, model: JUDGE_FALLBACK_MODEL, fallback: true, cost: totalCost > 0 ? totalCost : r.cost };
+    const finalTotal = totalCost > 0 ? totalCost : r.cost;
+    const goodCost = Math.min(finalTotal, Math.max(0, r.cost));
+    const wastedCost = Math.max(0, finalTotal - goodCost);
+    return { data: r.data, model: JUDGE_FALLBACK_MODEL, fallback: true, cost: finalTotal, goodCost, wastedCost };
   } catch (fbErr) {
     const fbErrCost = typeof (fbErr as { cost?: unknown }).cost === "number" ? (fbErr as { cost: number }).cost : 0;
     if (fbErrCost > 0 && deps.fallback) trackCost(fbErrCost);

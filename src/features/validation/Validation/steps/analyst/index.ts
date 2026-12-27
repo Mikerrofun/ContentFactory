@@ -3,6 +3,7 @@
 // правку редактора, а не шум модели. Паспорт — evidence, не истина и не вердикт.
 import { RETRY_DEFAULTS } from "@/shared/lib/net/with-retry";
 import { extractJsonObject as sharedExtractJsonObject } from "@/shared/lib/extract-json";
+import { createStepError } from "@/shared/lib/step-errors";
 import { loadAnalystPrompt } from "./input";
 import { computePassportMetrics, splitParagraphs } from "./metrics";
 import { buildAnalystMessages } from "./prompt";
@@ -44,14 +45,16 @@ export async function analyzeText(
     if (!jsonText) {
       lastError = "ответ не содержит JSON-объект паспорта";
       console.warn(`[validation/analyst] попытка ${attempt}: ${lastError}`);
-      deps.onStepError?.({
-        step: "analyst",
-        attempts: attempt,
-        message: lastError,
-        fatal: attempt === RETRY_DEFAULTS.validateAttempts,
-        model: model || null,
-        at: new Date().toISOString(),
-      });
+      deps.onStepError?.(
+        createStepError({
+          step: "analyst",
+          code: "parse_schema_error",
+          attempts: attempt,
+          message: lastError,
+          fatal: attempt === RETRY_DEFAULTS.validateAttempts,
+          model: model || null,
+        }),
+      );
       continue;
     }
     let parsed: unknown;
@@ -60,14 +63,16 @@ export async function analyzeText(
     } catch {
       lastError = "JSON паспорта не парсится";
       console.warn(`[validation/analyst] попытка ${attempt}: ${lastError}`);
-      deps.onStepError?.({
-        step: "analyst",
-        attempts: attempt,
-        message: lastError,
-        fatal: attempt === RETRY_DEFAULTS.validateAttempts,
-        model: model || null,
-        at: new Date().toISOString(),
-      });
+      deps.onStepError?.(
+        createStepError({
+          step: "analyst",
+          code: "parse_schema_error",
+          attempts: attempt,
+          message: lastError,
+          fatal: attempt === RETRY_DEFAULTS.validateAttempts,
+          model: model || null,
+        }),
+      );
       continue;
     }
     const verdict = validateAnalystAnswer(parsed, input.text, paragraphs.length, quoteIndex);
@@ -79,14 +84,16 @@ export async function analyzeText(
       if (thin && attempt < RETRY_DEFAULTS.validateAttempts) {
         lastError = `в реестре claims всего ${verdict.value.claims.length} записей на ${paragraphs.length} абзацев: пропущены самостоятельные утверждения текста. Перепиши паспорт, включив каждое утверждение отдельной записью.`;
         console.warn(`[validation/analyst] попытка ${attempt}: тонкий паспорт (${lastError})`);
-        deps.onStepError?.({
-          step: "analyst",
-          attempts: attempt,
-          message: lastError,
-          fatal: false,
-          model: model || null,
-          at: new Date().toISOString(),
-        });
+        deps.onStepError?.(
+          createStepError({
+            step: "analyst",
+            code: "guard_rejected",
+            attempts: attempt,
+            message: lastError,
+            fatal: false,
+            model: model || null,
+          }),
+        );
         continue;
       }
       // Кодовый блок metrics заменяет модельный целиком; chars перезаписывает код.
@@ -105,6 +112,7 @@ export async function analyzeText(
         model,
         fallback: usedFallback,
         cost: totalCost,
+        goodCost: llm.cost ?? 0,
         promptVersion,
         attempts: attempt,
         droppedQuotes: verdict.droppedQuotes,
@@ -112,14 +120,16 @@ export async function analyzeText(
     }
     lastError = verdict.error;
     console.warn(`[validation/analyst] попытка ${attempt}: невалидный паспорт — ${verdict.error}`);
-    deps.onStepError?.({
-      step: "analyst",
-      attempts: attempt,
-      message: verdict.error,
-      fatal: attempt === RETRY_DEFAULTS.validateAttempts,
-      model: model || null,
-      at: new Date().toISOString(),
-    });
+    deps.onStepError?.(
+      createStepError({
+        step: "analyst",
+        code: "parse_schema_error",
+        attempts: attempt,
+        message: verdict.error,
+        fatal: attempt === RETRY_DEFAULTS.validateAttempts,
+        model: model || null,
+      }),
+    );
   }
 
   throw new Error(`analyst: не удалось получить валидный паспорт после ${RETRY_DEFAULTS.validateAttempts} попыток (${lastError ?? "—"}; droppedQuotes=${lastDropped}, cost=${totalCost})`);

@@ -73,6 +73,8 @@ export interface RunPunctuationOutput {
   fallback?: boolean;
   promptVersion: string | null;
   cost: number;
+  goodCost?: number;
+  wastedCost?: number;
   attempts: number;
   error: string | null;
 }

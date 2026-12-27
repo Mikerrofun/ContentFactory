@@ -4,10 +4,11 @@ import { prisma } from "@/db/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { maybeSweepStaleRuns } from "@/features/pipeline/lib/zombie-guard";
 import {
-  LEGACY_ALL_COST_STEPS,
+  buildStepCostEntry,
   mergePipelineAndValidationCosts,
   normalizeStepCostsMap,
-  sumStepCosts,
+  PIPELINE_COST_STEPS,
+  sumStepCostBreakdown,
   VALIDATION_COST_STEPS,
   type StepCostEntry,
 } from "@/shared/lib/costs";
@@ -197,28 +198,32 @@ export async function getPipelineOverviewStats(filter: AnalyticsFilter = {}): Pr
       durations.push(r.durationMs);
     }
 
-    const pMap = normalizeStepCostsMap(r.costs, LEGACY_ALL_COST_STEPS);
+    const pMap = normalizeStepCostsMap(r.costs, PIPELINE_COST_STEPS);
     const valRow = r.validations[0];
     const vMap = normalizeStepCostsMap(valRow?.costs, VALIDATION_COST_STEPS);
     const hasAutonomousValCosts = Object.keys(vMap).length > 0;
 
     for (const [step, entry] of Object.entries(pMap)) {
       if (!entry) continue;
-      if (step === "validation" && hasAutonomousValCosts) continue;
       accumulateStepEntry(stepAcc, step, entry);
       totalCost += entry.cost;
     }
 
     if (hasAutonomousValCosts) {
-      const valCost = sumStepCosts(vMap);
+      const valBreakdown = sumStepCostBreakdown(vMap);
       const valEntries = Object.values(vMap).filter((e): e is StepCostEntry => Boolean(e));
-      accumulateStepEntry(stepAcc, "validation", {
-        cost: valCost,
-        fallback: valEntries.some((e) => e.fallback === true),
-        attempts: valEntries.reduce((s, e) => s + (e.attempts ?? 1), 0),
-        durationMs: valRow?.durationMs ?? undefined,
-      });
-      totalCost += valCost;
+      accumulateStepEntry(
+        stepAcc,
+        "validation",
+        buildStepCostEntry({
+          totalCost: valBreakdown.cost,
+          goodCost: valBreakdown.goodCost,
+          fallback: valEntries.some((e) => e.fallback === true),
+          attempts: valEntries.reduce((s, e) => s + (e.attempts ?? 1), 0),
+          durationMs: valRow?.durationMs ?? undefined,
+        }),
+      );
+      totalCost += valBreakdown.cost;
     }
 
     accumulateStepErrors(errAcc, "pipeline", r.stepErrors);

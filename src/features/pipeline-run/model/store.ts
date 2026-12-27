@@ -1,5 +1,5 @@
 // Стор прогонов (useSyncExternalStore, localStorage). Цены в событиях нет — только costs из GET.
-import { flattenStepCosts, LEGACY_ALL_COST_STEPS } from "@/shared/lib/costs";
+import { MERGED_COST_STEPS, normalizeFlatStepCosts } from "@/shared/lib/costs";
 import { normalizeStepErrors } from "@/shared/lib/step-errors";
 import { STEP_ORDER, STORAGE_KEY, VALIDATION_STEP_ORDER } from "../config";
 import {
@@ -45,9 +45,9 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 const STEP_STATUSES: StepStatus[] = ["pending", "active", "done", "error"];
 
-// Легаси-снапшоты и новый StepCostsMap: читаем и плоские числа, и StepCostEntry.
+// Плоская карта цен (StepCosts), сведённая через GET /api/pipeline/run или /api/runs/[id].
 function normalizeCosts(raw: unknown): StepCosts {
-  return flattenStepCosts(raw, LEGACY_ALL_COST_STEPS);
+  return normalizeFlatStepCosts(raw, MERGED_COST_STEPS);
 }
 
 function normalizeRun(id: string, raw: unknown): RunState | null {

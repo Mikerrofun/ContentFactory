@@ -11,6 +11,7 @@ export interface JudgeStepRecord {
   justification: string;
   // Стоимость LLM-вызова шага (USD; free → 0).
   cost?: number;
+  goodCost?: number;
   model?: string | null;
   fallback?: boolean;
   attempts?: number;
@@ -32,6 +33,7 @@ export interface JudgeResult {
   steps: JudgeStepRecord[];
   promptFileVersion: string;
   cost: number;
+  goodCost?: number;
   model?: string | null;
   fallback?: boolean;
   attempts?: number;

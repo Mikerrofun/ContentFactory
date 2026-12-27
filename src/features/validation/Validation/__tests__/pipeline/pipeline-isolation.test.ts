@@ -102,7 +102,7 @@ test("runPipeline: runValidation OK -> validated эмитнут, ValidationRun �
       assert.equal(input.text, "Тело поста");
       const report = { generatedPostId: input.generatedPostId, pipelineRunId: input.pipelineRunId, pillar: input.pillar, inputText: input.text, analysis: [] };
       saved.push({ generatedPostId: report.generatedPostId });
-      await vdeps?.recordCost?.("validation", 0.12);
+      await vdeps?.recordCost?.("validation", { cost: 0.12, goodCost: 0.12, wastedCost: 0 });
       return okOut;
     },
     recordCost: async () => {},

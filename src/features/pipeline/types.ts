@@ -9,7 +9,7 @@ import type { RegenerationDeps, RunRegenerationInput, RunRegenerationOutput } fr
 import type { PunctuationDeps, RunPunctuationInput, RunPunctuationOutput } from "@/features/punctuation/types/punctuation.types";
 import type { EvalResult } from "@/features/retrieval/eval/types";
 import type { PromptSnapshot } from "@/shared/lib/prompt-cache";
-import type { StepCostValue } from "@/shared/lib/costs";
+import type { StepCostEntry } from "@/shared/lib/costs";
 import type { CreateRunMeta, RunSource, UpdateRunPatch } from "./lib/pipeline-run";
 import type { CostStep, PipelineObserver, RunMode } from "./events";
 
@@ -36,7 +36,7 @@ export interface PipelineDeps {
   eval?: (result: BundleResult, trace: Trace | null, pipelineRunId?: string | null) => Promise<EvalResult | null>;
   createRun?: (meta: CreateRunMeta) => Promise<string>;
   updateRun?: (id: string, patch: UpdateRunPatch) => Promise<void>;
-  recordCost?: (runId: string, step: CostStep, cost: StepCostValue) => Promise<void>;
+  recordCost?: (runId: string, step: CostStep, cost: StepCostEntry) => Promise<void>;
   saveBundle?: (pipelineRunId: string, bundle: BundleResult) => Promise<void>;
   chat?: ChatFn;
   runGeneration?: (

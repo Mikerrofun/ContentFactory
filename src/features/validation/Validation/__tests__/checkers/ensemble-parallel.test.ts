@@ -396,7 +396,7 @@ test("runValidation: параллельный запуск 5 чекеров, ф�
       loadMarkerRules: async () => [],
       persistValidationRun: async () => "val-1",
       recordCost: async (_step, cost) => {
-        recordedCost = cost;
+        recordedCost = cost.cost;
       },
       onEvent: (evt) => {
         if (evt.type === "validation_step" && evt.status === "started") {

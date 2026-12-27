@@ -47,6 +47,7 @@ export const generateTitle: GenerateTitleFn = async (input, chat) => {
         fallback: usedFallback,
         files: input.fileRefs ?? [],
         cost: totalCost,
+        goodCost: llm.cost ?? 0,
         attempts: attempt,
       };
     }

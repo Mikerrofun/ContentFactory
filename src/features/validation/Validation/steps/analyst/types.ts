@@ -106,6 +106,7 @@ export interface AnalystResult {
   model: string;
   fallback?: boolean;
   cost: number;
+  goodCost?: number;
   promptVersion: string;
   attempts: number;
   droppedQuotes: number;
