@@ -714,6 +714,8 @@ export function mergeDetailedRollups(
     retryWasteCost,
     failedRunCost,
     reworkCost,
+    validationCost: validationTotalBucket.cost,
+    regenerationCost: pipelineStepsMap.get("regeneration")?.cost ?? 0,
     goodOnGeneratedPct: safePct(goodOnGeneratedCost, totalCost, 1),
     retryWastePct: safePct(retryWasteCost, totalCost, 1),
     failedRunPct: safePct(failedRunCost, totalCost, 1),

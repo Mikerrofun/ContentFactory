@@ -206,7 +206,9 @@ export function SpendTrendChart({
               fill={CHART_COLORS.primary}
               radius={[0, 0, 0, 0]}
               maxBarSize={28}
-              isAnimationActive={false}
+              isAnimationActive
+              animationDuration={380}
+              animationEasing="ease-out"
             />
             <Bar
               yAxisId="cost"
@@ -215,7 +217,9 @@ export function SpendTrendChart({
               fill={CHART_COLORS.warning}
               radius={[4, 4, 0, 0]}
               maxBarSize={28}
-              isAnimationActive={false}
+              isAnimationActive
+              animationDuration={380}
+              animationEasing="ease-out"
             />
             {!compact ? (
               <Line
@@ -227,7 +231,9 @@ export function SpendTrendChart({
                 dot={{ r: 3, fill: CHART_COLORS.info, strokeWidth: 0 }}
                 activeDot={{ r: 5 }}
                 connectNulls
-                isAnimationActive={false}
+                isAnimationActive
+                animationDuration={400}
+                animationEasing="ease-out"
               />
             ) : null}
           </ComposedChart>

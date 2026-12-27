@@ -1,17 +1,24 @@
-// Версионированный кэш статистики в localStorage (cf.studio.stats.v1, до 12 срезов).
-// Политика сброса: при любой смене syncToken все старые срезы кэша очищаются.
-import type { StatsDashboardPayload, StatsFilterState } from "../model/stats.types";
+// Версионированный кэш статистики в localStorage (cf.studio.stats.v2, до 12 срезов LRU).
+// Хранит dashboard и первую страницу реестра (defaultRuns) под единым syncToken;
+// при любой смене syncToken все старые срезы кэша очищаются целиком.
+import type {
+  StatsDashboardPayload,
+  StatsFilterState,
+  StatsRunsPagePayload,
+} from "../model/stats.types";
 
-const STORAGE_KEY = "cf.studio.stats.v1";
+export const STATS_CACHE_STORAGE_KEY = "cf.studio.stats.v2";
+const CACHE_VERSION = 2;
 const MAX_CACHE_ENTRIES = 12;
 
-interface CachedDashboardEntry {
+export interface CachedDashboardEntry {
   dashboard: StatsDashboardPayload;
+  defaultRuns?: StatsRunsPagePayload;
   savedAt: number;
 }
 
 export interface StatsCacheEnvelope {
-  version: 1;
+  version: 2;
   syncToken: string | null;
   lastSyncedAt: string | null;
   lastFilter?: Partial<StatsFilterState>;
@@ -20,7 +27,7 @@ export interface StatsCacheEnvelope {
 
 function emptyEnvelope(): StatsCacheEnvelope {
   return {
-    version: 1,
+    version: CACHE_VERSION,
     syncToken: null,
     lastSyncedAt: null,
     entries: {},
@@ -43,19 +50,19 @@ export function buildFilterCacheKey(filter: StatsFilterState): string {
 export function readStatsCache(): StatsCacheEnvelope {
   if (typeof window === "undefined") return emptyEnvelope();
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(STATS_CACHE_STORAGE_KEY);
     if (!raw) return emptyEnvelope();
     const parsed: unknown = JSON.parse(raw);
     if (
       typeof parsed !== "object" ||
       parsed === null ||
-      (parsed as { version?: unknown }).version !== 1
+      (parsed as { version?: unknown }).version !== CACHE_VERSION
     ) {
       return emptyEnvelope();
     }
     const env = parsed as StatsCacheEnvelope;
     return {
-      version: 1,
+      version: CACHE_VERSION,
       syncToken: typeof env.syncToken === "string" ? env.syncToken : null,
       lastSyncedAt: typeof env.lastSyncedAt === "string" ? env.lastSyncedAt : null,
       lastFilter: env.lastFilter,
@@ -68,37 +75,50 @@ export function readStatsCache(): StatsCacheEnvelope {
 
 function writeStatsCache(envelope: StatsCacheEnvelope): void {
   if (typeof window === "undefined") return;
-  try {
-    // Ограничиваем число сохранённых срезов LRU по savedAt (до MAX_CACHE_ENTRIES).
-    const sortedEntries = Object.entries(envelope.entries)
-      .sort((a, b) => b[1].savedAt - a[1].savedAt)
-      .slice(0, MAX_CACHE_ENTRIES);
-    const trimmed: StatsCacheEnvelope = {
-      ...envelope,
-      entries: Object.fromEntries(sortedEntries),
-    };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
-  } catch {
-    // При QuotaExceededError сбрасываем тяжёлые срезы и сохраняем хотя бы syncToken + последний фильтр.
+  const sortedEntries = Object.entries(envelope.entries)
+    .sort((a, b) => b[1].savedAt - a[1].savedAt)
+    .slice(0, MAX_CACHE_ENTRIES);
+
+  const tryPersist = (entries: Array<[string, CachedDashboardEntry]>): boolean => {
     try {
-      const minimal: StatsCacheEnvelope = {
-        version: 1,
-        syncToken: envelope.syncToken,
-        lastSyncedAt: envelope.lastSyncedAt,
-        lastFilter: envelope.lastFilter,
-        entries: {},
+      const payload: StatsCacheEnvelope = {
+        ...envelope,
+        version: CACHE_VERSION,
+        entries: Object.fromEntries(entries),
       };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(minimal));
+      window.localStorage.setItem(STATS_CACHE_STORAGE_KEY, JSON.stringify(payload));
+      return true;
     } catch {
-      /* localStorage недоступен — продолжаем в памяти */
+      return false;
     }
-  }
+  };
+
+  if (tryPersist(sortedEntries)) return;
+
+  // При переполнении квоты сначала отбрасываем defaultRuns со старых срезов, затем со всех,
+  // затем сокращаем число дашбордов по LRU, и только в крайнем случае сохраняем метаданные.
+  const withoutOldRuns = sortedEntries.map(
+    ([k, entry], idx): [string, CachedDashboardEntry] =>
+      idx < 2 ? [k, entry] : [k, { dashboard: entry.dashboard, savedAt: entry.savedAt }],
+  );
+  if (tryPersist(withoutOldRuns)) return;
+
+  const withoutAnyRuns = sortedEntries
+    .slice(0, 6)
+    .map(([k, entry]): [string, CachedDashboardEntry] => [
+      k,
+      { dashboard: entry.dashboard, savedAt: entry.savedAt },
+    ]);
+  if (tryPersist(withoutAnyRuns)) return;
+
+  tryPersist([]);
 }
 
 export function getCachedDashboard(filterKey: string): {
   syncToken: string | null;
   lastSyncedAt: string | null;
   dashboard: StatsDashboardPayload | null;
+  defaultRuns: StatsRunsPagePayload | null;
 } {
   const env = readStatsCache();
   const hit = env.entries[filterKey];
@@ -106,12 +126,17 @@ export function getCachedDashboard(filterKey: string): {
     syncToken: env.syncToken,
     lastSyncedAt: env.lastSyncedAt,
     dashboard: hit?.dashboard ?? null,
+    defaultRuns: hit?.defaultRuns ?? null,
   };
 }
 
-export function invalidateStatsCache(nextSyncToken: string, lastSyncedAt: string, lastFilter: StatsFilterState): void {
+export function invalidateStatsCache(
+  nextSyncToken: string,
+  lastSyncedAt: string,
+  lastFilter: StatsFilterState,
+): void {
   writeStatsCache({
-    version: 1,
+    version: CACHE_VERSION,
     syncToken: nextSyncToken,
     lastSyncedAt,
     lastFilter,
@@ -124,19 +149,54 @@ export function saveCachedDashboard(
   lastSyncedAt: string | null,
   filter: StatsFilterState,
   dashboard: StatsDashboardPayload,
+  defaultRuns?: StatsRunsPagePayload,
 ): void {
   const env = readStatsCache();
-  // Если syncToken поменялся — сбрасываем все прежние срезы.
-  const entries = env.syncToken === syncToken ? { ...env.entries } : {};
-  entries[buildFilterCacheKey(filter)] = {
+  // Если syncToken поменялся — сбрасываем все прежние срезы (dashboard + defaultRuns).
+  const sameToken = env.syncToken === syncToken;
+  const entries = sameToken ? { ...env.entries } : {};
+  const key = buildFilterCacheKey(filter);
+  const existingRuns = sameToken ? entries[key]?.defaultRuns : undefined;
+  const nextRuns = defaultRuns ?? existingRuns;
+
+  entries[key] = {
     dashboard,
+    ...(nextRuns ? { defaultRuns: nextRuns } : {}),
     savedAt: Date.now(),
   };
   writeStatsCache({
-    version: 1,
+    version: CACHE_VERSION,
     syncToken,
     lastSyncedAt: lastSyncedAt ?? env.lastSyncedAt,
     lastFilter: filter,
+    entries,
+  });
+}
+
+export function saveCachedDefaultRuns(
+  syncToken: string,
+  filter: StatsFilterState,
+  defaultRuns: StatsRunsPagePayload,
+): void {
+  const env = readStatsCache();
+  if (env.syncToken !== syncToken) return;
+  const key = buildFilterCacheKey(filter);
+  const existing = env.entries[key];
+  if (!existing) return;
+
+  const entries = {
+    ...env.entries,
+    [key]: {
+      ...existing,
+      defaultRuns,
+      savedAt: Date.now(),
+    },
+  };
+  writeStatsCache({
+    version: CACHE_VERSION,
+    syncToken,
+    lastSyncedAt: env.lastSyncedAt,
+    lastFilter: env.lastFilter ?? filter,
     entries,
   });
 }
@@ -149,7 +209,7 @@ export function saveCacheMeta(
   const env = readStatsCache();
   const entries = env.syncToken === syncToken ? env.entries : {};
   writeStatsCache({
-    version: 1,
+    version: CACHE_VERSION,
     syncToken,
     lastSyncedAt,
     lastFilter,

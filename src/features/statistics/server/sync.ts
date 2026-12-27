@@ -1,5 +1,5 @@
 // Ленивый оркестратор обновления статистики updateStatistics() (вне runPipeline):
-// точное равенство Watermark завершённых прогонов + Dirty-Bucket Recompute + снапшоты Chunk/PromptRevision.
+// точное равенство Watermark завершённых прогонов + Dirty-Bucket Recompute + fingerprints Chunk/PromptRevision.
 import { createHash } from "node:crypto";
 import { prisma } from "@/db/prisma";
 import { Prisma } from "@/generated/prisma/client";
@@ -19,8 +19,6 @@ import type {
   UpdateStatisticsResult,
 } from "../types/statistics.types";
 import {
-  buildInventorySnapshot,
-  buildPromptRevisionsSnapshot,
   computeChunksFingerprint,
   computeRevisionsFingerprint,
 } from "./snapshots";
@@ -239,14 +237,12 @@ async function runUpdateStatistics(opts: { forceRebuild?: boolean }): Promise<Up
   const chunksFresh =
     !opts.forceRebuild &&
     state !== null &&
-    state.chunksFingerprint === chunksFingerprint &&
-    state.inventorySnapshot !== null;
+    state.chunksFingerprint === chunksFingerprint;
 
   const revisionsFresh =
     !opts.forceRebuild &&
     state !== null &&
-    state.revisionsFingerprint === revisionsFingerprint &&
-    state.promptRevisionsSnapshot !== null;
+    state.revisionsFingerprint === revisionsFingerprint;
 
   // 4. Быстрый выход при полной свежести всех 3 маркеров.
   if (runsFresh && chunksFresh && revisionsFresh && state) {
@@ -288,12 +284,6 @@ async function runUpdateStatistics(opts: { forceRebuild?: boolean }): Promise<Up
     }
   }
 
-  // 6. Пересборка только изменившихся снапшотов.
-  const [nextInventory, nextRevisions] = await Promise.all([
-    chunksFresh ? Promise.resolve(null) : buildInventorySnapshot(),
-    revisionsFresh ? Promise.resolve(null) : buildPromptRevisionsSnapshot(),
-  ]);
-
   const now = new Date();
   const nextSyncToken = buildSyncToken([
     ROLLUP_SCHEMA_VERSION,
@@ -305,7 +295,7 @@ async function runUpdateStatistics(opts: { forceRebuild?: boolean }): Promise<Up
     opts.forceRebuild ? now.toISOString() : "",
   ]);
 
-  // 7. Одна транзакция с pg_try_advisory_xact_lock, обёрнутая целиком в withDbRetry.
+  // 6. Одна транзакция с pg_try_advisory_xact_lock, обёрнутая целиком в withDbRetry.
   let lockAcquired = true;
   await withDbRetry(
     () =>
@@ -360,18 +350,6 @@ async function runUpdateStatistics(opts: { forceRebuild?: boolean }): Promise<Up
           }
         }
 
-        const inventoryData = nextInventory
-          ? (nextInventory as unknown as Prisma.InputJsonValue)
-          : state?.inventorySnapshot != null
-            ? (state.inventorySnapshot as unknown as Prisma.InputJsonValue)
-            : Prisma.JsonNull;
-
-        const revisionsData = nextRevisions
-          ? (nextRevisions as unknown as Prisma.InputJsonValue)
-          : state?.promptRevisionsSnapshot != null
-            ? (state.promptRevisionsSnapshot as unknown as Prisma.InputJsonValue)
-            : Prisma.JsonNull;
-
         await tx.statsSyncState.upsert({
           where: { id: STATS_SYNC_GLOBAL_ID },
           create: {
@@ -383,9 +361,7 @@ async function runUpdateStatistics(opts: { forceRebuild?: boolean }): Promise<Up
             lastTerminalUpdatedAt: watermark.lastTerminalUpdatedAt,
             terminalRunsCount: watermark.terminalRunsCount,
             chunksFingerprint,
-            inventorySnapshot: inventoryData,
             revisionsFingerprint,
-            promptRevisionsSnapshot: revisionsData,
           },
           update: {
             rollupSchemaVersion: ROLLUP_SCHEMA_VERSION,
@@ -395,9 +371,7 @@ async function runUpdateStatistics(opts: { forceRebuild?: boolean }): Promise<Up
             lastTerminalUpdatedAt: watermark.lastTerminalUpdatedAt,
             terminalRunsCount: watermark.terminalRunsCount,
             chunksFingerprint,
-            ...(nextInventory ? { inventorySnapshot: inventoryData } : {}),
             revisionsFingerprint,
-            ...(nextRevisions ? { promptRevisionsSnapshot: revisionsData } : {}),
           },
         });
       }),

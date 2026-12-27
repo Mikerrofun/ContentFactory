@@ -2,8 +2,10 @@
 // Таблица когорт promptConfigHash + интерактивное сравнение двух хэшей (GET /api/studio/stats/prompt-compare).
 import { useState } from "react";
 import { GitCompareArrows, Loader2, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { describeIssueCode } from "@/features/statistics/config/issue-markers";
 import { fetchPromptCompare } from "../../../api/stats.api";
-import { formatDuration, formatPct, formatScore, formatUsd } from "../../../lib/format";
+import { formatCents, formatDuration, formatPct, formatScore, formatUsd } from "../../../lib/format";
 import type {
   PromptConfigSummaryRow,
   StatsPromptComparePayload,
@@ -48,7 +50,7 @@ export function PromptCompareSection({
     <StudioCard>
       <StudioCardHeader
         title="Эффект конфигураций промптов (promptConfigHash)"
-        subtitle="Выберите 2 хэша, чтобы увидеть изменившиеся файлы из 32 и их diffFromPrev"
+        subtitle="Выберите 2 хэша, чтобы увидеть изменившиеся файлы и их diffFromPrev"
         right={
           selected.length === 2 ? (
             <button
@@ -62,7 +64,9 @@ export function PromptCompareSection({
               ) : (
                 <GitCompareArrows size={13} aria-hidden="true" />
               )}
-              <span>Сравнить ({selected[0].slice(0, 6)} vs {selected[1].slice(0, 6)})</span>
+              <span>
+                Сравнить ({selected[0].slice(0, 6)} vs {selected[1].slice(0, 6)})
+              </span>
             </button>
           ) : (
             <span className="text-[11px] text-ink-3">
@@ -149,7 +153,10 @@ export function PromptCompareSection({
                       {row.avgCheckerScore !== null ? formatScore(row.avgCheckerScore) : "—"}
                     </td>
                     <td className="px-3 py-3 text-right font-medium text-ink">
-                      {formatUsd(row.avgCost, 3)}
+                      {formatCents(row.avgCost)}{" "}
+                      <span className="text-[11px] font-normal text-ink-3">
+                        ({formatUsd(row.avgCost)})
+                      </span>
                     </td>
                     <td className="px-3 py-3 text-right text-ink-2">
                       {row.avgDurationMs !== null ? formatDuration(row.avgDurationMs / 1000) : "—"}
@@ -157,14 +164,18 @@ export function PromptCompareSection({
                     <td className="px-4 py-3">
                       {row.topIssues.length > 0 ? (
                         <div className="flex flex-wrap gap-1">
-                          {row.topIssues.map((iss) => (
-                            <span
-                              key={iss.code}
-                              className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-ink-2"
-                            >
-                              {iss.code} ×{iss.count}
-                            </span>
-                          ))}
+                          {row.topIssues.map((iss) => {
+                            const desc = describeIssueCode(iss.code);
+                            return (
+                              <span
+                                key={iss.code}
+                                title={`${desc.checkerLabel}: ${desc.title}`}
+                                className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-ink-2"
+                              >
+                                {iss.code} ×{iss.count}
+                              </span>
+                            );
+                          })}
                         </div>
                       ) : (
                         <span className="text-ink-3">—</span>
@@ -184,80 +195,91 @@ export function PromptCompareSection({
         </div>
       ) : null}
 
-      {comparison ? (
-        <div className="border-t border-line bg-surface-2/40 p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h4 className="font-display text-sm font-semibold text-ink">
-                Сравнение <code className="font-mono text-primary">{comparison.hashA}</code> vs{" "}
-                <code className="font-mono text-primary">{comparison.hashB}</code>
-              </h4>
-              <p className="mt-0.5 text-[11px] text-ink-3">
-                Изменено файлов: {comparison.changedFiles.length} · без изменений:{" "}
-                {comparison.unchangedCount}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setComparison(null)}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-surface text-ink-3 hover:text-ink"
-              aria-label="Закрыть сравнение"
-            >
-              <X size={14} />
-            </button>
-          </div>
-
-          {comparison.changedFiles.length === 0 ? (
-            <p className="mt-3 text-xs text-ink-3">
-              Отличий между снапшотами промптов не найдено.
-            </p>
-          ) : (
-            <div className="mt-3 space-y-3">
-              {comparison.changedFiles.map((file) => (
-                <div
-                  key={`${file.registry}:${file.name}`}
-                  className="rounded-xl border border-line bg-surface p-3 text-xs"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-ink">
-                      <span className="mr-1.5 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] uppercase text-ink-3">
-                        {file.registry}
-                      </span>
-                      {file.name}
-                    </span>
-                    <span className="font-mono text-[11px] text-ink-2">
-                      v{file.versionA ?? "—"} → v{file.versionB ?? "—"}
-                    </span>
-                  </div>
-
-                  {file.revisions.length > 0 ? (
-                    <div className="mt-2 space-y-2">
-                      {file.revisions.map((rev) => (
-                        <div key={rev.version} className="rounded-lg bg-surface-2/60 p-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-2">
-                            <span className="font-semibold text-ink">
-                              v{rev.version} · {rev.changeSource}
-                            </span>
-                            <span>{rev.createdAt.slice(0, 10)}</span>
-                          </div>
-                          {rev.comment ? (
-                            <p className="mt-1 text-[11px] text-ink-2">{rev.comment}</p>
-                          ) : null}
-                          {rev.diffFromPrev ? (
-                            <pre className="mt-2 max-h-48 overflow-auto rounded-lg border border-line bg-surface p-2 font-mono text-[11px] leading-relaxed text-ink-2 whitespace-pre-wrap">
-                              {rev.diffFromPrev}
-                            </pre>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
+      <AnimatePresence initial={false}>
+        {comparison ? (
+          <motion.div
+            key={`${comparison.hashA}-${comparison.hashB}`}
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.22, ease: "easeOut" }}
+            className="overflow-hidden border-t border-line bg-surface-2/40"
+          >
+            <div className="p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="font-display text-sm font-semibold text-ink">
+                    Сравнение <code className="font-mono text-primary">{comparison.hashA}</code> vs{" "}
+                    <code className="font-mono text-primary">{comparison.hashB}</code>
+                  </h4>
+                  <p className="mt-0.5 text-[11px] text-ink-3">
+                    Изменено файлов: {comparison.changedFiles.length} · без изменений:{" "}
+                    {comparison.unchangedCount}
+                  </p>
                 </div>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => setComparison(null)}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-surface text-ink-3 hover:text-ink"
+                  aria-label="Закрыть сравнение"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+
+              {comparison.changedFiles.length === 0 ? (
+                <p className="mt-3 text-xs text-ink-3">
+                  Отличий между снапшотами промптов не найдено.
+                </p>
+              ) : (
+                <div className="mt-3 space-y-3">
+                  {comparison.changedFiles.map((file) => (
+                    <div
+                      key={`${file.registry}:${file.name}`}
+                      className="rounded-xl border border-line bg-surface p-3 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-ink">
+                          <span className="mr-1.5 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] uppercase text-ink-3">
+                            {file.registry}
+                          </span>
+                          {file.name}
+                        </span>
+                        <span className="font-mono text-[11px] text-ink-2">
+                          v{file.versionA ?? "—"} → v{file.versionB ?? "—"}
+                        </span>
+                      </div>
+
+                      {file.revisions.length > 0 ? (
+                        <div className="mt-2 space-y-2">
+                          {file.revisions.map((rev) => (
+                            <div key={rev.version} className="rounded-lg bg-surface-2/60 p-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-2">
+                                <span className="font-semibold text-ink">
+                                  v{rev.version} · {rev.changeSource}
+                                </span>
+                                <span>{rev.createdAt.slice(0, 10)}</span>
+                              </div>
+                              {rev.comment ? (
+                                <p className="mt-1 text-[11px] text-ink-2">{rev.comment}</p>
+                              ) : null}
+                              {rev.diffFromPrev ? (
+                                <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-surface p-2 font-mono text-[11px] leading-relaxed text-ink-2">
+                                  {rev.diffFromPrev}
+                                </pre>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      ) : null}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </StudioCard>
   );
 }

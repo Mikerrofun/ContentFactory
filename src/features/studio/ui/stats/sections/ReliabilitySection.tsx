@@ -26,7 +26,7 @@ function ErrorStreamCard({
   stream: ErrorStreamSummary;
 }) {
   return (
-    <StudioCard>
+    <StudioCard className="flex h-full flex-col">
       <StudioCardHeader
         title={title}
         subtitle={subtitle}
@@ -42,7 +42,7 @@ function ErrorStreamCard({
         }
       />
 
-      <div className="space-y-4 p-4">
+      <div className="flex-1 space-y-4 p-4">
         <ErrorCodesBarChart items={stream.byCode} />
 
         {stream.byStep.length > 0 ? (
@@ -117,8 +117,8 @@ export function ReliabilitySection({
   return (
     <section id="reliability" className="scroll-mt-28 space-y-5">
       <SectionTitle
-        title="Надёжность, раздельные ошибки и радар моделей"
-        subtitle="Сбои пайплайна и автономной валидации разделены по ErrorCode — без смешивания контуров."
+        title="Надёжность, ошибки и радар моделей"
+        subtitle="Сбои пайплайна и автономной валидации разделены по ErrorCode."
       />
 
       {/* Воронка статусов + сводные метрики ретраев */}
@@ -132,7 +132,7 @@ export function ReliabilitySection({
               {item.label}
             </p>
             <p
-              className={`mt-1.5 font-display text-2xl font-semibold leading-none tabular-nums ${
+              className={`mt-1.5 font-sans text-2xl font-semibold leading-none tracking-tight tabular-nums ${
                 item.id === "failed" || item.id === "zombie"
                   ? item.count > 0
                     ? "text-error"
@@ -149,7 +149,7 @@ export function ReliabilitySection({
           <p className="text-[10px] font-semibold uppercase tracking-[0.11em] text-ink-3">
             Доля фоллбеков
           </p>
-          <p className="mt-1.5 font-display text-2xl font-semibold leading-none text-ink tabular-nums">
+          <p className="mt-1.5 font-sans text-2xl font-semibold leading-none tracking-tight text-ink tabular-nums">
             {formatPct(reliability.fallbackRatePct, 1)}
           </p>
           <p className="mt-1 text-[10px] text-ink-3">по всем шагам</p>
@@ -159,7 +159,7 @@ export function ReliabilitySection({
           <p className="text-[10px] font-semibold uppercase tracking-[0.11em] text-ink-3">
             Ср. попыток / шаг
           </p>
-          <p className="mt-1.5 font-display text-2xl font-semibold leading-none text-ink tabular-nums">
+          <p className="mt-1.5 font-sans text-2xl font-semibold leading-none tracking-tight text-ink tabular-nums">
             {reliability.avgAttemptsPerStep.toFixed(2).replace(".", ",")}
           </p>
           <p className="mt-1 text-[10px] text-ink-3">идеал = 1,00</p>
@@ -170,12 +170,12 @@ export function ReliabilitySection({
       <div className="grid gap-3 lg:grid-cols-2">
         <ErrorStreamCard
           title="Ошибки пайплайна (PipelineRun)"
-          subtitle="7 собственных шагов конвейера + таймауты и зомби-прогоны"
+          subtitle="7 собственных шагов конвейера + таймауты"
           stream={reliability.pipelineErrors}
         />
         <ErrorStreamCard
           title="Ошибки валидации (ValidationRun)"
-          subtitle="Аналитик, 5 ×2-чекеров и синтезатор (автономный контур)"
+          subtitle="Аналитик, 5 ×2-чекеров и синтезатор"
           stream={reliability.validationErrors}
         />
       </div>
@@ -185,15 +185,15 @@ export function ReliabilitySection({
 
       {/* Пост-обработка: Regeneration + Punctuation */}
       <div className="grid gap-3 lg:grid-cols-2">
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="Перегенерация (Regeneration)"
             subtitle={`Всего ${reliability.regeneration.total}: выполнено ${reliability.regeneration.done} · пропущено ${reliability.regeneration.skipped} · сбой ${reliability.regeneration.failed}`}
           />
-          <div className="space-y-4 p-4">
+          <div className="flex flex-1 flex-col justify-between gap-4 p-4">
             <DonutBreakdownChart
               slices={regenModeSlices}
-              centerLabel="Режим"
+              centerLabel="Surgical"
               centerValue={formatPct(reliability.regeneration.surgicalPct, 0)}
               height={175}
               emptyLabel="Перегенераций с выбором режима пока нет"
@@ -201,7 +201,7 @@ export function ReliabilitySection({
             <dl className="grid grid-cols-3 gap-2 border-t border-line pt-3 text-xs tabular-nums">
               <div className="rounded-xl bg-surface-2/60 p-2.5">
                 <dt className="text-[10px] uppercase tracking-[0.1em] text-ink-3">Δ анти-маркеров</dt>
-                <dd className="mt-1 font-display text-lg font-semibold text-ink">
+                <dd className="mt-1 font-sans text-lg font-semibold tracking-tight text-ink">
                   {reliability.regeneration.avgAntiDelta !== null
                     ? `${reliability.regeneration.avgAntiDelta > 0 ? "+" : ""}${reliability.regeneration.avgAntiDelta.toFixed(1).replace(".", ",")}`
                     : "—"}
@@ -209,7 +209,7 @@ export function ReliabilitySection({
               </div>
               <div className="rounded-xl bg-surface-2/60 p-2.5">
                 <dt className="text-[10px] uppercase tracking-[0.1em] text-ink-3">Edit Ratio</dt>
-                <dd className="mt-1 font-display text-lg font-semibold text-ink">
+                <dd className="mt-1 font-sans text-lg font-semibold tracking-tight text-ink">
                   {reliability.regeneration.avgEditRatioPct !== null
                     ? formatPct(reliability.regeneration.avgEditRatioPct, 1)
                     : "—"}
@@ -217,7 +217,7 @@ export function ReliabilitySection({
               </div>
               <div className="rounded-xl bg-surface-2/60 p-2.5">
                 <dt className="text-[10px] uppercase tracking-[0.1em] text-ink-3">Полный бандл</dt>
-                <dd className="mt-1 font-display text-lg font-semibold text-ink">
+                <dd className="mt-1 font-sans text-lg font-semibold tracking-tight text-ink">
                   {reliability.regeneration.usedFullBundle}×
                 </dd>
               </div>
@@ -225,18 +225,18 @@ export function ReliabilitySection({
           </div>
         </StudioCard>
 
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="Пунктуация и орфография (Punctuation)"
             subtitle={`Всего ${reliability.punctuation.total} запусков`}
           />
-          <div className="space-y-4 p-4">
+          <div className="flex flex-1 flex-col justify-between gap-4 p-4">
             <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
               <div className="rounded-xl border border-line bg-success-soft/50 p-3">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-success">
                   Clean (без правок)
                 </p>
-                <p className="mt-1 font-display text-2xl font-semibold text-ink">
+                <p className="mt-1 font-sans text-2xl font-semibold tracking-tight text-ink">
                   {reliability.punctuation.clean}
                 </p>
               </div>
@@ -244,7 +244,7 @@ export function ReliabilitySection({
                 <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-primary">
                   Done (исправлено)
                 </p>
-                <p className="mt-1 font-display text-2xl font-semibold text-ink">
+                <p className="mt-1 font-sans text-2xl font-semibold tracking-tight text-ink">
                   {reliability.punctuation.done}
                 </p>
               </div>
@@ -252,7 +252,7 @@ export function ReliabilitySection({
                 <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-error">
                   Failed
                 </p>
-                <p className="mt-1 font-display text-2xl font-semibold text-ink">
+                <p className="mt-1 font-sans text-2xl font-semibold tracking-tight text-ink">
                   {reliability.punctuation.failed}
                 </p>
               </div>
@@ -261,7 +261,7 @@ export function ReliabilitySection({
             <dl className="grid grid-cols-3 gap-2 border-t border-line pt-3 text-xs tabular-nums">
               <div className="rounded-xl bg-surface-2/60 p-2.5">
                 <dt className="text-[10px] uppercase tracking-[0.1em] text-ink-3">Средний score</dt>
-                <dd className="mt-1 font-display text-lg font-semibold text-ink">
+                <dd className="mt-1 font-sans text-lg font-semibold tracking-tight text-ink">
                   {reliability.punctuation.avgScore !== null
                     ? formatScore(reliability.punctuation.avgScore)
                     : "—"}
@@ -269,7 +269,7 @@ export function ReliabilitySection({
               </div>
               <div className="rounded-xl bg-surface-2/60 p-2.5">
                 <dt className="text-[10px] uppercase tracking-[0.1em] text-ink-3">Ср. ошибок</dt>
-                <dd className="mt-1 font-display text-lg font-semibold text-ink">
+                <dd className="mt-1 font-sans text-lg font-semibold tracking-tight text-ink">
                   {reliability.punctuation.avgErrorCount !== null
                     ? reliability.punctuation.avgErrorCount.toFixed(1).replace(".", ",")
                     : "—"}
@@ -277,7 +277,7 @@ export function ReliabilitySection({
               </div>
               <div className="rounded-xl bg-surface-2/60 p-2.5">
                 <dt className="text-[10px] uppercase tracking-[0.1em] text-ink-3">Ср. скорость</dt>
-                <dd className="mt-1 font-display text-lg font-semibold text-ink">
+                <dd className="mt-1 font-sans text-lg font-semibold tracking-tight text-ink">
                   {reliability.punctuation.avgDurationMs !== null
                     ? formatMs(reliability.punctuation.avgDurationMs)
                     : "—"}
@@ -338,7 +338,7 @@ export function ReliabilitySection({
                         </span>
                       ) : null}
                     </div>
-                    <p className="text-ink-2 leading-relaxed">{err.message}</p>
+                    <p className="leading-relaxed text-ink-2">{err.message}</p>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2 text-[11px] text-ink-3 tabular-nums">

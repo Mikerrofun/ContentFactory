@@ -5,8 +5,14 @@ import {
   getCachedDashboard,
   invalidateStatsCache,
   saveCachedDashboard,
+  saveCachedDefaultRuns,
+  STATS_CACHE_STORAGE_KEY,
 } from "@/features/studio/lib/stats-cache";
-import type { StatsDashboardPayload, StatsFilterState } from "@/features/studio/model/stats.types";
+import type {
+  StatsDashboardPayload,
+  StatsFilterState,
+  StatsRunsPagePayload,
+} from "@/features/studio/model/stats.types";
 
 function makeMockStorage() {
   const store = new Map<string, string>();
@@ -60,29 +66,73 @@ function makeDashboard(syncToken: string): StatsDashboardPayload {
   };
 }
 
-test("stats-cache stores entries by filterKey, invalidates all old entries on syncToken change, and enforces 12-entry LRU", () => {
+function makeRunsPage(total = 1): StatsRunsPagePayload {
+  return {
+    items: [
+      {
+        id: "run_1",
+        createdAt: "2026-12-27T18:00:00.000Z",
+        source: "cron",
+        modelProfile: "base",
+        pillar: "proof",
+        anchorId: "CASE_0001",
+        topic: "Тема",
+        finalTitle: "Заголовок",
+        hasFinalBody: true,
+        status: "generated",
+        durationMs: 65000,
+        totalCost: 0.14,
+        wastedCost: 0.01,
+        verdict: "pass",
+        regenerationStatus: "done",
+        punctuationStatus: "clean",
+        promptConfigHash: "aabbcc",
+        pipelineErrorCodes: [],
+        validationErrorCodes: [],
+      },
+    ],
+    total,
+    page: 1,
+    limit: 20,
+    totalPages: 1,
+  };
+}
+
+test("stats-cache v2 stores dashboard + defaultRuns by filterKey, invalidates both on syncToken change, and enforces 12-entry LRU", () => {
   const storage = makeMockStorage();
   (globalThis as unknown as { window: { localStorage: ReturnType<typeof makeMockStorage> } }).window = {
     localStorage: storage,
   };
 
   try {
+    assert.equal(STATS_CACHE_STORAGE_KEY, "cf.studio.stats.v2");
+
     const f1 = makeFilter({ mode: "cron", period: "7d" });
     const f2 = makeFilter({ mode: "dev", period: "30d", includeCalibration: true });
     assert.notEqual(buildFilterCacheKey(f1), buildFilterCacheKey(f2));
 
     saveCachedDashboard("tok_v1", "2026-12-27T20:00:00.000Z", f1, makeDashboard("tok_v1"));
-    saveCachedDashboard("tok_v1", "2026-12-27T20:00:00.000Z", f2, makeDashboard("tok_v1"));
+    saveCachedDefaultRuns("tok_v1", f1, makeRunsPage(5));
+    saveCachedDashboard("tok_v1", "2026-12-27T20:00:00.000Z", f2, makeDashboard("tok_v1"), makeRunsPage(2));
 
     const hit1 = getCachedDashboard(buildFilterCacheKey(f1));
     assert.equal(hit1.syncToken, "tok_v1");
     assert.equal(hit1.dashboard?.syncToken, "tok_v1");
+    assert.equal(hit1.defaultRuns?.total, 5);
 
-    // Invalidate on syncToken change clears old cached dashboards
+    const hit2 = getCachedDashboard(buildFilterCacheKey(f2));
+    assert.equal(hit2.defaultRuns?.total, 2);
+
+    // Updating dashboard under the same syncToken preserves defaultRuns
+    saveCachedDashboard("tok_v1", "2026-12-27T20:01:00.000Z", f1, makeDashboard("tok_v1"));
+    assert.equal(getCachedDashboard(buildFilterCacheKey(f1)).defaultRuns?.total, 5);
+
+    // Invalidate on syncToken change clears both dashboard and defaultRuns
     invalidateStatsCache("tok_v2", "2026-12-27T20:05:00.000Z", f1);
     const afterInv = getCachedDashboard(buildFilterCacheKey(f1));
     assert.equal(afterInv.syncToken, "tok_v2");
     assert.equal(afterInv.dashboard, null);
+    assert.equal(afterInv.defaultRuns, null);
 
     // LRU cap <= 12 entries
     const periods: Array<StatsFilterState["period"]> = ["7d", "30d", "90d", "all"];
@@ -92,11 +142,12 @@ test("stats-cache stores entries by filterKey, invalidates all old entries on sy
       for (const pillar of pillars) {
         count += 1;
         const f = makeFilter({ period, pillar });
-        saveCachedDashboard("tok_v2", "2026-12-27T20:05:00.000Z", f, makeDashboard("tok_v2"));
+        saveCachedDashboard("tok_v2", "2026-12-27T20:05:00.000Z", f, makeDashboard("tok_v2"), makeRunsPage(count));
       }
     }
     assert.equal(count, 16);
-    const raw = JSON.parse(storage.getItem("cf.studio.stats.v1")!);
+    const raw = JSON.parse(storage.getItem("cf.studio.stats.v2")!);
+    assert.equal(raw.version, 2);
     assert.equal(Object.keys(raw.entries).length, 12);
   } finally {
     delete (globalThis as unknown as { window?: unknown }).window;

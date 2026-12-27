@@ -1,16 +1,39 @@
-// Форматирование чисел для вкладок User Studio (единый ru-RU стиль).
-const usdFormatter = (digits: number) =>
-  new Intl.NumberFormat("ru-RU", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
-
+// Форматирование чисел, цен ($ и центы) и длительностей для вкладок User Studio.
 const intFormatter = new Intl.NumberFormat("ru-RU");
 
-export function formatUsd(value: number, digits = 2): string {
-  return usdFormatter(digits).format(value);
+function formatEnNumber(value: number, digits: number): string {
+  return new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(value);
+}
+
+// Современный формат USD с $ спереди ($0.17, $0.056, $12.40) и защитой от обнуления
+// малых положительных сумм (никогда не возвращает $0.00 / $0.000 для value > 0).
+export function formatUsd(value: number, digits?: number): string {
+  if (!Number.isFinite(value) || value === 0) return "$0.00";
+  const sign = value < 0 ? "-" : "";
+  const abs = Math.abs(value);
+
+  if (abs < 0.0001) return `${sign}<$0.0001`;
+  if (abs < 0.001) return `${sign}$${formatEnNumber(abs, 4)}`;
+
+  const resolvedDigits =
+    abs < 0.1 ? Math.max(digits ?? 3, 3) : (digits ?? 2);
+  return `${sign}$${formatEnNumber(abs, resolvedDigits)}`;
+}
+
+// Отображение шагов и мелких сумм в центах (17.0¢, 7.4¢, 5.6¢, 0.04¢).
+export function formatCents(usdValue: number): string {
+  if (!Number.isFinite(usdValue) || usdValue === 0) return "0¢";
+  const cents = usdValue * 100;
+  const sign = cents < 0 ? "-" : "";
+  const abs = Math.abs(cents);
+
+  if (abs < 0.01) return `${sign}<0.01¢`;
+  if (abs < 0.1) return `${sign}${abs.toFixed(2)}¢`;
+  if (abs < 100) return `${sign}${abs.toFixed(1)}¢`;
+  return `${sign}${Math.round(abs)}¢`;
 }
 
 export function formatInt(value: number): string {

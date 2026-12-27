@@ -106,16 +106,41 @@ function makeGeneratedRun(overrides: Partial<RawRollupRunInput> = {}): RawRollup
           round: 1,
           score: 0.8,
           droppedQuotes: 0,
-          issues: [{ quote: "q3", reason: "Найден маркер М5 и C03", severity: "medium", agreedByBoth: true }],
+          issues: [
+            { quote: "q3", reason: "М05 «Спор с несуществующим оппонентом»", severity: "medium", agreedByBoth: true },
+            { quote: "dropped   quote", reason: "М04 «Постановочный разгон»", severity: "low", agreedByBoth: false },
+          ],
+        },
+        {
+          checkerId: "structure",
+          round: 1,
+          score: 0.85,
+          droppedQuotes: 0,
+          issues: [
+            { quote: "q4", reason: "Маркер С03 «Незакрытая смысловая ветка»", severity: "low", agreedByBoth: true },
+          ],
+        },
+        {
+          checkerId: "voice_tone",
+          round: 1,
+          score: 0.9,
+          droppedQuotes: 0,
+          issues: [
+            { quote: "q5", reason: "Канцелярит без номера маркера", severity: "low", agreedByBoth: false },
+          ],
         },
       ],
       summary: {
         round: 1,
-        inputCount: 3,
+        inputCount: 5,
         degraded: false,
+        // Синтезатор намеренно убирает номера правил из summary.issues[].reason
         issues: [
-          { paragraph: "P1", quote: "q1", checkers: ["ai_tells"], severity: "medium", agreedByBoth: true, sourceIds: ["I1"], reason: "Нарушен М5 и C3 в финале" },
-          { paragraph: "P2", quote: "q2", checkers: ["voice_tone"], severity: "low", agreedByBoth: false, sourceIds: ["I2"], reason: "Канцелярит без номера маркера" },
+          { paragraph: "P1", quote: "q3", checkers: ["ai_tells"], severity: "medium", agreedByBoth: true, sourceIds: ["I1"], reason: "Защита от возражения без оппонента" },
+          { paragraph: "P2", quote: "q5", checkers: ["voice_tone"], severity: "low", agreedByBoth: false, sourceIds: ["I2"], reason: "Канцелярит" },
+        ],
+        dropped: [
+          { sourceId: "I3", checkerId: "ai_tells", quote: "  dropped quote ", reason: "Живая реплика автора" },
         ],
       },
     },
@@ -144,11 +169,64 @@ test("extractNormalizedIssueCodes normalizes Cyrillic/Latin M01..M22 & C01..C08 
     extractNormalizedIssueCodes("Обычное замечание по стилю", "voice_tone", "medium"),
     ["voice_tone:medium"],
   );
-  // Out of range M99/C9 should not match as markers
   assert.deepEqual(
     extractNormalizedIssueCodes("Статья M99 и пункт C9", "compliance", "low"),
     ["compliance:low"],
   );
+});
+
+test("buildDailyRollups extracts M01..M22 & C01..C08 from checks, excludes summary.dropped, and handles summary === null", () => {
+  const genRun = makeGeneratedRun();
+  const nullSummaryRun = makeGeneratedRun({
+    id: "run_null_summary",
+    createdAt: new Date("2026-12-26T11:00:00.000Z"),
+    validation: {
+      verdict: "warn",
+      durationMs: 20_000,
+      costs: {},
+      stepErrors: [],
+      checks: [
+        {
+          checkerId: "ai_tells",
+          round: 1,
+          score: 0.7,
+          droppedQuotes: 0,
+          issues: [
+            { quote: "q_ns_1", reason: "М04 «Постановочный разгон»", severity: "low", agreedByBoth: false },
+          ],
+        },
+        {
+          checkerId: "structure",
+          round: 1,
+          score: 0.75,
+          droppedQuotes: 0,
+          issues: [
+            { quote: "q_ns_2", reason: "Маркер С02 «Потеря смысловой опоры»", severity: "medium", agreedByBoth: true },
+          ],
+        },
+      ],
+      summary: null,
+    },
+  });
+
+  const [b1] = buildDailyRollups([genRun]);
+  // M04 was dropped by synthesizer (with whitespace difference) and must NOT be counted
+  assert.equal(b1.qualityJson.topIssues.M04, undefined);
+  assert.equal(b1.promptConfigsJson.aabbcc112233.topIssues.M04, undefined);
+  // Active markers from checks MUST be extracted
+  assert.equal(b1.qualityJson.topIssues.M05, 1);
+  assert.equal(b1.qualityJson.topIssues.C03, 1);
+  assert.equal(b1.qualityJson.topIssues["voice_tone:low"], 1);
+  assert.equal(b1.qualityJson.topIssues["groundedness:medium"], 1);
+  assert.equal(b1.qualityJson.topIssues["groundedness:low"], 1);
+  assert.equal(b1.promptConfigsJson.aabbcc112233.topIssues.M05, 1);
+  assert.equal(b1.promptConfigsJson.aabbcc112233.topIssues.C03, 1);
+
+  // When summary === null, all checks issues are included and synthesizer.runs stays 0
+  const [b2] = buildDailyRollups([nullSummaryRun]);
+  assert.equal(b2.qualityJson.synthesizer.runs, 0);
+  assert.equal(b2.qualityJson.topIssues.M04, 1);
+  assert.equal(b2.qualityJson.topIssues.C02, 1);
 });
 
 test("buildDailyRollups builds exact cost triples, splits x2 models, separates pipeline/validation errors, and tracks quality", () => {
@@ -210,19 +288,14 @@ test("buildDailyRollups builds exact cost triples, splits x2 models, separates p
   assert.equal(b.failedRuns, 2);
   assert.equal(b.zombieRuns, 1);
 
-  // genRun total: pipeline 0.185 + val 0.055 = 0.240 (wasted 0.015)
-  // failedRun total: 0.060 (good 0.01, wasted 0.05)
-  // zombieRun total: 0.010 (good 0.01, wasted 0)
   assert.equal(b.totalCost, 0.31);
   assert.equal(b.goodCost, 0.245);
   assert.equal(b.wastedCost, 0.065);
   assert.equal(roundUsd(b.goodCost + b.wastedCost), b.totalCost);
   assert.equal(b.retryWasteCost, 0.015);
   assert.equal(b.failedRunCost, 0.07);
-  // reworkCost = validation (0.055) + regeneration (0.03) = 0.085
   assert.equal(b.reworkCost, 0.085);
 
-  // Strict error separation
   assert.equal(b.pipelineErrorsJson.total, 3);
   assert.equal(b.pipelineErrorsJson.fatal, 2);
   assert.equal(b.pipelineErrorsJson.nonFatal, 1);
@@ -235,28 +308,22 @@ test("buildDailyRollups builds exact cost triples, splits x2 models, separates p
   assert.equal(b.validationErrorsJson.nonFatal, 1);
   assert.equal(b.validationErrorsJson.byCode.parse_schema_error, 1);
 
-  // x2 checker model split ("model/check-a + model/check-b" -> 0.01 each, plus same-model compliance 0.01 on check-a)
   assert.equal(b.modelsJson["model/check-a"].cost, 0.02);
   assert.equal(b.modelsJson["model/check-b"].cost, 0.01);
   assert.equal(b.modelsJson["model/check-b"].errorsTotal, 1);
 
-  // Draft slots attributed individually
   assert.equal(b.modelsJson["model/draft-b"].calls, 1);
   assert.equal(b.modelsJson["model/draft-b"].cost, 0.03);
 
-  // Quality checks, markers, draft angles, prompt configs
   assert.equal(b.qualityJson.checkers.groundedness.agreedByBothCount, 1);
   assert.equal(b.qualityJson.checkers.groundedness.issuesTotal, 2);
-  assert.equal(b.qualityJson.topIssues.M05, 1);
-  assert.equal(b.qualityJson.topIssues.C03, 1);
-  assert.equal(b.qualityJson.topIssues["voice_tone:low"], 1);
   assert.equal(b.qualityJson.draftAngles.facts.wins, 1);
   assert.equal(b.qualityJson.draftAngles.facts.instruction, "Опирайся на проверяемые факты и цифры кейса");
   assert.equal(b.promptConfigsJson.aabbcc112233.runs, 3);
   assert.equal(b.promptConfigsJson.aabbcc112233.sampleRunId, "run_zombie_1");
 });
 
-test("mergeDetailedRollups & mergeSummaryRollups compute exact p50/p95, percentages, profile radar, and safe empty state", () => {
+test("mergeDetailedRollups & mergeSummaryRollups compute exact p50/p95, rework split, profile radar, and safe empty state", () => {
   const day1 = buildDailyRollups([
     makeGeneratedRun({ id: "r1", source: "cron", modelProfile: "base", durationMs: 100_000 }),
     makeGeneratedRun({ id: "r2", source: "dev", modelProfile: "gemini", durationMs: 200_000, createdAt: new Date("2026-12-26T12:00:00.000Z") }),
@@ -283,7 +350,10 @@ test("mergeDetailedRollups & mergeSummaryRollups compute exact p50/p95, percenta
   assert.equal(detailed.economics.successRatePct, 75);
   assert.equal(detailed.economics.durationMs.p50, 200_000);
   assert.equal(detailed.economics.durationMs.p95, 400_000);
-  // 100% loss decomposition identity
+  assert.equal(
+    roundUsd(detailed.economics.validationCost + detailed.economics.regenerationCost),
+    detailed.economics.reworkCost,
+  );
   assert.equal(
     roundUsd(
       detailed.economics.goodOnGeneratedCost +
@@ -292,12 +362,10 @@ test("mergeDetailedRollups & mergeSummaryRollups compute exact p50/p95, percenta
     ),
     detailed.economics.totalCost,
   );
-  // Profile radar populated separately for base and gemini
   assert.ok(detailed.modelRadar.byProfile.base.length > 0);
   assert.ok(detailed.modelRadar.byProfile.gemini.length > 0);
   assert.equal(detailed.quality.draftAngles.items[0].winRatePct, 100);
 
-  // Summary mode contour split
   const summary = mergeSummaryRollups(rows, "7d");
   assert.equal(summary.totalRuns, 4);
   const cronContour = summary.contours.find((c) => c.source === "cron")!;
@@ -306,7 +374,6 @@ test("mergeDetailedRollups & mergeSummaryRollups compute exact p50/p95, percenta
   assert.equal(devContour.runs, 1);
   assert.ok(Math.abs(cronContour.budgetSharePct + devContour.budgetSharePct - 100) <= 0.2);
 
-  // Empty state must have zero NaN / Infinity
   const emptyDetailed = mergeDetailedRollups([], "7d");
   const serialized = JSON.stringify(emptyDetailed);
   assert.ok(!serialized.includes("NaN"));

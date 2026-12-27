@@ -1,5 +1,4 @@
-// Снапшоты базы чанков (inventorySnapshot) и ревизий промптов (promptRevisionsSnapshot)
-// для хранения в StatsSyncState и быстрой проверки свежести по fingerprint.
+// Прямое чтение инвентаря Chunk и маркеров PromptRevision + лёгкие fingerprints для StatsSyncState.
 import { createHash } from "node:crypto";
 import { prisma } from "@/db/prisma";
 import { Prisma, type PostType } from "@/generated/prisma/client";
@@ -13,13 +12,11 @@ import {
 } from "../config/statistics.config";
 import { roundNum, toUtcDateKey } from "../lib/markers";
 import type {
-  ActivePromptVersionItem,
   ChunkTypeId,
   ChunkTypeInventoryItem,
   InventorySnapshot,
   PillarRunwayItem,
   PromptRevisionEventItem,
-  PromptRevisionsSnapshot,
   TopDepletedChunkItem,
 } from "../types/statistics.types";
 
@@ -30,7 +27,9 @@ function hashParts(parts: ReadonlyArray<string | number | null | undefined>): st
     .slice(0, 16);
 }
 
-// 1 лёгкий агрегатный SQL по Chunk для проверки свежести inventorySnapshot.
+// 1 лёгкий агрегатный SQL по Chunk для проверки свежести инвентаря и Runway.
+// Включаем активные cooldownUntil > now(): как только cooldown чанка истекает,
+// счётчик меняется и автоматически обновляет chunksFingerprint / syncToken без ручного сброса.
 export async function computeChunksFingerprint(): Promise<string> {
   const rows = await prisma.$queryRaw<
     Array<{
@@ -39,6 +38,7 @@ export async function computeChunksFingerprint(): Promise<string> {
       depletion_sum: string | number | null;
       max_last_used: Date | null;
       human_finals: bigint | number;
+      active_cooldowns: bigint | number;
     }>
   >(Prisma.sql`
     SELECT
@@ -46,7 +46,8 @@ export async function computeChunksFingerprint(): Promise<string> {
       COALESCE(SUM("useCount"), 0) AS use_sum,
       ROUND(COALESCE(SUM(depletion), 0)::numeric, 4) AS depletion_sum,
       MAX("lastUsedAt") AS max_last_used,
-      COUNT(*) FILTER (WHERE "isHumanFinal" = true) AS human_finals
+      COUNT(*) FILTER (WHERE "isHumanFinal" = true) AS human_finals,
+      COUNT(*) FILTER (WHERE "cooldownUntil" IS NOT NULL AND "cooldownUntil" > now()) AS active_cooldowns
     FROM "Chunk"
   `);
 
@@ -57,6 +58,7 @@ export async function computeChunksFingerprint(): Promise<string> {
     row?.depletion_sum ?? "0",
     row?.max_last_used ? row.max_last_used.toISOString() : "none",
     Number(row?.human_finals ?? 0),
+    Number(row?.active_cooldowns ?? 0),
   ]);
 }
 
@@ -172,43 +174,27 @@ export async function buildInventorySnapshot(): Promise<InventorySnapshot> {
   };
 }
 
-// 1 лёгкий запрос по PromptRevision + активным указателям в PromptGenerationsFiles / ValidationFiles.
+// 1 лёгкий агрегатный SQL строго по таблице PromptRevision.
 export async function computeRevisionsFingerprint(): Promise<string> {
-  const [revRows, genActive, valActive] = await Promise.all([
-    prisma.$queryRaw<
-      Array<{
-        cnt: bigint | number;
-        max_created: Date | null;
-        switch_total: bigint | number | null;
-      }>
-    >(Prisma.sql`
-      SELECT
-        COUNT(*) AS cnt,
-        MAX("createdAt") AS max_created,
-        COALESCE(SUM(CASE WHEN jsonb_typeof("switchEvents") = 'array' THEN jsonb_array_length("switchEvents") ELSE 0 END), 0) AS switch_total
-      FROM "PromptRevision"
-    `),
-    prisma.promptGenerationsFiles.findMany({
-      select: { name: true, fileVersion: true, activeRevisionId: true },
-      orderBy: { name: "asc" },
-    }),
-    prisma.validationFiles.findMany({
-      select: { name: true, fileVersion: true, activeRevisionId: true },
-      orderBy: { name: "asc" },
-    }),
-  ]);
+  const revRows = await prisma.$queryRaw<
+    Array<{
+      cnt: bigint | number;
+      max_created: Date | null;
+      switch_total: bigint | number | null;
+    }>
+  >(Prisma.sql`
+    SELECT
+      COUNT(*) AS cnt,
+      MAX("createdAt") AS max_created,
+      COALESCE(SUM(CASE WHEN jsonb_typeof("switchEvents") = 'array' THEN jsonb_array_length("switchEvents") ELSE 0 END), 0) AS switch_total
+    FROM "PromptRevision"
+  `);
 
   const rev = revRows[0];
-  const activeSignature = [
-    ...genActive.map((f) => `g:${f.name}:${f.fileVersion}:${f.activeRevisionId ?? ""}`),
-    ...valActive.map((f) => `v:${f.name}:${f.fileVersion}:${f.activeRevisionId ?? ""}`),
-  ].join(",");
-
   return hashParts([
     Number(rev?.cnt ?? 0),
     rev?.max_created ? rev.max_created.toISOString() : "none",
     Number(rev?.switch_total ?? 0),
-    activeSignature,
   ]);
 }
 
@@ -230,34 +216,38 @@ function parseSwitchEvents(raw: unknown): PromptSwitchEvent[] {
     }));
 }
 
-export async function buildPromptRevisionsSnapshot(): Promise<PromptRevisionsSnapshot> {
-  const [revisions, genFiles, valFiles] = await Promise.all([
-    prisma.promptRevision.findMany({
-      orderBy: { createdAt: "desc" },
-      // Тексты промптов и diffFromPrev не кладутся в снапшот — подгружаются точечно в /prompt-compare.
-      select: {
-        id: true,
-        registry: true,
-        name: true,
-        version: true,
-        baseVersion: true,
-        changeSource: true,
-        comment: true,
-        switchEvents: true,
-        createdAt: true,
-      },
-    }),
-    prisma.promptGenerationsFiles.findMany({
-      orderBy: { name: "asc" },
-      select: { name: true, fileVersion: true },
-    }),
-    prisma.validationFiles.findMany({
-      orderBy: { name: "asc" },
-      select: { name: true, fileVersion: true },
-    }),
-  ]);
+// Прямое чтение метаданных ревизий за диапазон дат (без тяжёлых text и diffFromPrev).
+export async function fetchRevisionMarkers(
+  fromDate: Date | null,
+  toDate: Date | null,
+): Promise<PromptRevisionEventItem[]> {
+  const where: Prisma.PromptRevisionWhereInput =
+    fromDate || toDate
+      ? {
+          createdAt: {
+            ...(fromDate ? { gte: fromDate } : {}),
+            ...(toDate ? { lt: new Date(toDate.getTime() + 24 * 60 * 60 * 1000) } : {}),
+          },
+        }
+      : {};
 
-  const events: PromptRevisionEventItem[] = revisions.map((r) => ({
+  const revisions = await prisma.promptRevision.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      registry: true,
+      name: true,
+      version: true,
+      baseVersion: true,
+      changeSource: true,
+      comment: true,
+      switchEvents: true,
+      createdAt: true,
+    },
+  });
+
+  return revisions.map((r) => ({
     id: r.id,
     registry: r.registry === "validation" ? "validation" : "generation",
     name: r.name,
@@ -269,15 +259,4 @@ export async function buildPromptRevisionsSnapshot(): Promise<PromptRevisionsSna
     dateKey: toUtcDateKey(r.createdAt),
     switchEvents: parseSwitchEvents(r.switchEvents),
   }));
-
-  const activeVersions: ActivePromptVersionItem[] = [
-    ...genFiles.map((f) => ({ registry: "generation" as const, name: f.name, version: f.fileVersion })),
-    ...valFiles.map((f) => ({ registry: "validation" as const, name: f.name, version: f.fileVersion })),
-  ];
-
-  return {
-    capturedAt: new Date().toISOString(),
-    events,
-    activeVersions,
-  };
 }

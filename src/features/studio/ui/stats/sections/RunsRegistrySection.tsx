@@ -1,13 +1,14 @@
 "use client";
-// Секция #runs: пагинированный реестр прогонов с фильтрами, предпросмотром finalBody
-// и переходами в /dev и /dev/compare (для роли dev).
-import { useState } from "react";
+// Секция #runs: пагинированный реестр прогонов с фильтрами на StudioSelect,
+// анимированным предпросмотром finalBody и переходами в /dev и /dev/compare (для роли dev).
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, ExternalLink, Eye, Loader2, Search, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { ERROR_CATALOG, ERROR_CODES, type ErrorCode } from "@/shared/lib/error-codes";
 import type { RunStatus } from "@/generated/prisma/client";
 import { fetchRunPreview } from "../../../api/stats.api";
-import { formatDuration, formatUsd } from "../../../lib/format";
+import { formatCents, formatDuration, formatUsd } from "../../../lib/format";
 import {
   PILLAR_SHORT_LABELS,
   type StatsRunPreviewPayload,
@@ -15,6 +16,7 @@ import {
   type StatsRunsPagePayload,
 } from "../../../model/stats.types";
 import { SectionTitle, StudioCard } from "../../common/StudioCard";
+import { StudioSelect, type StudioSelectOption } from "../../common/StudioSelect";
 
 const STATUS_BADGE: Record<string, string> = {
   generated: "bg-success-soft text-success",
@@ -29,6 +31,24 @@ const VERDICT_BADGE: Record<string, string> = {
   warn: "bg-warning-soft text-warning",
   fail: "bg-error-soft text-error",
 };
+
+const STATUS_OPTIONS: ReadonlyArray<StudioSelectOption<"all" | RunStatus>> = [
+  { value: "all", label: "Все статусы" },
+  { value: "generated", label: "generated", hint: "Завершён успешно" },
+  { value: "failed", label: "failed", hint: "Упал с ошибкой" },
+  { value: "pending", label: "pending", hint: "В очереди / стартовал" },
+  { value: "retrieved", label: "retrieved", hint: "Собран бандл" },
+  { value: "evaluated", label: "evaluated", hint: "Пройден Eval" },
+];
+
+const ERROR_CODE_OPTIONS: ReadonlyArray<StudioSelectOption<"all" | ErrorCode>> = [
+  { value: "all", label: "Все коды ошибок" },
+  ...ERROR_CODES.map((code) => ({
+    value: code,
+    label: ERROR_CATALOG[code].label,
+    hint: code,
+  })),
+];
 
 export function RunsRegistrySection({
   runs,
@@ -50,6 +70,27 @@ export function RunsRegistrySection({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
+  const modalOpen = previewLoading || preview !== null || previewError !== null;
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPreview(null);
+        setPreviewError(null);
+        setPreviewLoading(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [modalOpen]);
+
+  const closePreview = () => {
+    setPreview(null);
+    setPreviewError(null);
+    setPreviewLoading(false);
+  };
+
   const openPreview = async (runId: string) => {
     setPreviewLoading(true);
     setPreviewError(null);
@@ -68,7 +109,7 @@ export function RunsRegistrySection({
     <section id="runs" className="scroll-mt-28 space-y-4">
       <SectionTitle
         title="Реестр прогонов"
-        subtitle="Пагинированная таблица всех прогонов активного контура с фильтрацией по статусу, коду ошибки и хэшу промптов."
+        subtitle="Фильтрация по статусу, коду ошибки и хэшу конфигурации промптов."
         meta={runs ? <span>Всего: {runs.total}</span> : null}
       />
 
@@ -96,35 +137,22 @@ export function RunsRegistrySection({
             />
           </form>
 
-          <select
+          <StudioSelect
+            options={STATUS_OPTIONS}
             value={runsFilter.status}
-            onChange={(e) => onRunsFilterChange({ status: e.target.value as "all" | RunStatus })}
-            aria-label="Фильтр по статусу"
-            className="h-8 rounded-full border border-line bg-surface-2 px-3 text-xs font-medium text-ink outline-none"
-          >
-            <option value="all">Все статусы</option>
-            <option value="generated">generated</option>
-            <option value="failed">failed</option>
-            <option value="pending">pending</option>
-            <option value="retrieved">retrieved</option>
-            <option value="evaluated">evaluated</option>
-          </select>
+            onChange={(status) => onRunsFilterChange({ status })}
+            ariaLabel="Фильтр по статусу"
+            menuAlign="right"
+          />
 
-          <select
+          <StudioSelect
+            options={ERROR_CODE_OPTIONS}
             value={runsFilter.errorCode}
-            onChange={(e) =>
-              onRunsFilterChange({ errorCode: e.target.value as "all" | ErrorCode })
-            }
-            aria-label="Фильтр по коду ошибки"
-            className="h-8 max-w-[200px] rounded-full border border-line bg-surface-2 px-3 text-xs font-medium text-ink outline-none"
-          >
-            <option value="all">Все коды ошибок</option>
-            {ERROR_CODES.map((code) => (
-              <option key={code} value={code}>
-                {ERROR_CATALOG[code].label}
-              </option>
-            ))}
-          </select>
+            onChange={(errorCode) => onRunsFilterChange({ errorCode })}
+            ariaLabel="Фильтр по коду ошибки"
+            className="max-w-[220px]"
+            menuAlign="right"
+          />
 
           {runsFilter.promptConfigHash ? (
             <button
@@ -161,7 +189,7 @@ export function RunsRegistrySection({
                     <th className="px-3 py-2.5">Пост / Тема</th>
                     <th className="px-3 py-2.5">Пиллар · Профиль</th>
                     <th className="px-3 py-2.5">Статус</th>
-                    <th className="px-3 py-2.5 text-right">Всего / Потери $</th>
+                    <th className="px-3 py-2.5 text-right">Всего / Потери</th>
                     <th className="px-3 py-2.5">Качество</th>
                     <th className="px-3 py-2.5">Ошибки</th>
                     <th className="px-4 py-2.5 text-right">Действия</th>
@@ -195,7 +223,7 @@ export function RunsRegistrySection({
                         ) : null}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3">
-                        <span className="rounded bg-surface-2 px-1.5 py-0.5 font-semibold text-[10px] text-ink">
+                        <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold text-ink">
                           {PILLAR_SHORT_LABELS[row.pillar]}
                         </span>
                         <span className="ml-1.5 text-[11px] text-ink-3">
@@ -212,10 +240,15 @@ export function RunsRegistrySection({
                         </span>
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right">
-                        <p className="font-semibold text-ink">{formatUsd(row.totalCost, 3)}</p>
+                        <p className="font-semibold text-ink">
+                          {formatCents(row.totalCost)}{" "}
+                          <span className="font-normal text-[11px] text-ink-3">
+                            ({formatUsd(row.totalCost)})
+                          </span>
+                        </p>
                         {row.wastedCost > 0 ? (
                           <p className="text-[10px] text-warning">
-                            потери {formatUsd(row.wastedCost, 3)}
+                            потери {formatCents(row.wastedCost)}
                           </p>
                         ) : null}
                       </td>
@@ -335,103 +368,116 @@ export function RunsRegistrySection({
         )}
       </StudioCard>
 
-      {/* Модалка предпросмотра прогона */}
-      {previewLoading || preview || previewError ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Предпросмотр прогона"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-          onClick={() => {
-            setPreview(null);
-            setPreviewError(null);
-          }}
-        >
-          <div
-            className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-lift)]"
-            onClick={(e) => e.stopPropagation()}
+      {/* Анимированная модалка предпросмотра прогона */}
+      <AnimatePresence>
+        {modalOpen ? (
+          <motion.div
+            key="run-preview-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Предпросмотр прогона"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: "easeOut" }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
+            onClick={closePreview}
           >
-            <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
-              <div className="min-w-0">
-                <p className="font-mono text-[11px] text-ink-3">
-                  {preview ? `${preview.id} · ${preview.source} · ${PILLAR_SHORT_LABELS[preview.pillar]}` : "Загрузка…"}
-                </p>
-                <h3 className="mt-1 font-display text-lg font-semibold text-ink">
-                  {preview?.finalTitle || preview?.topic || "Предпросмотр прогона"}
-                </h3>
+            <motion.div
+              key="run-preview-dialog"
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.18, ease: "easeOut" }}
+              className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-lift)]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
+                <div className="min-w-0">
+                  <p className="font-mono text-[11px] text-ink-3">
+                    {preview
+                      ? `${preview.id} · ${preview.source} · ${PILLAR_SHORT_LABELS[preview.pillar]}`
+                      : "Загрузка…"}
+                  </p>
+                  <h3 className="mt-1 font-display text-lg font-semibold text-ink">
+                    {preview?.finalTitle || preview?.topic || "Предпросмотр прогона"}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={closePreview}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-2 text-ink-2 hover:text-ink"
+                  aria-label="Закрыть"
+                >
+                  <X size={15} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setPreview(null);
-                  setPreviewError(null);
-                }}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-2 text-ink-2 hover:text-ink"
-                aria-label="Закрыть"
-              >
-                <X size={15} />
-              </button>
-            </div>
 
-            {previewLoading ? (
-              <div className="flex items-center justify-center gap-2 py-12 text-xs text-ink-3">
-                <Loader2 size={15} className="animate-spin" />
-                Загружаю текст поста…
-              </div>
-            ) : previewError ? (
-              <p className="py-8 text-center text-xs text-error">{previewError}</p>
-            ) : preview ? (
-              <div className="mt-4 space-y-4">
-                <div className="flex flex-wrap gap-2 text-[11px] tabular-nums">
-                  <span className="rounded-full bg-surface-2 px-2.5 py-1 text-ink-2">
-                    Всего: <strong className="text-ink">{formatUsd(preview.totalCost, 3)}</strong>
-                  </span>
-                  <span className="rounded-full bg-primary-soft px-2.5 py-1 text-primary">
-                    Good: {formatUsd(preview.goodCost, 3)}
-                  </span>
-                  <span className="rounded-full bg-warning-soft px-2.5 py-1 text-warning">
-                    Wasted: {formatUsd(preview.wastedCost, 3)}
-                  </span>
-                  {preview.verdict ? (
-                    <span className={`rounded-full px-2.5 py-1 font-semibold ${VERDICT_BADGE[preview.verdict]}`}>
-                      verdict: {preview.verdict}
+              {previewLoading ? (
+                <div className="flex items-center justify-center gap-2 py-12 text-xs text-ink-3">
+                  <Loader2 size={15} className="animate-spin" />
+                  Загружаю текст поста…
+                </div>
+              ) : previewError ? (
+                <p className="py-8 text-center text-xs text-error">{previewError}</p>
+              ) : preview ? (
+                <div className="mt-4 space-y-4">
+                  <div className="flex flex-wrap gap-2 text-[11px] tabular-nums">
+                    <span className="rounded-full bg-surface-2 px-2.5 py-1 text-ink-2">
+                      Всего:{" "}
+                      <strong className="text-ink">
+                        {formatCents(preview.totalCost)} ({formatUsd(preview.totalCost)})
+                      </strong>
                     </span>
+                    <span className="rounded-full bg-primary-soft px-2.5 py-1 text-primary">
+                      Good: {formatUsd(preview.goodCost)}
+                    </span>
+                    <span className="rounded-full bg-warning-soft px-2.5 py-1 text-warning">
+                      Wasted: {formatUsd(preview.wastedCost)}
+                    </span>
+                    {preview.verdict ? (
+                      <span
+                        className={`rounded-full px-2.5 py-1 font-semibold ${VERDICT_BADGE[preview.verdict]}`}
+                      >
+                        verdict: {preview.verdict}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {preview.finalBody ? (
+                    <div className="whitespace-pre-wrap rounded-xl border border-line bg-surface-2/40 p-4 text-sm leading-relaxed text-ink">
+                      {preview.finalBody}
+                    </div>
+                  ) : (
+                    <p className="rounded-xl border border-dashed border-line p-4 text-xs text-ink-3">
+                      Финальный текст поста отсутствует (прогон не дошёл до финала).
+                    </p>
+                  )}
+
+                  {preview.pipelineErrors.length > 0 || preview.validationErrors.length > 0 ? (
+                    <div className="space-y-2 border-t border-line pt-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-ink-3">
+                        Зафиксированные ошибки
+                      </p>
+                      {[
+                        ...preview.pipelineErrors.map((e) => ({ ...e, stream: "Pipeline" })),
+                        ...preview.validationErrors.map((e) => ({ ...e, stream: "Validation" })),
+                      ].map((err, i) => (
+                        <div key={i} className="rounded-lg bg-error-soft/50 p-2.5 text-xs">
+                          <p className="font-semibold text-error">
+                            [{err.stream} · {err.step}] {ERROR_CATALOG[err.code]?.label ?? err.code}
+                          </p>
+                          <p className="mt-0.5 text-ink-2">{err.message}</p>
+                        </div>
+                      ))}
+                    </div>
                   ) : null}
                 </div>
-
-                {preview.finalBody ? (
-                  <div className="rounded-xl border border-line bg-surface-2/40 p-4 text-sm leading-relaxed text-ink whitespace-pre-wrap">
-                    {preview.finalBody}
-                  </div>
-                ) : (
-                  <p className="rounded-xl border border-dashed border-line p-4 text-xs text-ink-3">
-                    Финальный текст поста отсутствует (прогон не дошёл до финала).
-                  </p>
-                )}
-
-                {preview.pipelineErrors.length > 0 || preview.validationErrors.length > 0 ? (
-                  <div className="space-y-2 border-t border-line pt-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-ink-3">
-                      Зафиксированные ошибки
-                    </p>
-                    {[
-                      ...preview.pipelineErrors.map((e) => ({ ...e, stream: "Pipeline" })),
-                      ...preview.validationErrors.map((e) => ({ ...e, stream: "Validation" })),
-                    ].map((err, i) => (
-                      <div key={i} className="rounded-lg bg-error-soft/50 p-2.5 text-xs">
-                        <p className="font-semibold text-error">
-                          [{err.stream} · {err.step}] {ERROR_CATALOG[err.code]?.label ?? err.code}
-                        </p>
-                        <p className="mt-0.5 text-ink-2">{err.message}</p>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+              ) : null}
+            </motion.div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </section>
   );
 }

@@ -1,19 +1,37 @@
 "use client";
 // Секция #quality: вердикты (Donut + 4 пиллара), 5 чекеров (score + agreedByBoth %),
-// синтезатор, Топ-10 маркеров, % побед инструкций DraftJudge (с текстом winnerInstruction),
-// 4 шкалы EvalRun + truncated %, таблица профилей и сравнение promptConfigHash.
-import { formatDuration, formatPct, formatScore, formatUsd } from "../../../lib/format";
+// синтезатор, аналитический рейтинг Топ-10 маркеров с расшифровкой из issue-markers.ts,
+// DraftJudge, EvalRun + бандлы, таблица профилей и сравнение promptConfigHash.
+import { motion } from "motion/react";
+import {
+  describeIssueCode,
+  ISSUE_CATEGORY_LABELS,
+  ISSUE_CATEGORY_ORDER,
+  type IssueCategory,
+} from "@/features/statistics/config/issue-markers";
+import { formatCents, formatDuration, formatPct, formatScore, formatUsd } from "../../../lib/format";
 import type { StatsQualityData } from "../../../model/stats.types";
 import { SectionTitle, StudioCard, StudioCardHeader } from "../../common/StudioCard";
 import { CheckersPairedChart } from "../charts/CheckersPairedChart";
 import { DonutBreakdownChart, type DonutSlice } from "../charts/DonutBreakdownChart";
 import { PillarVerdictsChart } from "../charts/PillarVerdictsChart";
-import {
-  RankedHorizontalBarChart,
-  type RankedBarItem,
-} from "../charts/RankedHorizontalBarChart";
 import { CHART_COLORS } from "../charts/chart-theme";
 import { PromptCompareSection } from "./PromptCompareSection";
+
+const CATEGORY_BADGE_STYLES: Record<IssueCategory, { badge: string; bar: string }> = {
+  ai_tells: { badge: "bg-warning-soft text-warning", bar: "bg-warning" },
+  structure: { badge: "bg-info-soft text-info", bar: "bg-info" },
+  groundedness: { badge: "bg-error-soft text-error", bar: "bg-error" },
+  compliance: { badge: "bg-plum-soft text-plum", bar: "bg-plum" },
+  voice_tone: { badge: "bg-primary-soft text-primary", bar: "bg-primary" },
+  other: { badge: "bg-surface-2 text-ink-2", bar: "bg-ink-3" },
+};
+
+function formatShortCodeBadge(code: string): string {
+  const colonIdx = code.indexOf(":");
+  if (colonIdx > 0) return code.slice(0, colonIdx);
+  return code;
+}
 
 export function QualitySection({
   quality,
@@ -49,12 +67,25 @@ export function QualitySection({
     },
   ];
 
-  const topIssueBars: RankedBarItem[] = quality.topIssues.map((item) => ({
-    id: item.code,
-    label: item.code,
-    value: item.count,
-    formattedValue: `${item.count}× (${formatPct(item.sharePct, 1)})`,
+  const describedIssues = quality.topIssues.map((item) => ({
+    ...item,
+    meta: describeIssueCode(item.code),
   }));
+  const maxIssueCount = Math.max(...describedIssues.map((i) => i.count), 1);
+  const totalShownIssues = describedIssues.reduce((sum, i) => sum + i.count, 0);
+
+  const categoryTotals: Record<Exclude<IssueCategory, "other">, number> = {
+    ai_tells: 0,
+    structure: 0,
+    groundedness: 0,
+    compliance: 0,
+    voice_tone: 0,
+  };
+  for (const item of describedIssues) {
+    if (item.meta.category !== "other") {
+      categoryTotals[item.meta.category] += item.count;
+    }
+  }
 
   const evalScales = [
     { id: "coherence", label: "Coherence · Связность", value: quality.eval.coherence },
@@ -66,18 +97,18 @@ export function QualitySection({
   return (
     <section id="quality" className="scroll-mt-28 space-y-5">
       <SectionTitle
-        title="Качество, чекеры, инструкции драфтов и промпты"
-        subtitle="Вердикты валидации, согласие x2-ансамбля, победы инструкций DraftJudge и сравнение версий промптов."
+        title="Качество, чекеры и конфигурации промптов"
+        subtitle="Вердикты валидации, согласие x2-ансамбля, точные маркеры M01–M22 / C01–C08 и победы инструкций."
       />
 
       {/* Вердикты: Donut + 4 пиллара */}
       <div className="grid gap-3 lg:grid-cols-2">
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="Общие вердикты валидации"
             subtitle={`Оценено ${quality.verdicts.scoredTotal} постов${quality.verdicts.none > 0 ? ` · без вердикта ${quality.verdicts.none}` : ""}`}
           />
-          <div className="p-4">
+          <div className="flex-1 p-4">
             <DonutBreakdownChart
               slices={verdictSlices}
               centerLabel="Pass"
@@ -87,25 +118,25 @@ export function QualitySection({
           </div>
         </StudioCard>
 
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="Вердикты по 4 пилларам"
-            subtitle="100% распределение pass / warn / fail внутри каждого пиллара"
+            subtitle="100% распределение pass / warn / fail"
           />
-          <div className="p-4">
+          <div className="flex-1 p-4">
             <PillarVerdictsChart items={quality.byPillar} />
           </div>
         </StudioCard>
       </div>
 
       {/* 5 чекеров + синтезатор + Топ-10 маркеров */}
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <StudioCard>
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="5 чекеров валидации: score и согласие ×2"
-            subtitle="Средняя оценка и доля находок, подтверждённых обеими моделями ансамбля (agreedByBoth %)"
+            subtitle="Средняя оценка и доля находок, подтверждённых обеими моделями ансамбля"
           />
-          <div className="space-y-4 p-4">
+          <div className="flex flex-1 flex-col justify-between gap-4 p-4">
             <CheckersPairedChart checkers={quality.checkers} />
 
             <div className="grid grid-cols-3 gap-2 border-t border-line pt-3 text-xs tabular-nums">
@@ -114,7 +145,7 @@ export function QualitySection({
                   Синтезатор · Degraded
                 </p>
                 <p
-                  className={`mt-1 font-display text-lg font-semibold ${
+                  className={`mt-1 font-sans text-lg font-semibold tracking-tight ${
                     quality.synthesizer.degradedPct > 5 ? "text-warning" : "text-ink"
                   }`}
                 >
@@ -128,18 +159,18 @@ export function QualitySection({
                 <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">
                   Входных находок
                 </p>
-                <p className="mt-1 font-display text-lg font-semibold text-ink">
+                <p className="mt-1 font-sans text-lg font-semibold tracking-tight text-ink">
                   {quality.synthesizer.avgInputIssues !== null
                     ? quality.synthesizer.avgInputIssues.toFixed(1).replace(".", ",")
                     : "—"}
                 </p>
-                <p className="text-[10px] text-ink-3">ср. на пост до синтеза</p>
+                <p className="text-[10px] text-ink-3">ср. до синтеза</p>
               </div>
               <div className="rounded-xl bg-surface-2/60 p-2.5">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">
                   Итоговых находок
                 </p>
-                <p className="mt-1 font-display text-lg font-semibold text-ink">
+                <p className="mt-1 font-sans text-lg font-semibold tracking-tight text-ink">
                   {quality.synthesizer.avgFinalIssues !== null
                     ? quality.synthesizer.avgFinalIssues.toFixed(1).replace(".", ",")
                     : "—"}
@@ -150,30 +181,103 @@ export function QualitySection({
           </div>
         </StudioCard>
 
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="Топ-10 маркеров и проблем"
-            subtitle="Нормализованные коды M01..M22, C01..C08 и checker:severity из summary"
+            subtitle="Точные коды M01–M22 / C01–C08 из checks (за вычетом dropped)"
           />
-          <div className="p-4">
-            <RankedHorizontalBarChart
-              items={topIssueBars}
-              color={CHART_COLORS.warning}
-              yAxisWidth={120}
-              emptyLabel="Проблемных маркеров не зафиксировано"
-            />
+          <div className="flex flex-1 flex-col justify-between gap-4 p-4">
+            {describedIssues.length === 0 ? (
+              <div className="flex min-h-[200px] flex-1 items-center justify-center rounded-xl border border-dashed border-line bg-surface-2/40 text-xs text-ink-3">
+                Проблемных маркеров не зафиксировано
+              </div>
+            ) : (
+              <ol className="space-y-2.5">
+                {describedIssues.map((item) => {
+                  const style = CATEGORY_BADGE_STYLES[item.meta.category];
+                  const barWidthPct = Math.max(6, Math.round((item.count / maxIssueCount) * 100));
+                  return (
+                    <li
+                      key={item.code}
+                      className="rounded-xl border border-line/70 bg-surface-2/35 px-3 py-2"
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold ${style.badge}`}
+                            >
+                              {formatShortCodeBadge(item.code)}
+                            </span>
+                            <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-3 ring-1 ring-line">
+                              {item.meta.checkerLabel}
+                              {item.meta.severityLabel ? ` · ${item.meta.severityLabel}` : ""}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs font-medium leading-snug text-ink">
+                            {item.meta.title}
+                          </p>
+                        </div>
+
+                        <div className="shrink-0 text-right text-xs tabular-nums">
+                          <span className="font-semibold text-ink">{item.count}×</span>
+                          <p className="text-[11px] text-ink-3">{formatPct(item.sharePct, 1)}</p>
+                        </div>
+                      </div>
+
+                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${barWidthPct}%` }}
+                          transition={{ duration: 0.4, ease: "easeOut" }}
+                          className={`h-full rounded-full ${style.bar}`}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+
+            {/* Компактная сводка распределения по 5 категориям */}
+            <div className="border-t border-line pt-3">
+              <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.11em] text-ink-3">
+                Распределение по категориям
+              </p>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {ISSUE_CATEGORY_ORDER.map((cat) => {
+                  const cnt = categoryTotals[cat];
+                  const share = totalShownIssues > 0 ? (cnt / totalShownIssues) * 100 : 0;
+                  const style = CATEGORY_BADGE_STYLES[cat];
+                  return (
+                    <div
+                      key={cat}
+                      className="flex items-center justify-between gap-1.5 rounded-lg bg-surface-2/60 px-2.5 py-1.5 text-[11px] tabular-nums"
+                    >
+                      <span className="inline-flex items-center gap-1.5 text-ink-2">
+                        <span className={`h-2 w-2 rounded-full ${style.bar}`} aria-hidden="true" />
+                        <span>{ISSUE_CATEGORY_LABELS[cat]}</span>
+                      </span>
+                      <span className={cnt > 0 ? "font-semibold text-ink" : "text-ink-3"}>
+                        {cnt > 0 ? `${cnt} (${formatPct(share, 0)})` : "0"}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </StudioCard>
       </div>
 
       {/* % побед инструкций DraftJudge + EvalRun + бандлы */}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="Победы инструкций черновиков (DraftJudge)"
-            subtitle={`Всего выборов судьи: ${quality.draftAngles.totalWins} · реагирует на фильтр пиллара`}
+            subtitle={`Всего выборов судьи: ${quality.draftAngles.totalWins}`}
           />
-          <div className="p-4">
+          <div className="flex-1 p-4">
             {quality.draftAngles.items.length === 0 ? (
               <div className="flex h-[180px] items-center justify-center rounded-xl border border-dashed border-line bg-surface-2/40 text-xs text-ink-3">
                 Нет данных DraftJudge за выбранный период
@@ -197,9 +301,11 @@ export function QualitySection({
                       </span>
                     </div>
                     <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface">
-                      <div
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${Math.min(100, angle.winRatePct)}%` }}
+                        transition={{ duration: 0.42, ease: "easeOut" }}
                         className="h-full rounded-full bg-primary"
-                        style={{ width: `${Math.min(100, angle.winRatePct)}%` }}
                       />
                     </div>
                     {angle.instruction ? (
@@ -214,41 +320,47 @@ export function QualitySection({
           </div>
         </StudioCard>
 
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="EvalRun (0–3) и полнота бандлов"
             subtitle={`Оценено ${quality.eval.scoredCount} из ${quality.eval.count} · ошибок eval: ${quality.eval.errorCount}`}
           />
-          <div className="space-y-4 p-4">
-            <div className="flex items-baseline justify-between rounded-xl bg-primary-softer/70 px-3.5 py-2.5">
-              <span className="text-xs font-semibold text-ink">Composite Eval Score</span>
-              <span className="font-display text-2xl font-semibold text-primary tabular-nums">
-                {quality.eval.composite !== null ? `${formatScore(quality.eval.composite)} / 3` : "—"}
-              </span>
-            </div>
+          <div className="flex flex-1 flex-col justify-between gap-4 p-4">
+            <div className="space-y-4">
+              <div className="flex items-baseline justify-between rounded-xl bg-primary-softer/70 px-3.5 py-2.5">
+                <span className="text-xs font-semibold text-ink">Composite Eval Score</span>
+                <span className="font-sans text-2xl font-semibold tracking-tight text-primary tabular-nums">
+                  {quality.eval.composite !== null
+                    ? `${formatScore(quality.eval.composite)} / 3`
+                    : "—"}
+                </span>
+              </div>
 
-            <ul className="space-y-2.5">
-              {evalScales.map((s) => {
-                const pct = s.value !== null ? Math.min(100, Math.round((s.value / 3) * 100)) : 0;
-                return (
-                  <li key={s.id}>
-                    <div className="flex items-baseline justify-between text-xs">
-                      <span className="text-ink-2">{s.label}</span>
-                      <span className="font-semibold tabular-nums text-ink">
-                        {s.value !== null ? formatScore(s.value) : "—"}
-                        <span className="text-[10px] font-normal text-ink-3"> / 3</span>
-                      </span>
-                    </div>
-                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-2">
-                      <div
-                        className="h-full rounded-full bg-info"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+              <ul className="space-y-2.5">
+                {evalScales.map((s) => {
+                  const pct = s.value !== null ? Math.min(100, Math.round((s.value / 3) * 100)) : 0;
+                  return (
+                    <li key={s.id}>
+                      <div className="flex items-baseline justify-between text-xs">
+                        <span className="text-ink-2">{s.label}</span>
+                        <span className="font-semibold tabular-nums text-ink">
+                          {s.value !== null ? formatScore(s.value) : "—"}
+                          <span className="text-[10px] font-normal text-ink-3"> / 3</span>
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-2">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${pct}%` }}
+                          transition={{ duration: 0.42, ease: "easeOut" }}
+                          className="h-full rounded-full bg-info"
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
 
             <div className="border-t border-line pt-3">
               <div className="flex items-baseline justify-between text-xs">
@@ -261,9 +373,11 @@ export function QualitySection({
                 </span>
               </div>
               <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                <div
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${Math.min(100, quality.bundle.truncatedPct)}%` }}
+                  transition={{ duration: 0.4, ease: "easeOut" }}
                   className={`h-full rounded-full ${quality.bundle.truncatedPct > 15 ? "bg-warning" : "bg-primary"}`}
-                  style={{ width: `${Math.min(100, quality.bundle.truncatedPct)}%` }}
                 />
               </div>
             </div>
@@ -288,9 +402,9 @@ export function QualitySection({
                   <th className="px-3 py-2.5 text-right">Прогоны</th>
                   <th className="px-3 py-2.5 text-right">Success Rate</th>
                   <th className="px-3 py-2.5 text-right">Pass %</th>
-                  <th className="px-3 py-2.5 text-right">Ср. успешная $</th>
-                  <th className="px-3 py-2.5 text-right">Эффективная $</th>
-                  <th className="px-3 py-2.5 text-right">Потери $</th>
+                  <th className="px-3 py-2.5 text-right">Ср. успешная</th>
+                  <th className="px-3 py-2.5 text-right">Эффективная</th>
+                  <th className="px-3 py-2.5 text-right">Потери</th>
                   <th className="px-4 py-2.5 text-right">Ср. время</th>
                 </tr>
               </thead>
@@ -308,13 +422,31 @@ export function QualitySection({
                       {p.passPct !== null ? formatPct(p.passPct, 1) : "—"}
                     </td>
                     <td className="px-3 py-3 text-right text-ink-2">
-                      {p.avgSuccessCost !== null ? formatUsd(p.avgSuccessCost, 3) : "—"}
+                      {p.avgSuccessCost !== null ? (
+                        <span>
+                          {formatCents(p.avgSuccessCost)}{" "}
+                          <span className="text-[11px] text-ink-3">
+                            ({formatUsd(p.avgSuccessCost)})
+                          </span>
+                        </span>
+                      ) : (
+                        "—"
+                      )}
                     </td>
                     <td className="px-3 py-3 text-right font-medium text-ink">
-                      {p.effectiveCost !== null ? formatUsd(p.effectiveCost, 3) : "—"}
+                      {p.effectiveCost !== null ? (
+                        <span>
+                          {formatCents(p.effectiveCost)}{" "}
+                          <span className="text-[11px] font-normal text-ink-3">
+                            ({formatUsd(p.effectiveCost)})
+                          </span>
+                        </span>
+                      ) : (
+                        "—"
+                      )}
                     </td>
                     <td className="px-3 py-3 text-right text-warning">
-                      {formatUsd(p.wastedCost, 3)}
+                      {formatUsd(p.wastedCost)}
                     </td>
                     <td className="px-4 py-3 text-right text-ink-2">
                       {p.avgDurationMs !== null ? formatDuration(p.avgDurationMs / 1000) : "—"}

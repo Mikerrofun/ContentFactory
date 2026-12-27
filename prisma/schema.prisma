@@ -630,19 +630,17 @@ model StatsDailyRollup {
 }
 
 // Глобальное состояние синхронизации статистики (всегда 1 строка id = "global"):
-// Watermark завершённых PipelineRun + снапшоты Chunk и PromptRevision + syncToken кэша.
+// Watermark завершённых PipelineRun + строковые fingerprints Chunk и PromptRevision + syncToken кэша.
 model StatsSyncState {
-  id                      String    @id
-  rollupSchemaVersion     Int       @default(1)
-  syncToken               String
-  lastSyncedAt            DateTime
-  lastRunId               String?
-  lastTerminalUpdatedAt   DateTime?
-  terminalRunsCount       Int       @default(0)
-  chunksFingerprint       String?
-  inventorySnapshot       Json?
-  revisionsFingerprint    String?
-  promptRevisionsSnapshot Json?
-  createdAt               DateTime  @default(now())
-  updatedAt               DateTime  @updatedAt
+  id                    String    @id
+  rollupSchemaVersion   Int       @default(1)
+  syncToken             String
+  lastSyncedAt          DateTime
+  lastRunId             String?
+  lastTerminalUpdatedAt DateTime?
+  terminalRunsCount     Int       @default(0)
+  chunksFingerprint     String?
+  revisionsFingerprint  String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 }

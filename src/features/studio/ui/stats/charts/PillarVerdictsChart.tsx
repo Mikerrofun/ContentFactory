@@ -89,15 +89,33 @@ export function PillarVerdictsChart({ items }: { items: ReadonlyArray<PillarVerd
                 );
               }}
             />
-            <Bar dataKey="passPct" stackId="v" fill={CHART_COLORS.success} barSize={20} isAnimationActive={false} />
-            <Bar dataKey="warnPct" stackId="v" fill={CHART_COLORS.warning} barSize={20} isAnimationActive={false} />
+            <Bar
+              dataKey="passPct"
+              stackId="v"
+              fill={CHART_COLORS.success}
+              barSize={20}
+              isAnimationActive
+              animationDuration={380}
+              animationEasing="ease-out"
+            />
+            <Bar
+              dataKey="warnPct"
+              stackId="v"
+              fill={CHART_COLORS.warning}
+              barSize={20}
+              isAnimationActive
+              animationDuration={380}
+              animationEasing="ease-out"
+            />
             <Bar
               dataKey="failPct"
               stackId="v"
               fill={CHART_COLORS.error}
               barSize={20}
               radius={[0, 4, 4, 0]}
-              isAnimationActive={false}
+              isAnimationActive
+              animationDuration={380}
+              animationEasing="ease-out"
             />
           </BarChart>
         </ResponsiveContainer>

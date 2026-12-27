@@ -1,4 +1,4 @@
-> **Статус: НЕ РЕАЛИЗОВАНО (план рефакторинга Подэтапа 2B для исполнителя, создан 27.12.2026).**
+> **Статус: РЕАЛИЗОВАНО (28.12.2026) · отчёт о реализации — [StatisticsPlanBRefactoringFeature.md](./StatisticsPlanBRefactoringFeature.md).**
 > **Основа:** реализованный Подэтап 2B ([StatisticsPlanBFeature.md](../feature/StatisticsPlanBFeature.md)).
 > **Цель:** убрать дублирующие JSON-снапшоты из `StatsSyncState`, починить отслеживание `cooldownUntil` и извлечение точных маркеров `M01..M22` / `C01..C08` из `ValidationRun.checks` без изменения схемы `ValidationRun`, снизить нагрузку на сервер за счёт полного кэширования в `localStorage` и клиентского cooldown, а также доработать визуальный язык, читаемость цен, рейтинги, выпадающие списки и анимации вкладки «Статистика».
 

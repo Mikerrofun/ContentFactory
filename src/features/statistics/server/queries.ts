@@ -21,9 +21,7 @@ import {
 import { mergeDetailedRollups, mergeSummaryRollups } from "../lib/rollup-merger";
 import { parseUtcDateKey, toUtcDateKey } from "../lib/markers";
 import type {
-  InventorySnapshot,
   PromptDiffFileItem,
-  PromptRevisionsSnapshot,
   RecentErrorItem,
   StatsDashboardPayload,
   StatsDashboardQuery,
@@ -35,6 +33,7 @@ import type {
   StatsRunsPagePayload,
   StatsRunsQuery,
 } from "../types/statistics.types";
+import { buildInventorySnapshot, fetchRevisionMarkers } from "./snapshots";
 import { readActiveRunsBySource } from "./sync";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -189,35 +188,28 @@ export async function getStatsDashboard(query: StatsDashboardQuery): Promise<Sta
     if (query.profile && query.profile !== "all") rollupWhere.modelProfile = query.profile;
   }
 
-  const [rows, syncState, activeRunsBySource, recentErrors] = await Promise.all([
-    prisma.statsDailyRollup.findMany({
-      where: rollupWhere,
-      orderBy: { bucketDate: "asc" },
-    }),
-    prisma.statsSyncState.findUnique({
-      where: { id: STATS_SYNC_GLOBAL_ID },
-    }),
-    readActiveRunsBySource(),
-    query.mode === "summary"
-      ? Promise.resolve<RecentErrorItem[]>([])
-      : fetchRecentErrors({
-          sources,
-          fromDate: range.fromDate,
-          toDate: range.toDate,
-          pillar: query.pillar,
-          profile: query.profile,
-        }),
-  ]);
-
-  const inventory = (syncState?.inventorySnapshot as InventorySnapshot | null) ?? null;
-  const revisionsSnap =
-    (syncState?.promptRevisionsSnapshot as PromptRevisionsSnapshot | null) ?? null;
-
-  const revisionMarkers = (revisionsSnap?.events ?? []).filter((ev) => {
-    if (range.fromKey && ev.dateKey < range.fromKey) return false;
-    if (range.toKey && ev.dateKey > range.toKey) return false;
-    return true;
-  });
+  const [rows, syncState, activeRunsBySource, recentErrors, inventory, revisionMarkers] =
+    await Promise.all([
+      prisma.statsDailyRollup.findMany({
+        where: rollupWhere,
+        orderBy: { bucketDate: "asc" },
+      }),
+      prisma.statsSyncState.findUnique({
+        where: { id: STATS_SYNC_GLOBAL_ID },
+      }),
+      readActiveRunsBySource(),
+      query.mode === "summary"
+        ? Promise.resolve<RecentErrorItem[]>([])
+        : fetchRecentErrors({
+            sources,
+            fromDate: range.fromDate,
+            toDate: range.toDate,
+            pillar: query.pillar,
+            profile: query.profile,
+          }),
+      buildInventorySnapshot(),
+      fetchRevisionMarkers(range.fromDate, range.toDate),
+    ]);
 
   const isEmpty = rows.length === 0;
   const basePayload = {

@@ -90,14 +90,18 @@ export function CheckersPairedChart({ checkers }: { checkers: ReadonlyArray<Chec
               fill={CHART_COLORS.primary}
               radius={[4, 4, 0, 0]}
               maxBarSize={24}
-              isAnimationActive={false}
+              isAnimationActive
+              animationDuration={380}
+              animationEasing="ease-out"
             />
             <Bar
               dataKey="agreedVal"
               fill={CHART_COLORS.info}
               radius={[4, 4, 0, 0]}
               maxBarSize={24}
-              isAnimationActive={false}
+              isAnimationActive
+              animationDuration={380}
+              animationEasing="ease-out"
             />
           </BarChart>
         </ResponsiveContainer>

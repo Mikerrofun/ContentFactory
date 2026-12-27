@@ -262,15 +262,30 @@ function accumulateErrors(
   }
 }
 
+interface ParsedCheckerIssue {
+  quote: string;
+  reason: string;
+  severity: string;
+  agreedByBoth: boolean;
+}
+
 interface ParsedCheckerEntry {
   checkerId: ValidationCheckerId;
   round: number;
   score: number | null;
-  issues: Array<{ agreedByBoth?: boolean }>;
+  issues: ParsedCheckerIssue[];
   droppedQuotes: number;
 }
 
 const CHECKER_SET = new Set<string>(VALIDATION_CHECKERS);
+
+function normalizeIssueQuote(quote: string): string {
+  return quote.trim().replace(/\s+/g, " ");
+}
+
+function buildDroppedIssueKey(checkerId: string, quote: string): string {
+  return `${checkerId}|${normalizeIssueQuote(quote)}`;
+}
 
 // Если в ValidationRun.checks несколько раундов, берём последний раунд по каждому чекеру.
 function parseLatestCheckerEntries(raw: unknown): ParsedCheckerEntry[] {
@@ -286,10 +301,16 @@ function parseLatestCheckerEntries(raw: unknown): ParsedCheckerEntry[] {
 
     const score =
       typeof item.score === "number" && Number.isFinite(item.score) ? item.score : null;
-    const issues = Array.isArray(item.issues)
-      ? item.issues
-          .filter(isRecord)
-          .map((iss) => ({ agreedByBoth: iss.agreedByBoth === true }))
+    const issues: ParsedCheckerIssue[] = Array.isArray(item.issues)
+      ? item.issues.filter(isRecord).map((iss) => ({
+          quote: typeof iss.quote === "string" ? iss.quote : "",
+          reason: typeof iss.reason === "string" ? iss.reason : "",
+          severity:
+            typeof iss.severity === "string" && iss.severity.trim()
+              ? iss.severity.trim()
+              : "medium",
+          agreedByBoth: iss.agreedByBoth === true,
+        }))
       : [];
     const droppedQuotes =
       typeof item.droppedQuotes === "number" && Number.isFinite(item.droppedQuotes) && item.droppedQuotes >= 0
@@ -307,15 +328,21 @@ function parseLatestCheckerEntries(raw: unknown): ParsedCheckerEntry[] {
   return [...byId.values()];
 }
 
-function parseSummaryIssues(rawSummary: unknown): {
+function parseSummaryMeta(rawSummary: unknown): {
   present: boolean;
   degraded: boolean;
   inputCount: number;
   finalCount: number;
-  extractedCodes: string[];
+  droppedKeys: Set<string>;
 } {
   if (!isRecord(rawSummary)) {
-    return { present: false, degraded: false, inputCount: 0, finalCount: 0, extractedCodes: [] };
+    return {
+      present: false,
+      degraded: false,
+      inputCount: 0,
+      finalCount: 0,
+      droppedKeys: new Set(),
+    };
   }
   const degraded = rawSummary.degraded === true;
   const inputCount =
@@ -323,22 +350,23 @@ function parseSummaryIssues(rawSummary: unknown): {
       ? Math.max(0, Math.round(rawSummary.inputCount))
       : 0;
   const issues = Array.isArray(rawSummary.issues) ? rawSummary.issues.filter(isRecord) : [];
-  const extractedCodes: string[] = [];
-  for (const issue of issues) {
-    const reason = typeof issue.reason === "string" ? issue.reason : "";
-    const checkers = Array.isArray(issue.checkers)
-      ? issue.checkers.filter((c): c is string => typeof c === "string")
-      : [];
-    const severity = typeof issue.severity === "string" ? issue.severity : "medium";
-    const codes = extractNormalizedIssueCodes(reason, checkers[0] ?? "unknown", severity);
-    extractedCodes.push(...codes);
+  const droppedKeys = new Set<string>();
+  if (Array.isArray(rawSummary.dropped)) {
+    for (const item of rawSummary.dropped) {
+      if (!isRecord(item)) continue;
+      const checkerId = typeof item.checkerId === "string" ? item.checkerId.trim() : "";
+      const quote = typeof item.quote === "string" ? item.quote : "";
+      if (checkerId && quote.trim()) {
+        droppedKeys.add(buildDroppedIssueKey(checkerId, quote));
+      }
+    }
   }
   return {
     present: true,
     degraded,
     inputCount,
     finalCount: issues.length,
-    extractedCodes,
+    droppedKeys,
   };
 }
 
@@ -473,7 +501,7 @@ export function buildDailyRollups(runs: readonly RawRollupRunInput[]): BuiltDail
     const q = bucket.qualityJson;
     let runCheckerScoreSum = 0;
     let runCheckerScoreCount = 0;
-    let runIssueCodes: string[] = [];
+    const runIssueCodes: string[] = [];
 
     if (run.validation) {
       const v = run.validation.verdict;
@@ -483,6 +511,17 @@ export function buildDailyRollups(runs: readonly RawRollupRunInput[]): BuiltDail
         q.verdicts.none += 1;
       }
 
+      const summaryMeta = parseSummaryMeta(run.validation.summary);
+      if (summaryMeta.present) {
+        q.synthesizer.runs += 1;
+        if (summaryMeta.degraded) q.synthesizer.degradedCount += 1;
+        q.synthesizer.inputIssuesSum += summaryMeta.inputCount;
+        q.synthesizer.finalIssuesSum += summaryMeta.finalCount;
+      }
+
+      // Синтезатор намеренно убирает номера правил из summary.issues[].reason,
+      // поэтому точные M01..M22 / C01..C08 извлекаем из сырых ValidationRun.checks
+      // с вычитанием отброшенных синтезатором находок (summary.dropped).
       const checkerEntries = parseLatestCheckerEntries(run.validation.checks);
       for (const ch of checkerEntries) {
         const chBucket = q.checkers[ch.checkerId];
@@ -495,17 +534,25 @@ export function buildDailyRollups(runs: readonly RawRollupRunInput[]): BuiltDail
         chBucket.issuesTotal += ch.issues.length;
         chBucket.agreedByBothCount += ch.issues.filter((i) => i.agreedByBoth === true).length;
         chBucket.droppedQuotesSum += ch.droppedQuotes;
-      }
 
-      const summaryInfo = parseSummaryIssues(run.validation.summary);
-      if (summaryInfo.present) {
-        q.synthesizer.runs += 1;
-        if (summaryInfo.degraded) q.synthesizer.degradedCount += 1;
-        q.synthesizer.inputIssuesSum += summaryInfo.inputCount;
-        q.synthesizer.finalIssuesSum += summaryInfo.finalCount;
-        runIssueCodes = summaryInfo.extractedCodes;
-        for (const code of summaryInfo.extractedCodes) {
-          q.topIssues[code] = (q.topIssues[code] ?? 0) + 1;
+        for (const issue of ch.issues) {
+          if (
+            summaryMeta.droppedKeys.size > 0 &&
+            issue.quote.trim() &&
+            summaryMeta.droppedKeys.has(buildDroppedIssueKey(ch.checkerId, issue.quote))
+          ) {
+            continue;
+          }
+
+          const codes =
+            ch.checkerId === "ai_tells" || ch.checkerId === "structure"
+              ? extractNormalizedIssueCodes(issue.reason, ch.checkerId, issue.severity)
+              : [`${ch.checkerId}:${issue.severity}`];
+
+          for (const code of codes) {
+            runIssueCodes.push(code);
+            q.topIssues[code] = (q.topIssues[code] ?? 0) + 1;
+          }
         }
       }
     }

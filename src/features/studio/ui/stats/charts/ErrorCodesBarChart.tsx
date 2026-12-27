@@ -93,7 +93,9 @@ export function ErrorCodesBarChart({
             fill={CHART_COLORS.error}
             barSize={16}
             radius={[0, 0, 0, 0]}
-            isAnimationActive={false}
+            isAnimationActive
+            animationDuration={380}
+            animationEasing="ease-out"
           />
           <Bar
             dataKey="nonFatal"
@@ -101,7 +103,9 @@ export function ErrorCodesBarChart({
             fill={CHART_COLORS.warning}
             barSize={16}
             radius={[0, 4, 4, 0]}
-            isAnimationActive={false}
+            isAnimationActive
+            animationDuration={380}
+            animationEasing="ease-out"
           />
         </BarChart>
       </ResponsiveContainer>

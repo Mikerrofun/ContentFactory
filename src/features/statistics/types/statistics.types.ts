@@ -263,7 +263,7 @@ export interface StatsDailyRollupRow {
   promptConfigsJson: unknown;
 }
 
-// ─────────────────────── Снапшоты в StatsSyncState ───────────────────────
+// ─────────────────────── Инвентарь базы чанков и маркеры PromptRevision ───────────────────────
 
 export interface ChunkTypeInventoryItem {
   type: ChunkTypeId;
@@ -310,18 +310,6 @@ export interface PromptRevisionEventItem {
   createdAt: string;
   dateKey: string;
   switchEvents: PromptSwitchEvent[];
-}
-
-export interface ActivePromptVersionItem {
-  registry: "generation" | "validation";
-  name: string;
-  version: string;
-}
-
-export interface PromptRevisionsSnapshot {
-  capturedAt: string;
-  events: PromptRevisionEventItem[];
-  activeVersions: ActivePromptVersionItem[];
 }
 
 // ─────────────────────── Синхронизация (updateStatistics) ───────────────────────
@@ -389,6 +377,8 @@ export interface StatsEconomicsData {
   retryWasteCost: number;
   failedRunCost: number;
   reworkCost: number;
+  validationCost: number;
+  regenerationCost: number;
   goodOnGeneratedPct: number;
   retryWastePct: number;
   failedRunPct: number;

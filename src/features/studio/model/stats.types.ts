@@ -134,6 +134,7 @@ export interface StatsStoreSnapshot {
   runsFilter: StatsRunsFilterState;
   syncToken: string | null;
   lastSyncedAt: string | null;
+  lastCheckedAtMs: number | null;
   activeRunsBySource: ActiveRunsBySource;
   dashboard: StatsDashboardPayload | null;
   runs: StatsRunsPagePayload | null;

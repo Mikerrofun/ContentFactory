@@ -1,6 +1,7 @@
 "use client";
-// Секция #inventory: здоровье базы знаний из inventorySnapshot (StatsSyncState).
+// Секция #inventory: здоровье базы знаний (читается напрямую из таблицы Chunk).
 // Остаётся видимой даже при пустом режиме (isEmpty === true).
+import { motion } from "motion/react";
 import { formatInt, formatPct } from "../../../lib/format";
 import { PILLAR_LABELS, type InventorySnapshot } from "../../../model/stats.types";
 import { SectionTitle, StudioCard, StudioCardHeader } from "../../common/StudioCard";
@@ -11,10 +12,10 @@ export function InventorySection({ inventory }: { inventory: InventorySnapshot |
       <section id="inventory" className="scroll-mt-28">
         <SectionTitle
           title="База знаний и Runway"
-          subtitle="Снапшот базы чанков загружается из StatsSyncState."
+          subtitle="Актуальный срез базы чанков и запаса свежего ядра."
         />
         <StudioCard className="p-6 text-center text-xs text-ink-3">
-          Снапшот базы знаний ещё не сформирован. Нажмите «Обновить».
+          Данные по базе знаний ещё не загружены. Нажмите «Обновить».
         </StudioCard>
       </section>
     );
@@ -32,12 +33,12 @@ export function InventorySection({ inventory }: { inventory: InventorySnapshot |
 
       <div className="grid gap-3 lg:grid-cols-3">
         {/* 6 типов чанков */}
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="Чанки по типам"
-            subtitle="Для best отдельно показаны исходные и human_final"
+            subtitle="Для best отдельно исходные и human_final"
           />
-          <ul className="space-y-3 p-4">
+          <ul className="flex-1 space-y-3 p-4">
             {inventory.byType.map((row) => (
               <li key={row.type}>
                 <div className="flex items-baseline justify-between gap-2 text-xs">
@@ -52,9 +53,11 @@ export function InventorySection({ inventory }: { inventory: InventorySnapshot |
                   </span>
                 </div>
                 <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                  <div
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${Math.round((row.total / maxTypeTotal) * 100)}%` }}
+                    transition={{ duration: 0.4, ease: "easeOut" }}
                     className="h-full rounded-full bg-primary/85"
-                    style={{ width: `${Math.round((row.total / maxTypeTotal) * 100)}%` }}
                   />
                 </div>
                 <p className="mt-1 text-[10px] text-ink-3 tabular-nums">
@@ -66,12 +69,12 @@ export function InventorySection({ inventory }: { inventory: InventorySnapshot |
         </StudioCard>
 
         {/* Runway по 4 пилларам */}
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="Запас свежего ядра (Runway)"
-            subtitle="case + knowledge, depletion ≤ 0.7 без cooldown · 7 постов/нед. ÷ 4 пиллара"
+            subtitle="case + knowledge, depletion ≤ 0.7 без cooldown · 7 постов/нед."
           />
-          <ul className="space-y-4 p-4">
+          <ul className="flex-1 space-y-4 p-4">
             {inventory.runway.map((row) => {
               const low = row.runwayWeeks < 4;
               return (
@@ -92,9 +95,13 @@ export function InventorySection({ inventory }: { inventory: InventorySnapshot |
                     </span>
                   </div>
                   <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-2">
-                    <div
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{
+                        width: `${Math.max(4, Math.round((row.runwayWeeks / maxRunway) * 100))}%`,
+                      }}
+                      transition={{ duration: 0.42, ease: "easeOut" }}
                       className={`h-full rounded-full ${low ? "bg-warning" : "bg-primary"}`}
-                      style={{ width: `${Math.max(4, Math.round((row.runwayWeeks / maxRunway) * 100))}%` }}
                     />
                   </div>
                 </li>
@@ -104,15 +111,15 @@ export function InventorySection({ inventory }: { inventory: InventorySnapshot |
         </StudioCard>
 
         {/* Топ-10 изношенных чанков ядра */}
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="Топ-10 изношенных чанков ядра"
-            subtitle="Сортировка по depletion и useCount (case / knowledge)"
+            subtitle="По depletion и useCount (case / knowledge)"
           />
           {inventory.topDepleted.length === 0 ? (
             <div className="p-6 text-center text-xs text-ink-3">Чанки ядра не найдены</div>
           ) : (
-            <ul className="max-h-[340px] divide-y divide-line overflow-y-auto">
+            <ul className="max-h-[340px] flex-1 divide-y divide-line overflow-y-auto">
               {inventory.topDepleted.map((chunk) => (
                 <li key={chunk.id} className="px-4 py-2.5">
                   <div className="flex items-baseline justify-between gap-2">
@@ -125,11 +132,13 @@ export function InventorySection({ inventory }: { inventory: InventorySnapshot |
                   </div>
                   <div className="mt-1.5 flex items-center gap-2.5">
                     <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
-                      <div
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${chunk.depletionPct}%` }}
+                        transition={{ duration: 0.38, ease: "easeOut" }}
                         className={`h-full rounded-full ${
                           chunk.depletionPct >= 70 ? "bg-warning" : "bg-primary/75"
                         }`}
-                        style={{ width: `${chunk.depletionPct}%` }}
                       />
                     </div>
                     <span className="shrink-0 text-[11px] tabular-nums text-ink-3">

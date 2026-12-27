@@ -2,6 +2,7 @@
 // Режим «Общий» (кратко): 4 верхних KPI, сравнение контуров Cron / Dev / Calibration
 // (Donut долей бюджета + таблица + быстрый переход), компактный тренд и карточка Runway.
 import { ArrowUpRight } from "lucide-react";
+import { motion } from "motion/react";
 import { formatInt, formatPct, formatUsd } from "../../../lib/format";
 import {
   PILLAR_SHORT_LABELS,
@@ -36,7 +37,7 @@ export function SummaryOverviewSection({
     label: c.label,
     value: c.totalCost,
     sharePct: c.budgetSharePct,
-    formattedValue: formatUsd(c.totalCost, 2),
+    formattedValue: formatUsd(c.totalCost),
     sublabel: `${c.runs} прогонов · Success ${formatPct(c.successRatePct, 1)}`,
     color: CONTOUR_COLORS[c.source] ?? CHART_COLORS.primary,
   }));
@@ -49,8 +50,8 @@ export function SummaryOverviewSection({
           <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-on-primary/70">
             Общие расходы · {periodLabel}
           </p>
-          <p className="mt-2.5 font-display text-4xl font-semibold italic leading-none tracking-tight tabular-nums">
-            {formatUsd(summary.totalCost, 2)}
+          <p className="mt-2.5 font-sans text-4xl font-semibold leading-none tracking-tight tabular-nums">
+            {formatUsd(summary.totalCost)}
           </p>
           <p className="mt-2 text-[11px] text-on-primary/70">Все контуры суммарно</p>
         </article>
@@ -59,8 +60,8 @@ export function SummaryOverviewSection({
           <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-3">
             Потери (wasted + failed)
           </p>
-          <p className="mt-2.5 font-display text-3xl font-semibold leading-none tracking-tight text-warning tabular-nums">
-            {formatUsd(summary.wastedAndFailedCost, 2)}
+          <p className="mt-2.5 font-sans text-3xl font-semibold leading-none tracking-tight text-warning tabular-nums">
+            {formatUsd(summary.wastedAndFailedCost)}
           </p>
           <p className="mt-2 text-[11px] text-ink-3">
             {summary.totalCost > 0
@@ -73,7 +74,7 @@ export function SummaryOverviewSection({
           <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-3">
             Всего прогонов
           </p>
-          <p className="mt-2.5 font-display text-3xl font-semibold leading-none tracking-tight text-ink tabular-nums">
+          <p className="mt-2.5 font-sans text-3xl font-semibold leading-none tracking-tight text-ink tabular-nums">
             {formatInt(summary.totalRuns)}
           </p>
           <p className="mt-2 text-[11px] text-ink-3">
@@ -85,7 +86,7 @@ export function SummaryOverviewSection({
           <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-3">
             Общий Success Rate
           </p>
-          <p className="mt-2.5 font-display text-3xl font-semibold leading-none tracking-tight text-ink tabular-nums">
+          <p className="mt-2.5 font-sans text-3xl font-semibold leading-none tracking-tight text-ink tabular-nums">
             {formatPct(summary.successRatePct, 1)}
           </p>
           <p className="mt-2 text-[11px] text-ink-3">Доля завершённых постов</p>
@@ -96,7 +97,7 @@ export function SummaryOverviewSection({
       <section>
         <SectionTitle
           title="Распределение бюджета по контурам"
-          subtitle="Сравнение продакшн-контура Cron, разработки Dev и калибровочных запусков."
+          subtitle="Сравнение Cron, Dev и калибровочных запусков."
           meta={
             <div className="flex items-center gap-1.5">
               <button
@@ -120,27 +121,27 @@ export function SummaryOverviewSection({
         />
 
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
-          <StudioCard>
+          <StudioCard className="flex h-full flex-col">
             <StudioCardHeader
-              title="Доли расходов по контурам (%)"
+              title="Доли расходов по контурам"
               subtitle="Куда ушёл бюджет за период"
             />
-            <div className="p-4">
+            <div className="flex-1 p-4">
               <DonutBreakdownChart
                 slices={donutSlices}
                 centerLabel="Всего"
-                centerValue={formatUsd(summary.totalCost, 2)}
+                centerValue={formatUsd(summary.totalCost)}
                 emptyLabel="Нет расходов по контурам"
               />
             </div>
           </StudioCard>
 
-          <StudioCard>
+          <StudioCard className="flex h-full flex-col">
             <StudioCardHeader
               title="Сводка по контурам"
               subtitle="Прогоны, успешность, бюджет и потери"
             />
-            <div className="overflow-x-auto">
+            <div className="flex-1 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-line text-[10px] font-semibold uppercase tracking-[0.11em] text-ink-3">
@@ -164,13 +165,13 @@ export function SummaryOverviewSection({
                         {c.runs > 0 ? formatPct(c.successRatePct, 1) : "—"}
                       </td>
                       <td className="px-3 py-3 text-right font-semibold text-ink">
-                        {formatUsd(c.totalCost, 2)}
+                        {formatUsd(c.totalCost)}
                       </td>
                       <td className="px-3 py-3 text-right text-ink-2">
                         {formatPct(c.budgetSharePct, 1)}
                       </td>
                       <td className="px-4 py-3 text-right text-warning">
-                        {formatUsd(c.wastedAndFailedCost, 2)}
+                        {formatUsd(c.wastedAndFailedCost)}
                       </td>
                     </tr>
                   ))}
@@ -183,12 +184,16 @@ export function SummaryOverviewSection({
 
       {/* Компактный тренд + краткий запас базы чанков */}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="Динамика общих трат"
-            subtitle={summary.trendGranularity === "week" ? "По неделям (good + wasted)" : "По дням (good + wasted)"}
+            subtitle={
+              summary.trendGranularity === "week"
+                ? "По неделям (good + wasted)"
+                : "По дням (good + wasted)"
+            }
           />
-          <div className="p-4">
+          <div className="flex-1 p-4">
             <SpendTrendChart
               trend={summary.trend}
               compact
@@ -197,16 +202,16 @@ export function SummaryOverviewSection({
           </div>
         </StudioCard>
 
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="Запас базы знаний"
             subtitle={
               inventory
-                ? `Всего ${formatInt(inventory.totalChunks)} чанков · min Runway ${inventory.minRunwayWeeks.toFixed(1).replace(".", ",")} нед.`
-                : "Снапшот базы чанков загружается"
+                ? `${formatInt(inventory.totalChunks)} чанков · min Runway ${inventory.minRunwayWeeks.toFixed(1).replace(".", ",")} нед.`
+                : "Загружается"
             }
           />
-          <div className="space-y-3 p-4">
+          <div className="flex-1 space-y-3 p-4">
             {inventory ? (
               inventory.runway.map((row) => (
                 <div key={row.pillar}>
@@ -220,9 +225,13 @@ export function SummaryOverviewSection({
                     </span>
                   </div>
                   <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                    <div
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{
+                        width: `${Math.min(100, Math.round((row.runwayWeeks / 12) * 100))}%`,
+                      }}
+                      transition={{ duration: 0.4, ease: "easeOut" }}
                       className={`h-full rounded-full ${row.runwayWeeks >= 4 ? "bg-primary" : "bg-warning"}`}
-                      style={{ width: `${Math.min(100, Math.round((row.runwayWeeks / 12) * 100))}%` }}
                     />
                   </div>
                 </div>

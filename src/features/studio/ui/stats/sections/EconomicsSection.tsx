@@ -1,9 +1,17 @@
 "use client";
 // Секция #economics (подробные режимы Cron и Dev):
-// KPI-ряд + Donut долей расходов по 8 шагам (с раскрытием 7 подэтапов validation) +
-// структура потерь (goodOnGenerated / retryWaste / failedRun + reworkCost) + тренд с маркерами ревизий.
+// KPI-ряд + Donut и ранжированный рейтинг этапов в центах (8 этапов / Validation ×7) +
+// плотная структура потерь и переделки (Validation vs Regeneration) + тренд с маркерами ревизий.
 import { useState } from "react";
-import { formatDuration, formatInt, formatPct, formatUsd } from "../../../lib/format";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  formatCents,
+  formatDuration,
+  formatInt,
+  formatMs,
+  formatPct,
+  formatUsd,
+} from "../../../lib/format";
 import type {
   PromptRevisionEventItem,
   StatsEconomicsData,
@@ -12,7 +20,18 @@ import type {
 import { SectionTitle, StudioCard, StudioCardHeader } from "../../common/StudioCard";
 import { DonutBreakdownChart, type DonutSlice } from "../charts/DonutBreakdownChart";
 import { SpendTrendChart } from "../charts/SpendTrendChart";
-import { CHART_COLORS } from "../charts/chart-theme";
+import { CHART_COLORS, SERIES_PALETTE } from "../charts/chart-theme";
+
+const SHORT_STAGE_LABELS: Record<string, string> = {
+  eval: "Eval · Оценка бандла",
+  cleaned: "Cleaner · Чистка",
+  drafts: "Drafts · 3 черновика",
+  judge: "Judge · Судья",
+  validation: "Validation · Валидация",
+  regeneration: "Regeneration · Редактура",
+  punctuation: "Punctuation · Пунктуация",
+  title: "Title · Заголовок",
+};
 
 function KpiTile({
   label,
@@ -31,7 +50,7 @@ function KpiTile({
         {label}
       </p>
       <p
-        className={`mt-2 font-display text-[28px] font-semibold leading-none tracking-tight tabular-nums ${accentClass ?? "text-ink"}`}
+        className={`mt-2 font-sans text-[26px] font-semibold leading-none tracking-tight tabular-nums ${accentClass ?? "text-ink"}`}
       >
         {value}
       </p>
@@ -53,51 +72,62 @@ export function EconomicsSection({
 }) {
   const [stepScope, setStepScope] = useState<"pipeline" | "validation">("pipeline");
 
-  const activeSteps =
+  const rawSteps =
     stepScope === "pipeline" ? economics.pipelineSteps : economics.validationSubSteps;
-  const activeStepTotal = activeSteps.reduce((sum, s) => sum + s.cost, 0);
+  const rankedSteps = [...rawSteps].sort((a, b) => b.cost - a.cost || b.runs - a.runs);
+  const activeStepTotal = rankedSteps.reduce((sum, s) => sum + s.cost, 0);
 
-  const stageSlices: DonutSlice[] = activeSteps.map((s) => ({
+  const stageSlices: DonutSlice[] = rankedSteps.map((s, idx) => ({
     id: s.step,
-    label: s.label,
+    label: SHORT_STAGE_LABELS[s.step] ?? s.label,
     value: s.cost,
     sharePct: s.sharePct,
-    formattedValue: formatUsd(s.cost, 3),
+    formattedValue: formatCents(s.cost),
+    secondaryValue: formatUsd(s.cost),
     sublabel:
       s.runs > 0
-        ? `ср. ${formatUsd(s.avgCost, 4)} · ${s.runs}×${s.wastedCost > 0 ? ` · потери ${formatUsd(s.wastedCost, 3)}` : ""}`
+        ? `ср. ${formatCents(s.avgCost)} / прогон · ${s.runs}×`
         : "не запускался",
+    color: SERIES_PALETTE[idx % SERIES_PALETTE.length],
   }));
 
   const lossSlices: DonutSlice[] = [
     {
       id: "goodOnGenerated",
-      label: "Полезные расходы (успешные)",
+      label: "Полезные (успешные)",
       value: economics.goodOnGeneratedCost,
       sharePct: economics.goodOnGeneratedPct,
-      formattedValue: formatUsd(economics.goodOnGeneratedCost, 3),
-      sublabel: "Чистая стоимость принятых вызовов в готовых постах",
+      formattedValue: formatCents(economics.goodOnGeneratedCost),
+      secondaryValue: formatUsd(economics.goodOnGeneratedCost),
+      sublabel: "Принятые вызовы в готовых постах",
       color: CHART_COLORS.primary,
     },
     {
       id: "retryWaste",
-      label: "Потери на ретраях (в успешных)",
+      label: "Потери на ретраях",
       value: economics.retryWasteCost,
       sharePct: economics.retryWastePct,
-      formattedValue: formatUsd(economics.retryWasteCost, 3),
-      sublabel: "Сгоревшие попытки, отклонённые гварды, обрезки",
+      formattedValue: formatCents(economics.retryWasteCost),
+      secondaryValue: formatUsd(economics.retryWasteCost),
+      sublabel: "Повторы, гварды и обрезки в успешных",
       color: CHART_COLORS.warning,
     },
     {
       id: "failedRun",
-      label: "Сгоревшие прогоны (failed)",
+      label: "Сгоревшие прогоны",
       value: economics.failedRunCost,
       sharePct: economics.failedRunPct,
-      formattedValue: formatUsd(economics.failedRunCost, 3),
+      formattedValue: formatCents(economics.failedRunCost),
+      secondaryValue: formatUsd(economics.failedRunCost),
       sublabel: `${economics.failedRuns} упавших прогонов целиком`,
       color: CHART_COLORS.error,
     },
   ];
+
+  const validationSharePct =
+    economics.totalCost > 0 ? (economics.validationCost / economics.totalCost) * 100 : 0;
+  const regenerationSharePct =
+    economics.totalCost > 0 ? (economics.regenerationCost / economics.totalCost) * 100 : 0;
 
   const avgDurLabel =
     economics.durationMs.avg !== null ? formatDuration(economics.durationMs.avg / 1000) : "—";
@@ -110,7 +140,7 @@ export function EconomicsSection({
     <section id="economics" className="scroll-mt-28 space-y-5">
       <SectionTitle
         title="Экономика и структура потерь"
-        subtitle="Тройная стоимость (good / retry waste / failed), доли бюджета по 8 этапам и динамика с маркерами правок промптов."
+        subtitle="Тройная стоимость (good / retry waste / failed), рейтинг этапов в центах и динамика с ревизиями промптов."
       />
 
       {/* Hero KPI + 4 плитки */}
@@ -121,8 +151,8 @@ export function EconomicsSection({
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-on-primary/70">
                 Расходы за {periodLabel}
               </p>
-              <p className="mt-2.5 font-display text-5xl font-semibold italic leading-none tracking-tight tabular-nums sm:text-[56px]">
-                {formatUsd(economics.totalCost, 2)}
+              <p className="mt-2.5 font-sans text-4xl font-semibold leading-none tracking-tight tabular-nums sm:text-[48px]">
+                {formatUsd(economics.totalCost)}
               </p>
             </div>
             <div className="rounded-xl bg-on-primary/12 px-3 py-2 text-right text-xs tabular-nums">
@@ -130,7 +160,7 @@ export function EconomicsSection({
                 Good / Wasted
               </p>
               <p className="mt-0.5 font-semibold">
-                {formatUsd(economics.goodCost, 2)} / {formatUsd(economics.wastedCost, 2)}
+                {formatUsd(economics.goodCost)} / {formatUsd(economics.wastedCost)}
               </p>
             </div>
           </div>
@@ -140,7 +170,7 @@ export function EconomicsSection({
               <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-on-primary/65">
                 Прогонов
               </dt>
-              <dd className="mt-1 font-display text-2xl font-semibold leading-none tabular-nums">
+              <dd className="mt-1 font-sans text-2xl font-semibold leading-none tracking-tight tabular-nums">
                 {formatInt(economics.totalRuns)}
               </dd>
               <dd className="mt-1 text-[11px] text-on-primary/70">
@@ -154,9 +184,9 @@ export function EconomicsSection({
                   <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-on-primary/65">
                     Прогноз недели
                   </dt>
-                  <dd className="mt-1 font-display text-2xl font-semibold leading-none tabular-nums">
+                  <dd className="mt-1 font-sans text-2xl font-semibold leading-none tracking-tight tabular-nums">
                     {economics.weeklyForecastUsd !== null
-                      ? formatUsd(economics.weeklyForecastUsd, 2)
+                      ? formatUsd(economics.weeklyForecastUsd)
                       : "—"}
                   </dd>
                   <dd className="mt-1 text-[11px] text-on-primary/70">×21 прогон</dd>
@@ -165,9 +195,9 @@ export function EconomicsSection({
                   <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-on-primary/65">
                     Прогноз месяца
                   </dt>
-                  <dd className="mt-1 font-display text-2xl font-semibold leading-none tabular-nums">
+                  <dd className="mt-1 font-sans text-2xl font-semibold leading-none tracking-tight tabular-nums">
                     {economics.monthlyForecastUsd !== null
-                      ? formatUsd(economics.monthlyForecastUsd, 2)
+                      ? formatUsd(economics.monthlyForecastUsd)
                       : "—"}
                   </dd>
                   <dd className="mt-1 text-[11px] text-on-primary/70">×90 прогонов</dd>
@@ -179,18 +209,18 @@ export function EconomicsSection({
                   <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-on-primary/65">
                     Переделка (Rework)
                   </dt>
-                  <dd className="mt-1 font-display text-2xl font-semibold leading-none tabular-nums">
-                    {formatUsd(economics.reworkCost, 2)}
+                  <dd className="mt-1 font-sans text-2xl font-semibold leading-none tracking-tight tabular-nums">
+                    {formatUsd(economics.reworkCost)}
                   </dd>
                   <dd className="mt-1 text-[11px] text-on-primary/70">
-                    {formatPct(economics.reworkSharePct, 1)} · val + regen
+                    {formatPct(economics.reworkSharePct, 1)} · {formatCents(economics.reworkCost)}
                   </dd>
                 </div>
                 <div className="col-span-2 sm:col-span-1">
                   <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-on-primary/65">
                     Зомби-прогоны
                   </dt>
-                  <dd className="mt-1 font-display text-2xl font-semibold leading-none tabular-nums">
+                  <dd className="mt-1 font-sans text-2xl font-semibold leading-none tracking-tight tabular-nums">
                     {formatInt(economics.zombieRuns)}
                   </dd>
                   <dd className="mt-1 text-[11px] text-on-primary/70">закрыто zombie-guard</dd>
@@ -203,13 +233,21 @@ export function EconomicsSection({
         <div className="grid grid-cols-2 gap-3">
           <KpiTile
             label="Цена успешного поста"
-            value={economics.avgSuccessCost !== null ? formatUsd(economics.avgSuccessCost, 3) : "—"}
-            hint="без упавших прогонов"
+            value={economics.avgSuccessCost !== null ? formatUsd(economics.avgSuccessCost) : "—"}
+            hint={
+              economics.avgSuccessCost !== null
+                ? `${formatCents(economics.avgSuccessCost)} · без упавших`
+                : "нет готовых постов"
+            }
           />
           <KpiTile
             label="Эффективная цена"
-            value={economics.effectiveCost !== null ? formatUsd(economics.effectiveCost, 3) : "—"}
-            hint="весь бюджет / готовые посты"
+            value={economics.effectiveCost !== null ? formatUsd(economics.effectiveCost) : "—"}
+            hint={
+              economics.effectiveCost !== null
+                ? `${formatCents(economics.effectiveCost)} · с учётом потерь`
+                : "весь бюджет / готовые"
+            }
           />
           <KpiTile
             label="Success Rate"
@@ -225,15 +263,15 @@ export function EconomicsSection({
         </div>
       </div>
 
-      {/* 2 Donut-диаграммы: доли расходов по этапам + структура потерь */}
+      {/* 2 карточки: рейтинг этапов по центам + плотная структура потерь и переделки */}
       <div className="grid gap-3 lg:grid-cols-2">
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
-            title="Доли расходов по этапам (%)"
+            title="Доли расходов по этапам"
             subtitle={
               stepScope === "pipeline"
-                ? "Распределение бюджета по 7 шагам пайплайна + валидация"
-                : "Детализация 7 подэтапов автономной валидации"
+                ? "Рейтинг 8 этапов по убыванию стоимости (¢ и $)"
+                : "Рейтинг 7 подэтапов валидации по убыванию стоимости"
             }
             right={
               <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5 text-[11px]">
@@ -262,41 +300,178 @@ export function EconomicsSection({
               </div>
             }
           />
-          <div className="p-4">
-            <DonutBreakdownChart
-              slices={stageSlices}
-              centerLabel={stepScope === "pipeline" ? "Бюджет" : "Validation"}
-              centerValue={formatUsd(activeStepTotal, 2)}
-            />
+          <div className="flex-1 p-4">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={stepScope}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: "easeOut" }}
+              >
+                <DonutBreakdownChart
+                  slices={stageSlices}
+                  centerLabel={stepScope === "pipeline" ? "Бюджет" : "Validation"}
+                  centerValue={
+                    activeStepTotal > 0 && activeStepTotal < 1
+                      ? formatCents(activeStepTotal)
+                      : formatUsd(activeStepTotal)
+                  }
+                  customLegend={
+                    <ol className="space-y-1.5">
+                      {rankedSteps.map((step, idx) => {
+                        const color = SERIES_PALETTE[idx % SERIES_PALETTE.length];
+                        const label = SHORT_STAGE_LABELS[step.step] ?? step.label;
+                        return (
+                          <li
+                            key={step.step}
+                            className="rounded-xl border border-line/70 bg-surface-2/40 px-2.5 py-1.5 transition-colors hover:bg-surface-2/80"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span className="inline-flex h-4 w-5 shrink-0 items-center justify-center rounded bg-surface font-mono text-[10px] font-semibold text-ink-3 tabular-nums">
+                                  #{idx + 1}
+                                </span>
+                                <span
+                                  aria-hidden="true"
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: color }}
+                                />
+                                <span className="font-medium leading-snug text-ink">{label}</span>
+                              </div>
+                              <div className="flex shrink-0 items-baseline gap-1.5 tabular-nums">
+                                <span className="text-[11px] text-ink-3">
+                                  {formatPct(step.sharePct, 1)}
+                                </span>
+                                <span className="font-semibold text-ink">
+                                  {formatCents(step.cost)}
+                                </span>
+                                <span className="text-[11px] text-ink-3">
+                                  {formatUsd(step.cost)}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-7 text-[10px] text-ink-3 tabular-nums">
+                              {step.runs > 0 ? (
+                                <>
+                                  <span>ср. {formatCents(step.avgCost)} / прогон</span>
+                                  <span>·</span>
+                                  <span>{step.runs}×</span>
+                                  {step.avgDurationMs !== null ? (
+                                    <>
+                                      <span>·</span>
+                                      <span>{formatMs(step.avgDurationMs)}</span>
+                                    </>
+                                  ) : null}
+                                  {step.wastedCost > 0 ? (
+                                    <span className="rounded-full bg-warning-soft px-1.5 py-0.5 font-semibold text-warning">
+                                      потери {formatCents(step.wastedCost)}
+                                    </span>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <span>не запускался за период</span>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  }
+                />
+              </motion.div>
+            </AnimatePresence>
           </div>
         </StudioCard>
 
-        <StudioCard>
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="Структура потерь и переделки"
-            subtitle="Точное разложение бюджета: полезные vs ретраи vs сгоревшие прогоны"
+            subtitle="Разложение бюджета и стоимость переделки на 1 готовый пост"
           />
-          <div className="space-y-4 p-4">
+          <div className="flex flex-1 flex-col justify-between gap-4 p-4">
             <DonutBreakdownChart
               slices={lossSlices}
               centerLabel="Потери"
               centerValue={formatPct(economics.retryWastePct + economics.failedRunPct, 1)}
             />
 
-            <div className="rounded-xl border border-line bg-surface-2/60 p-3">
-              <div className="flex items-baseline justify-between gap-2 text-xs">
-                <span className="font-medium text-ink">
-                  Доля переделки (Rework: Validation + Regeneration)
-                </span>
+            <div className="space-y-3 rounded-xl border border-line bg-surface-2/55 p-3.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                <span className="font-semibold text-ink">Переделка (Rework)</span>
                 <span className="font-semibold tabular-nums text-ink">
-                  {formatPct(economics.reworkSharePct, 1)} · {formatUsd(economics.reworkCost, 3)}
+                  {formatPct(economics.reworkSharePct, 1)}{" "}
+                  <span className="font-medium text-ink-2">
+                    · {formatCents(economics.reworkCost)} ({formatUsd(economics.reworkCost)})
+                  </span>
                 </span>
               </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface">
-                <div
-                  className="h-full rounded-full bg-plum"
-                  style={{ width: `${Math.min(100, economics.reworkSharePct)}%` }}
+
+              {/* 2-сегментная полоса: Validation + Regeneration */}
+              <div className="flex h-2.5 overflow-hidden rounded-full bg-surface">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${Math.min(100, validationSharePct)}%` }}
+                  transition={{ duration: 0.45, ease: "easeOut" }}
+                  className="h-full bg-info"
+                  title={`Validation: ${formatCents(economics.validationCost)} (${formatPct(validationSharePct, 1)})`}
                 />
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${Math.min(100 - Math.min(100, validationSharePct), regenerationSharePct)}%` }}
+                  transition={{ duration: 0.45, ease: "easeOut", delay: 0.05 }}
+                  className="h-full bg-plum"
+                  title={`Regeneration: ${formatCents(economics.regenerationCost)} (${formatPct(regenerationSharePct, 1)})`}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-[11px] tabular-nums">
+                <div className="flex items-center justify-between gap-1.5 rounded-lg bg-surface px-2.5 py-1.5">
+                  <span className="inline-flex items-center gap-1.5 text-ink-2">
+                    <span className="h-2 w-2 rounded-full bg-info" aria-hidden="true" />
+                    Validation
+                  </span>
+                  <span className="font-semibold text-ink">
+                    {formatCents(economics.validationCost)}{" "}
+                    <span className="font-normal text-ink-3">
+                      ({formatPct(validationSharePct, 1)})
+                    </span>
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-1.5 rounded-lg bg-surface px-2.5 py-1.5">
+                  <span className="inline-flex items-center gap-1.5 text-ink-2">
+                    <span className="h-2 w-2 rounded-full bg-plum" aria-hidden="true" />
+                    Regeneration
+                  </span>
+                  <span className="font-semibold text-ink">
+                    {formatCents(economics.regenerationCost)}{" "}
+                    <span className="font-normal text-ink-3">
+                      ({formatPct(regenerationSharePct, 1)})
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-[11px] tabular-nums">
+                <span className="text-ink-3">На 1 готовый пост:</span>
+                {economics.avgSuccessCost !== null && economics.effectiveCost !== null ? (
+                  <span className="text-ink-2">
+                    чистая{" "}
+                    <strong className="font-semibold text-ink">
+                      {formatCents(economics.avgSuccessCost)}
+                    </strong>{" "}
+                    <span className="text-ink-3">({formatUsd(economics.avgSuccessCost)})</span>
+                    <span className="mx-1.5 text-ink-3">vs</span>
+                    эффективная{" "}
+                    <strong className="font-semibold text-primary">
+                      {formatCents(economics.effectiveCost)}
+                    </strong>{" "}
+                    <span className="text-ink-3">({formatUsd(economics.effectiveCost)})</span>
+                  </span>
+                ) : (
+                  <span className="text-ink-3">нет готовых постов</span>
+                )}
               </div>
             </div>
           </div>
@@ -309,8 +484,8 @@ export function EconomicsSection({
           title="Тренд расходов, прогонов и скорости"
           subtitle={
             economics.trendGranularity === "week"
-              ? "Группировка по неделям · фиолетовый пунктир — даты изменений промптов"
-              : "Группировка по дням (UTC) · фиолетовый пунктир — даты изменений промптов"
+              ? "По неделям · фиолетовый пунктир — даты изменений промптов"
+              : "По дням (UTC) · фиолетовый пунктир — даты изменений промптов"
           }
         />
         <div className="space-y-3 p-4">

@@ -1,12 +1,14 @@
 "use client";
 // Верхняя панель управления вкладкой «Статистика»:
 // 3 режима (Cron / Dev + calibration / Общий), фильтры периода/пиллара/профиля,
-// индикатор свежести, активные прогоны и кнопка запуска 4-шагового цикла обновления.
+// индикатор свежести, активные прогоны и кнопка запуска синхронизации.
 import { Activity, CalendarRange, RefreshCw } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import { PillTabs, type PillTabOption } from "../common/PillTabs";
+import { StudioSelect, type StudioSelectOption } from "../common/StudioSelect";
 import {
   MODEL_PROFILE_LABELS,
+  PILLAR_LABELS,
   PILLAR_SHORT_LABELS,
   type ActiveRunsBySource,
   type PillarFilter,
@@ -30,19 +32,19 @@ const PERIOD_OPTIONS: ReadonlyArray<PillTabOption<StatsPeriod>> = [
   { id: "custom", label: "Даты", hint: "Свой диапазон дат" },
 ];
 
-const PILLAR_OPTIONS: ReadonlyArray<{ id: PillarFilter; label: string }> = [
-  { id: "all", label: "Все пиллары" },
-  { id: "proof", label: PILLAR_SHORT_LABELS.proof },
-  { id: "method", label: PILLAR_SHORT_LABELS.method },
-  { id: "trust", label: PILLAR_SHORT_LABELS.trust },
-  { id: "human", label: PILLAR_SHORT_LABELS.human },
+const PILLAR_OPTIONS: ReadonlyArray<StudioSelectOption<PillarFilter>> = [
+  { value: "all", label: "Все пиллары" },
+  { value: "proof", label: PILLAR_SHORT_LABELS.proof, hint: PILLAR_LABELS.proof },
+  { value: "method", label: PILLAR_SHORT_LABELS.method, hint: PILLAR_LABELS.method },
+  { value: "trust", label: PILLAR_SHORT_LABELS.trust, hint: PILLAR_LABELS.trust },
+  { value: "human", label: PILLAR_SHORT_LABELS.human, hint: PILLAR_LABELS.human },
 ];
 
-const PROFILE_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
-  { id: "all", label: MODEL_PROFILE_LABELS.all },
-  { id: "base", label: MODEL_PROFILE_LABELS.base },
-  { id: "gemini", label: MODEL_PROFILE_LABELS.gemini },
-  { id: "claudehub", label: MODEL_PROFILE_LABELS.claudehub },
+const PROFILE_OPTIONS: ReadonlyArray<StudioSelectOption<string>> = [
+  { value: "all", label: MODEL_PROFILE_LABELS.all },
+  { value: "base", label: MODEL_PROFILE_LABELS.base },
+  { value: "gemini", label: MODEL_PROFILE_LABELS.gemini },
+  { value: "claudehub", label: MODEL_PROFILE_LABELS.claudehub },
 ];
 
 function formatSyncTime(iso: string | null): string {
@@ -170,31 +172,21 @@ export function StatsControls({
 
         {detailed ? (
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <StudioSelect
+              options={PILLAR_OPTIONS}
               value={filter.pillar}
-              onChange={(e) => onFilterChange({ pillar: e.target.value as PillarFilter })}
-              aria-label="Фильтр по пиллару"
-              className="h-8 rounded-full border border-line bg-surface-2 px-3 text-xs font-medium text-ink outline-none transition-colors hover:border-primary/40 focus:border-primary"
-            >
-              {PILLAR_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              onChange={(pillar) => onFilterChange({ pillar })}
+              ariaLabel="Фильтр по пиллару"
+              menuAlign="right"
+            />
 
-            <select
+            <StudioSelect
+              options={PROFILE_OPTIONS}
               value={filter.profile}
-              onChange={(e) => onFilterChange({ profile: e.target.value })}
-              aria-label="Фильтр по профилю моделей"
-              className="h-8 rounded-full border border-line bg-surface-2 px-3 text-xs font-medium text-ink outline-none transition-colors hover:border-primary/40 focus:border-primary"
-            >
-              {PROFILE_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              onChange={(profile) => onFilterChange({ profile })}
+              ariaLabel="Фильтр по профилю моделей"
+              menuAlign="right"
+            />
           </div>
         ) : null}
       </div>
