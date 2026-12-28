@@ -1,5 +1,5 @@
 // Внешний клиентский стор статистики (useSyncExternalStore + localStorage v2 по syncToken).
-// Реализует экономный 4-шаговый цикл с кэшированием dashboard + defaultRuns и 60s auto-cooldown.
+// Реализует экономный 4-шаговый цикл с кэшированием dashboard + defaultRuns и 3m auto-cooldown.
 import {
   fetchStatsDashboard,
   fetchStatsRuns,
@@ -20,9 +20,9 @@ import type {
   StatsStoreSnapshot,
 } from "./stats.types";
 
-// Cooldown (60 сек) для автоматической сверки при переходах между вкладками Studio.
+// Cooldown (3 мин) для автоматической сверки при переходах между вкладками Studio.
 // На явный клик по кнопке «Обновить» (auto: false) cooldown не распространяется.
-export const AUTO_SYNC_COOLDOWN_MS = 60_000;
+export const AUTO_SYNC_COOLDOWN_MS = 180_000;
 
 const DEFAULT_FILTER: StatsFilterState = {
   mode: "cron",

@@ -16,7 +16,7 @@
 - не существовало единой витрины, связывающей тройную стоимость (`goodCost / retryWaste / failedRunCost`), раздельные потоки ошибок `Pipeline` vs `Validation` по `ErrorCode`, радар моделей по профилям, точные маркеры валидации `M01..M22` / `C01..C08`, победы углов `DraftJudge`, эффект `promptConfigHash` и запас базы знаний (`Runway`);
 - при этом сбор аналитики не должен замедлять или ломать сам `runPipeline()`.
 
-Подэтап 2B (включая рефакторинг 28.12.2026) решает задачу через ленивую систему дневных роллапов (`StatsDailyRollup`), лёгкий координатор синхронизации (`StatsSyncState`), прямое чтение компактных справочников (`Chunk`, `PromptRevision`), чистый серверный модуль `src/features/statistics/`, авторизованное API `/api/studio/stats/*`, клиентский кэш `localStorage` (`cf.studio.stats.v2`) с 60-секундным auto-cooldown и живой интерфейс User Studio в 3 режимах (`Cron`, `Dev`, `Общий`).
+Подэтап 2B (включая рефакторинг 28.12.2026) решает задачу через ленивую систему дневных роллапов (`StatsDailyRollup`), лёгкий координатор синхронизации (`StatsSyncState`), прямое чтение компактных справочников (`Chunk`, `PromptRevision`), чистый серверный модуль `src/features/statistics/`, авторизованное API `/api/studio/stats/*`, клиентский кэш `localStorage` (`cf.studio.stats.v2`) с 3-минутным auto-cooldown и живой интерфейс User Studio в 3 режимах (`Cron`, `Dev`, `Общий`).
 
 ---
 
@@ -74,7 +74,7 @@ Statistics Subsystem (2B)
     │   └── format.ts             — formatUsd ($), formatCents (¢), formatPct, formatDuration, formatMs
     ├── model/
     │   ├── stats.types.ts        — клиентские типы стора и фильтров (реэкспорт серверных контрактов)
-    │   └── stats.store.ts        — внешний стор (useSyncExternalStore) + 60s AUTO_SYNC_COOLDOWN_MS
+    │   └── stats.store.ts        — внешний стор (useSyncExternalStore) + 3m AUTO_SYNC_COOLDOWN_MS
     └── ui/
         ├── common/StudioSelect.tsx — переиспользуемый выпадающий список (замена нативного <select>)
         └── stats/                — StatsView, StatsControls, StatsAnchorNav, 5 графиков Recharts, 8 секций
@@ -132,7 +132,7 @@ erDiagram
 | `getPromptConfigComparison()` (`statistics/server/queries.ts`) | Дифф версий 32 промптов и истории `diffFromPrev` между двумя `promptConfigHash` | `(hashA, hashB)` → `Promise<StatsPromptComparePayload>` | `GET /api/studio/stats/prompt-compare` |
 | `listStatisticsRuns()` / `getRunPreview()` (`statistics/server/queries.ts`) | Пагинированный реестр прогонов и предпросмотр одного прогона | `StatsRunsQuery` / `runId` → `StatsRunsPagePayload` / `StatsRunPreviewPayload` | `GET /api/studio/stats/runs`, `GET /api/studio/stats/runs/[id]/preview` |
 | `stats-cache.ts` (`studio/lib/stats-cache.ts`) | Версионированный `localStorage`-кэш `cf.studio.stats.v2` (`dashboard` + `defaultRuns`, 12 LRU) | `filterKey` / `(syncToken, filter, payload)` | `studio/model/stats.store.ts`, `stats-cache.test.ts` |
-| `stats.store.ts` (`studio/model/stats.store.ts`) | Внешний стор (`useSyncExternalStore`), 4-шаговый цикл синхронизации, 60s auto-cooldown | `syncAndLoadStats`, `updateStatsFilter`, `updateRunsFilter`, `loadStatsRuns` | `StatsView.tsx`, `StatsControls.tsx`, `RunsRegistrySection.tsx` |
+| `stats.store.ts` (`studio/model/stats.store.ts`) | Внешний стор (`useSyncExternalStore`), 4-шаговый цикл синхронизации, 3m auto-cooldown | `syncAndLoadStats`, `updateStatsFilter`, `updateRunsFilter`, `loadStatsRuns` | `StatsView.tsx`, `StatsControls.tsx`, `RunsRegistrySection.tsx` |
 | `StudioSelect<T>` (`studio/ui/common/StudioSelect.tsx`) | Кастомный выпадающий список в стиле Editorial Studio с анимацией и клавиатурной доступностью | `{ options, value, onChange, ariaLabel, menuAlign? }` | `StatsControls.tsx`, `RunsRegistrySection.tsx` |
 
 ---
@@ -192,7 +192,7 @@ erDiagram
 - **`stats.store.ts` (`useSyncExternalStore`):**
   - при старте/F5 мгновенно гидратирует `filter`, `dashboard` и `defaultRuns` из `localStorage`, затем сверяет `syncToken` через `POST /update`;
   - при совпадении `syncToken` и наличии кэша не отправляет ни `GET /dashboard`, ни `GET /runs`;
-  - при переходе между вкладками Studio действует in-memory cooldown `AUTO_SYNC_COOLDOWN_MS = 60_000` (`syncAndLoadStats({ auto: true })`) — повторные входы в пределах минуты делают **0 сетевых запросов**;
+  - при переходе между вкладками Studio действует in-memory cooldown `AUTO_SYNC_COOLDOWN_MS = 180_000` (3 мин) (`syncAndLoadStats({ auto: true })`) — повторные входы в пределах 3 минут делают **0 сетевых запросов**;
   - кнопка «Обновить» вызывает `syncAndLoadStats({ auto: false })` и всегда запрашивает сервер немедленно;
   - `updateStatsFilter()` при кэш-хите по `filterKey` под текущим `syncToken` восстанавливает `dashboard` и `defaultRuns` без сети.
 - **`format.ts`:** единый формат цен `formatUsd` с `$` спереди и защитой от обнуления малых сумм (`$0.00`, `$0.0004`, `$0.013`, `$0.17`, `$12.45`), `formatCents` для копеечных шагов (`0.04¢`, `7.4¢`, `17.0¢`), `formatInt`, `formatPct`, `formatScore`, `formatDuration`, `formatMs`.
@@ -250,8 +250,8 @@ StatsDashboardPayload
 
 ```text
 Вход на /studio/stats (StatsView mount → syncAndLoadStats({ auto: true }))
-  ├── В памяти уже есть свежий срез (< 60 сек с lastCheckedAtMs) → 0 сетевых запросов
-  └── Первая загрузка / F5 / прошло ≥ 60 сек:
+  ├── В памяти уже есть свежий срез (< 3 мин с lastCheckedAtMs) → 0 сетевых запросов
+  └── Первая загрузка / F5 / прошло ≥ 3 мин:
         1. Гидратация dashboard + defaultRuns из localStorage (cf.studio.stats.v2) → мгновенный UI
         2. POST /api/studio/stats/update → { syncToken, lastSyncedAt, activeRunsBySource }
         3a. syncToken совпал и кэш полон → обновить метаданные, GET /dashboard и GET /runs НЕ идут
@@ -262,7 +262,7 @@ StatsDashboardPayload
   └── Промах → GET /dashboard (+ GET /runs) → сохранить в cf.studio.stats.v2 (LRU ≤ 12)
 
 Клик «Обновить» (syncAndLoadStats({ auto: false }))
-  └── Обходит 60s cooldown → немедленно запускает POST /api/studio/stats/update
+  └── Обходит 3m cooldown → немедленно запускает POST /api/studio/stats/update
 ```
 
 ---
