@@ -1,6 +1,9 @@
-> **Статус: ЧАСТИЧНО РЕАЛИЗОВАНО (обновлено 26.12.2026).**
-> - **Этап 0 (`BeforeLearning`) — РЕАЛИЗОВАН** (см. [BeforeLearningFeature.md](../feature/BeforeLearningFeature.md); точечный рефакторинг контрактов и чистка `format` — [BeforeLearningRefactoringPlan.md](./00-BeforeLearning/BeforeLearningRefactoringPlan.md)).
-> - **Этапы 1–6 — НЕ РЕАЛИЗОВАНЫ:** в коде присутствуют только скелетные Prisma-модели `Post`, `Rule`, `Weight`, `Episode` (`prisma/schema.prisma`) без обращений из `src/`.
+> **Статус: ЧАСТИЧНО РЕАЛИЗОВАНО (обновлено 28.12.2026).**
+> - **Этап 0 (`BeforeLearning`) — РЕАЛИЗОВАН** (см. [BeforeLearningFeature.md](../feature/BeforeLearningFeature.md) и [BeforeLearningRefactoringFeature.md](./00-BeforeLearning/BeforeLearningRefactoringFeature.md)).
+> - **Этап 1 (`FrontendSplitAndAuth`) — РЕАЛИЗОВАН** (см. [FrontendSplitFeature.md](../../frontend/FrontendSplit/FrontendSplitFeature.md)).
+> - **Этап 2 (`Statistics`: 2A + 2B + рефакторинг 2B) — РЕАЛИЗОВАН** (см. [StatisticsPlan.md](./02-Statistics/StatisticsPlan.md), [StatisticsPlanAFeature.md](./02-Statistics/feature/StatisticsPlanAFeature.md), [StatisticsPlanBFeature.md](./02-Statistics/feature/StatisticsPlanBFeature.md)).
+> - **Этапы 3–6 — НЕ РЕАЛИЗОВАНЫ:** в коде присутствуют только скелетные Prisma-модели `Post`, `Rule`, `Weight`, `Episode` (`prisma/schema.prisma`) без обращений из `src/`.
+> - **Новый порядок оставшихся этапов (утверждён 28.12.2026):** `3 Depletion` → `4 Cron` → `5 EditorialWorkspace` → `6 SelfLearningEngine`.
 > - План разбит на **7 самостоятельных подэтапов** в подпапках ниже — каждый подэтап описывает свои потоки данных, сущности, состояния и открытые вопросы.
 
 ---
@@ -24,25 +27,25 @@
   ValidationRun (+ автономные плоские costs 7 подэтапов без slots A/B, durationMs, error/stepErrors, targetKind: generated|regenerated|human_final, postId) + чистка схемы Post
         │
         ▼
-[Этап 5: Недельный крон 7×3 + Этап 4: Pending Depletion]
+[Этап 4: Недельный крон 7×3 + Этап 3: Pending Depletion]
   Крон (строго последовательно, concurrency=1) бронирует якоря (pre-allocation) и собирает
   7 слотов (разные пиллары) × 3 варианта PipelineRun (близкие якоря / микс моделей)
   → объединяет их в ReviewSet (в таблицу Post пока НЕ пишет!)
-  → Этап 4 фиксирует pending-использование фактов/ядра в ChunkDepletionLedger (для следующих сетов SUM/3)
+  → Этап 3 фиксирует pending-использование фактов/ядра в ChunkDepletionLedger (для следующих сетов SUM/3)
         │
         ▼
-[Этап 1: Разделение фронта Dev / User + Вход по паролю/cookie]
+[Этап 1: Разделение фронта Dev / User + Вход по паролю/cookie — РЕАЛИЗОВАН]
   /dev (+ /dev/compare) ← разработчик      │      User Studio (3 вкладки) ← копирайтер/владелец
-                                            │        1. Посты (Этап 3)
-                                            │        2. Статистика (Этап 2)
+                                            │        1. Посты (Этап 5)
+                                            │        2. Статистика (Этап 2 — РЕАЛИЗОВАН)
                                             │        3. Самообучение (Этап 6)
         ▼
-[Этап 3: Рабочее место копирайтера (вкладка «Посты»)]
+[Этап 5: Рабочее место копирайтера (вкладка «Посты»)]
   Слепое сравнение 3 карточек PipelineRun → Ранжирование 1-е / 2-е / 3-е (или «Все 3 не подходят»)
   → Редактирование 1-го места → ТОЛЬКО утверждённый победитель попадает в Post (finalTitle/final + зональный humanDiff)
   → В Episode и ReviewSet фиксируются ссылки на все 3 PipelineRun (1 > 2 > 3 и отброшенные варианты для обучения)
         │
-        ├──▶ [Этап 4: Финальный учёт чанков (Depletion)]
+        ├──▶ [Этап 3: Финальный учёт чанков (Depletion)]
         │      1-е место → commit фактов/bundleHits в ChunkDepletionLedger + обновление баланса Chunk
         │      2-е и 3-е места (и Reject All) → revert предварительных записей (+ мягкий cooldown)
         │
@@ -60,25 +63,26 @@
 | Порядок | Подэтап | Документ | Что решает (кратко) | Зависит от |
 |---|---|---|---|---|
 | **0** | **✅ Подготовка системы до обучения (`BeforeLearning`)** | [BeforeLearningFeature.md](../feature/BeforeLearningFeature.md) · [BeforeLearningPlan.md](./00-BeforeLearning/BeforeLearningPlan.md) · [BeforeLearningNavigationPlan.md](./00-BeforeLearning/BeforeLearningNavigationPlan.md) · [BeforeLearningRefactoringPlan.md](./00-BeforeLearning/BeforeLearningRefactoringPlan.md) | **Реализовано:** запись `finalTitle`/`finalBody` в `PipelineRun` + чистка схемы `Post` (без записи из `runPipeline`); `modelProfile`, `source`, `durationMs`, честные раздельные `costs` и `stepErrors` (`PipelineRun` / автономный `ValidationRun`); `DraftJudge.winnerAngleId`/`winnerInstruction`; `PromptRevision` + 5 объединённых промптов из кода (всего 32 файла) + `promptSnapshot`; индексы и серверные агрегации `src/features/analytics/`. **Рефакторинг:** плоский `ValidationRun.costs`, единый `StepErrorEntry`, `ValidationTargetKind.regenerated`, зеркальные папки `.md`, `db-retry.ts`, удаление `format`. | Текущий пайплайн |
-| **1** | **Разделение фронтенда Dev / User + Вход** | [FrontendSplitAndAuthPlan.md](./01-FrontendSplitAndAuth/FrontendSplitAndAuthPlan.md) | Разведение Dev-панели (`/dev`, `/dev/compare`) и User Studio (3 вкладки: `Посты`, `Статистика`, `Самообучение`); вход по паролям в `.env` / будущим инвайт-кодам; сохранение режима в cookie; мини-профиль с правами и переключением режима. | — (можно делать сразу после Этапа 0) |
-| **2** | **Система статистики (витрина данных)** | [StatisticsPlan.md](./02-Statistics/StatisticsPlan.md) | Живая вкладка «Статистика»: FinOps/цены/прогноз недели ×21, надёжность и падения по шагам, качество валидации, win-rate углов `DraftJudge`, сравнение профилей и версий промптов, запас чанков + пустые слоты под будущие метрики обучения. | Этап 0, Этап 1 |
-| **3** | **Рабочее место копирайтера (сеты ×3 и правки)** | [EditorialWorkspacePlan.md](./03-EditorialWorkspace/EditorialWorkspacePlan.md) | Оживление вкладки «Посты»: сеты из 3 постов (в т.ч. разные модели `Gemini / ClaudeHub / Base`), слепое сравнение, ранжирование **1-2-3**, кнопка «Все 3 не подходят», редактор карточки, сохранение `Post.final`, зональный diff и формирование `Episode`. | Этап 0, Этап 1 |
-| **4** | **Учёт износа чанков (`depletion`)** | [DepletionPlan.md](./04-Depletion/DepletionPlan.md) | Формула износа ядра (`case`/`knowledge`) по фактам (семантика + LLM в серой зоне) и штрафам `bundleHits`; связка «баланс `Chunk.depletion` + выписка `ChunkDepletionLedger`»; Вариант А (`SUM / 3`) для `pending` между сетами; интеграция в `retrieval`; `cooldown` для `fact`/`swipe`. | Этап 0, Этап 3 |
-| **5** | **Недельный крон-конвейер 7×3** | [CronPlan.md](./05-Cron/CronPlan.md) | Планирование недели (7 слотов × разные пиллары), pre-allocation якорей до запуска LLM, подбор 3 близких карточек / мульти-модельные сеты, строго последовательный идемпотентный воркер (`concurrency = 1`) и ретраи до 3/3. | Этап 0, Этап 3, Этап 4 |
+| **1** | **✅ Разделение фронтенда Dev / User + Вход** | [FrontendSplitAndAuthPlan.md](./01-FrontendSplitAndAuth/FrontendSplitAndAuthPlan.md) · [FrontendSplitFeature.md](../../frontend/FrontendSplit/FrontendSplitFeature.md) | **Реализовано:** разведение Dev-панели (`/dev`, `/dev/compare`) и User Studio (3 вкладки: `Посты`, `Статистика`, `Самообучение`); вход по паролям в `.env`; подписанная `HttpOnly` cookie `cf_session` + `cf_mode`; `src/proxy.ts` + `requireDevSession()`/`requireStudioSession()`; мини-профиль с переключением режима. | — |
+| **2** | **✅ Система статистики (витрина данных)** | [StatisticsPlan.md](./02-Statistics/StatisticsPlan.md) · [2A](./02-Statistics/feature/StatisticsPlanAFeature.md) · [2B](./02-Statistics/feature/StatisticsPlanBFeature.md) | **Реализовано:** строгие тройные `costs` (`cost/goodCost/wastedCost`), 17 `ErrorCode`, `promptConfigHash`, ленивые роллапы `StatsDailyRollup` + `StatsSyncState`, точные маркеры `M01..M22`/`C01..C08`, кэш `v2`, живая вкладка «Статистика» (3 режима, температура `DraftJudge`, Runway, пустые слоты под Этапы 3–6). | Этап 0, Этап 1 |
+| **3** | **Учёт износа чанков (`depletion`)** | [DepletionPlan.md](./03-Depletion/DepletionPlan.md) | **Следующий шаг.** Формула износа ядра (`case`/`knowledge`) по фактам (семантика + LLM в серой зоне) и штрафам `bundleHits`; связка «баланс `Chunk.depletion` + выписка `ChunkDepletionLedger`»; Вариант А (`SUM / 3`) для `pending` между сетами; чистый `overlay` для `retrieval`; `cooldown` для `fact`/`swipe`. | Этап 0 |
+| **4** | **Недельный крон-конвейер 7×3** | [CronPlan.md](./04-Cron/CronPlan.md) | Планирование недели (7 слотов × разные пиллары), каркас `ReviewSet`/`ReviewSetCandidate`, pre-allocation якорей до запуска LLM, подбор 3 близких карточек / мульти-модельные сеты, строго последовательный идемпотентный воркер (`concurrency = 1`) и ретраи до 3/3. | Этап 0, Этап 3 |
+| **5** | **Рабочее место копирайтера (сеты ×3 и правки)** | [EditorialWorkspacePlan.md](./05-EditorialWorkspace/EditorialWorkspacePlan.md) | Оживление вкладки «Посты» (`/studio/posts`, сейчас на моках): готовые сеты от крона, слепое сравнение, ранжирование **1-2-3**, кнопка «Все 3 не подходят», редактор карточки, сохранение `Post.final`, зональный diff/HED/Reversion, формирование `Episode` и `commit`/`revert` в `Depletion`. | Этап 0, Этап 1, Этап 3, Этап 4 |
 | **6** | **Движок самообучения (3 слоя + автоподбивка промптов)** | [SelfLearningEnginePlan.md](./06-SelfLearningEngine/SelfLearningEnginePlan.md) | Оживление вкладки «Самообучение» после накопления 20–30 живых правок: `Episode → Rule / Weight`, `DraftJudge.preferences`, повторная валидация `human_final`, пополнение `BEST (isHumanFinal=true)`, предложения автоподбивки промптов с ручным Approve / Veto / Rollback. | Этапы 0–5 + накопленные данные |
 
 > **Почему порядок именно `0 → 1 → 2 → 3 → 4 → 5 → 6`:**
-> - **Этап 0 (`BeforeLearning`)** запускает накопление истории промптов (`PromptRevision`), фактических моделей, честных цен, ошибок, длительности и готовых текстов в `PipelineRun` (`finalTitle`/`finalBody`) **уже сегодня**, пока система докручивается вручную — не засоряя таблицу `Post` тестовыми прогонами.
-> - **Этапы 1–2 (Разделение фронта + Статистика)** дают единую витрину: сразу видно экономику, ошибки, качество по версиям промптов и профилям — и заранее зафиксированы «пустые слоты» под метрики обучения, от которых проектируются этапы 3–6.
-> - **Этапы 3–5 (Рабочее место → Depletion → Крон)** разделяют механику учёта износа и фоновую оркестрацию: сначала запускается рабочее место и честный двухфазный учёт `depletion`, затем поверх них включается последовательный недельный крон 7×3 — система начинает копить чистые `Episode` (ранжирование 1-2-3 + правки).
-> - **Этап 6 (Самообучение)** включается только на реальных накопленных данных (без гадания на пустой базе).
+> - **Этап 0 (`BeforeLearning`)** запустил накопление истории промптов (`PromptRevision`), фактических моделей, честных цен, ошибок, длительности и готовых текстов в `PipelineRun` (`finalTitle`/`finalBody`) — без засорения таблицы `Post`.
+> - **Этапы 1–2 (Разделение фронта + Статистика)** дали единую витрину: видны экономика, ошибки, качество по версиям промптов, профилям и температурам — и заранее зарезервированы «пустые слоты» под Этапы 3–6.
+> - **Этапы 3–4 (Depletion → Крон)** сначала включают честный двухфазный учёт износа ядра и чистый `overlay` для `retrieval`, затем поверх них запускают последовательный недельный крон 7×3, который начинает генерировать готовые сеты `ReviewSet` (и настраивает `source = "cron"` в статистике).
+> - **Этап 5 (Рабочее место копирайтера)** строится уже поверх готовых реальных сетов из крона и работающего `Depletion`, оживляет вкладку «Посты» и начинает копить чистые `Episode` (ранжирование 1-2-3 + правки).
+> - **Этап 6 (Самообучение)** включается последним — только на реальных накопленных данных (без гадания на пустой базе).
 
 ---
 
 ## 3. Сводка статуса ключевых решений
 
 ### Принятые (зафиксированы во всех подпланах)
-- **Финал автопайплайна и жизненный цикл `Post`:** все технические прогоны и **все 3 кандидата сета** живут в **`PipelineRun` (`finalTitle` + `finalBody`)** и объединяются в `ReviewSet`. Таблица **`Post`** очищена в Этапе 0 и оживает на Этапе 3 — туда попадает **только 1 выбранный и утверждённый копирайтером победитель** (в момент `Approve`); отброшенные варианты (2-е/3-е место и `Reject All`) остаются в `PipelineRun` и явно фиксируются ссылками в `ReviewSet` / `Episode` для самообучения.
+- **Финал автопайплайна и жизненный цикл `Post`:** все технические прогоны и **все 3 кандидата сета** живут в **`PipelineRun` (`finalTitle` + `finalBody`)** и объединяются в `ReviewSet`. Таблица **`Post`** очищена в Этапе 0 и оживает на Этапе 5 — туда попадает **только 1 выбранный и утверждённый копирайтером победитель** (в момент `Approve`); отброшенные варианты (2-е/3-е место и `Reject All`) остаются в `PipelineRun` и явно фиксируются ссылками в `ReviewSet` / `Episode` для самообучения.
 - **Цены и ошибки без дублирования по единому контракту:** `PipelineRun.costs` (7 шагов; слоты `"1"|"2"|"3"` только у `drafts`) и `ValidationRun.costs` (7 плоских подэтапов без `slots: { A, B }`, при обратной совместимости чтения старых записей) используют один формат `StepCostsMap` (`normalizeStepCostsMap`/`sumStepCosts`); `PipelineRun.stepErrors` и `ValidationRun.stepErrors` используют единый параметризованный контракт `StepErrorEntry` (`step`, `attempts`, без `subStep`/`slot`; легаси читается в `normalizeStepErrors`). `ValidationRun` хранит свои `costs`, `durationMs`, `error` и `stepErrors` автономно (`targetKind`: `generated | regenerated | human_final`), а в API и аналитике они совмещаются по `pipelineRunId`.
 - **Токены не храним** — в статистике опираемся на **деньги (USD)** и **длительность прогона**.
 - **Фактические модели шагов** записываются **после завершения шага** (с учётом fallback'ов) в структуру `PipelineRun.costs`, а общий тег конфигурации — в `PipelineRun.modelProfile`.
@@ -88,12 +92,12 @@
 - **Выбор копирайтера в сете из 3 — полное ранжирование 1-е / 2-е / 3-е место** (вместо простого выбора 1 из 3) + обязательная кнопка **«Все 3 не подходят»** с причиной.
 - **Мульти-модельные сеты:** предусмотрена возможность генерировать варианты внутри одного сета (или разные сеты) разными профилями (`Gemini` / `ClaudeHub` / `Base`) для честного слепого сравнения моделей.
 - **Пиллар недели не фиксирован одним значением:** внутри недели у каждого из 7 слотов свой пиллар (чередование форматов/стилей по дням), а внутри одного сета из 3 карточки объединены общим пилларом и близкой фактурой.
-- **Двухфазный `depletion` и разделение с кроном:** `Depletion` (Этап 4) и `Cron` (Этап 5) разведены на два независимых подэтапа. Износ ядра (`case`/`knowledge`) считается по использованным фактам (семантика + LLM в серой зоне) и штрафу `bundleHits`; используется связка «баланс `Chunk.depletion` + выписка `ChunkDepletionLedger`» и формула Варианта А (`SUM / 3`) для `pending`-доноров между сетами. Крон работает строго последовательно (`concurrency = 1`) с pre-allocation якорей до старта LLM.
+- **Двухфазный `depletion` и разделение с кроном:** `Depletion` (Этап 3) и `Cron` (Этап 4) разведены на два независимых подэтапа и идут **до** рабочего места копирайтера (Этап 5). Износ ядра (`case`/`knowledge`) считается по использованным фактам (семантика + LLM в серой зоне) и штрафу `bundleHits`; используется связка «баланс `Chunk.depletion` + выписка `ChunkDepletionLedger`» и формула Варианта А (`SUM / 3`) для `pending`-доноров между сетами. Крон работает строго последовательно (`concurrency = 1`) с pre-allocation якорей до старта LLM.
 - **Контролируемое самообучение (Human-in-the-Loop):** агент не перезаписывает базовые промпты сам вслепую — он формирует предложения (`Rule` / `Prompt Proposal`), которые утверждаются вручную владельцем/редактором и могут быть откатаны/заветированы в 1 клик.
 
 ### Ещё на уточнении (детализированы в соответствующих подпланах)
 - URL-схема (`/studio/*` и `/dev/*`), нижняя навигация User Studio, 30-дневная `HttpOnly` cookie, `src/proxy.ts` и валидация `.env`-паролей только в auth-конфиге — **утверждены** в [FrontendSplitAndAuthPlan.md](./01-FrontendSplitAndAuth/FrontendSplitAndAuthPlan.md).
 - Формат хранения `costs` (7 шагов `PipelineRun` + 7 плоских подэтапов `ValidationRun`), единый контракт ошибок `StepErrorEntry`, запись финала в `PipelineRun.finalBody`/`finalTitle`, чистка legacy-полей `Post`, единые enum'ы `RunSource` / `ValidationTargetKind` (`generated | regenerated | human_final`), `PromptRevision` (32 файла) и удаление `format` — **реализованы / в финальном рефакторинге** в Этапе 0 ([BeforeLearningFeature.md](../feature/BeforeLearningFeature.md), [BeforeLearningRefactoringPlan.md](./00-BeforeLearning/BeforeLearningRefactoringPlan.md)).
-- Пороги семантики фактов (`τ_low`/`τ_high`), стартовые коэффициенты `depletion` и длительность `cooldown` — см. [DepletionPlan.md](./04-Depletion/DepletionPlan.md).
-- Недельный микс пилларов, место и окно запуска последовательного крона — см. [CronPlan.md](./05-Cron/CronPlan.md).
+- Пороги семантики фактов (`τ_low`/`τ_high`), стартовые коэффициенты `depletion` и длительность `cooldown` — см. [DepletionPlan.md](./03-Depletion/DepletionPlan.md).
+- Недельный микс пилларов, место и окно запуска последовательного крона — см. [CronPlan.md](./04-Cron/CronPlan.md).
 - Числовые пороги движка обучения: размер окна `N` правок (10 или 20), порог `support` (3), коэффициент демпфирования весов `η`, шкала силы влияния (1–5) — см. [SelfLearningEnginePlan.md](./06-SelfLearningEngine/SelfLearningEnginePlan.md).

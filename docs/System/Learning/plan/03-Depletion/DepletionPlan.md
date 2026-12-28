@@ -1,10 +1,11 @@
 > **Статус: НЕ РЕАЛИЗОВАНО (план архитектуры и потоков данных, выделен из `DepletionAndCronPlan.md` 26.12.2026; детальная спецификация перед реализацией будет доуточнена).**
-> **Этап 4** в системе [LearningPlan.md](../LearningPlan.md). Актуализирует и заменяет ранний черновик [AccountingPlan.md](../../Accounting/plan/AccountingPlan.md), объединяя его с исходной механикой учёта по фактам и штрафов за участие из [MainPlan.md](../../Architecture/plan/MainPlan.md) (§6–§7).
+> **Этап 3** в системе [LearningPlan.md](../LearningPlan.md) *(перенесён с 4 на 3 — реализуется **следующим**, до `Cron` и `EditorialWorkspace`, 28.12.2026)*. Актуализирует и заменяет ранний черновик [AccountingPlan.md](../../Accounting/plan/AccountingPlan.md), объединяя его с исходной механикой учёта по фактам и штрафов за участие из [MainPlan.md](../../Architecture/plan/MainPlan.md) (§6–§7).
+> **Заметка для порядка миграций (`Depletion → Cron → EditorialWorkspace`):** поскольку `ReviewSet` создаётся позже (на Этапе 4 `Cron`), на Этапе 3 поле `ChunkDepletionLedger.reviewSetId` заводится как `String?` (без обязательного FK до появления таблицы `ReviewSet`), а FK добавляется на миграции Этапа 4.
 > **Уже готово из Этапа 0 (`BeforeLearning`) и чанкинга:** поля `Chunk.depletion`, `Chunk.facts`, `Chunk.factEmbeddings`, `Chunk.factsUsed`, `Chunk.bundleHits`, `Chunk.useCount`, `Chunk.lastUsedAt`, `Chunk.cooldownUntil`; индексы `Chunk(type, depletion)` и `Chunk(type, isHumanFinal)`; enum `RunSource` (`dev | cron | calibration`); 5 фактов + `factEmbeddings` у ядра (`case` и `knowledge`).
 
 ---
 
-# Этап 4. Учёт износа чанков (`depletion`) и `ChunkDepletionLedger`
+# Этап 3. Учёт износа чанков (`depletion`) и `ChunkDepletionLedger`
 
 **Главная цель:** сделать базу ядра (`case` и `knowledge`) честно исчерпаемым ресурсом — считать реальный износ по **использованным фактам** (семантика + LLM в серой зоне) и **штрафам за попадание в бандл**, а в недельном конвейере 7×3 решать две противоположные задачи одновременно:
 1. **Учитывать износ уже во время генерации пачки** (чтобы Сеты 2..7 не собирали одинаковые подборки из одних и тех же чанков, пока копирайтер ещё не зашёл).
@@ -93,7 +94,7 @@ depletion = min(1.0,  factsRatio + presencePenalty)
 В `ChunkDepletionLedger` всегда пишутся **полные реальные `plannedDelta`** (никаких дробей в таблице). А при чтении между сетами до выбора человека SQL применяет **Вариант А (`SUM / 3`)**:
 
 ```text
-ФАЗА 1 — ВО ВРЕМЯ ГЕНЕРАЦИИ СЕТОВ (до захода копирайтера; оркеструется Этапом 5 «Крон»)
+ФАЗА 1 — ВО ВРЕМЯ ГЕНЕРАЦИИ СЕТОВ (до захода копирайтера; оркеструется Этапом 4 «Крон»)
   1. Pre-allocation якоря:
      - до старта LLM-пайплайна в ChunkDepletionLedger создаётся pending-строка (role="anchor", expiresAt).
      - якоря с активной бронью (role="anchor", status="pending", expiresAt > now())
@@ -120,7 +121,7 @@ depletion = min(1.0,  factsRatio + presencePenalty)
      - Dev-прогоны (source="dev") в ChunkDepletionLedger вообще НЕ пишут.
 
         │
-        ▼  (проходит 1–7 дней, заходит копирайтер — Этап 3)
+        ▼  (проходит 1–7 дней, заходит копирайтер — Этап 5)
 
 ФАЗА 2 — ПОСЛЕ ВЫБОРА И УТВЕРЖДЕНИЯ КОПИРАЙТЕРОМ (строго идемпотентно)
   • 1-е место (утверждённый пост Post.final):
@@ -158,12 +159,12 @@ depletion = min(1.0,  factsRatio + presencePenalty)
 
 ## 3. Как `retrieval` узнаёт о `pending` без импорта `ChunkDepletionLedger` (чистый `overlay`)
 
-### 3.1. Архитектура без `LEFT JOIN`: оркестратор прокидывает `overlay` сверху (связка с Этапом 5 «Крон»)
+### 3.1. Архитектура без `LEFT JOIN`: оркестратор прокидывает `overlay` сверху (связка с Этапом 4 «Крон»)
 
-`retrieval` **не импортирует** `depletion`, **не делает `LEFT JOIN`** к `ChunkDepletionLedger` и **ничего не пишет**. Вся логика леджера живёт исключительно в модуле `src/features/depletion/`, а связывает `depletion` и `retrieval` **оркестратор сверху** (`Cron` Этапа 5 / `runPipeline`) через необязательный входной параметр `depletionOverlay`:
+`retrieval` **не импортирует** `depletion`, **не делает `LEFT JOIN`** к `ChunkDepletionLedger` и **ничего не пишет**. Вся логика леджера живёт исключительно в модуле `src/features/depletion/`, а связывает `depletion` и `retrieval` **оркестратор сверху** (`Cron` Этапа 4 / `runPipeline`) через необязательный входной параметр `depletionOverlay`:
 
 ```text
-[Этап 5: Cron / Оркестратор] ──(1)──▶ [Этап 4: Depletion (src/features/depletion/)]
+[Этап 4: Cron / Оркестратор] ──(1)──▶ [Этап 3: Depletion (src/features/depletion/)]
      │                                  getPendingDepletionOverlay({ excludeReviewSetId })
      │                                    • 1 крошечный SELECT по ChunkDepletionLedger
      │                                      WHERE status = 'pending' AND expiresAt > NOW()
@@ -200,7 +201,7 @@ depletion = min(1.0,  factsRatio + presencePenalty)
 - Все 3 кандидата забракованного сета в `ChunkDepletionLedger` переводятся в **`reverted`** — **`Chunk.depletion` не растёт** (хорошие чанки не сгорают зря из-за неудачной генерации).
 - **Базовая идея `soft-cooldown` (может быть скорректирована позже) — строго только для роли ЯКОРЯ:**
   - Чтобы при догенерации замены не выпали снова те же 3 забракованных якоря, им вешается небольшой `soft-cooldown`, который **запрещает брать чанк именно как ЯКОРЬ (`role = "anchor"`)**, но **НЕ запрещает использовать его в роли ДОНОРА** в бандлах других постов!
-  - Срок `soft-cooldown` зависит от причины брака (Этап 3):
+  - Срок `soft-cooldown` зависит от причины брака (Этап 5):
     - *«не тот тон / скучная подача / промах стиля»* → короткий `soft-cooldown` (ориентир 7–14 дней), затем чанк снова может стать якорем под новым углом/промптом;
     - *«слабая фактура / фактическая ошибка в сырье»* → более длинный `soft-cooldown` + пометка чанка на ревью сырья.
 - **Предохранитель массового брака:** если за неделю в `Reject All` ушло несколько сетов подряд (ориентир `≥ 3`), система **не запускает** слепую авто-догенерацию по кругу, а поднимает явный сигнал владельцу в статистике — это сразу показывает, что проблема системная (в промпте, профиле моделей или качестве сырья) и «куда бить» перед перезапуском.
@@ -213,28 +214,28 @@ depletion = min(1.0,  factsRatio + presencePenalty)
 - В **`pickAnchorByPillar`** (`src/features/generation/BodyGeneration/lib/pick-anchor.ts`) жёсткого порога отсечки по `depletion` сейчас вообще **нет** — только мягкий вес `(1 − depletion)^α` (при `depletion = 1.0` вес становится `0`, но `0.85` ещё может выбраться).
 - В **`recallCore`** фильтр `depletion` идёт после `LIMIT 120`, а **`cooldownUntil`** и **`factsUsed`** не читаются ни в ядре, ни в специях (`selectFact`/`selectSwipe` вообще не запрашивают `cooldownUntil`).
 
-При реализации Этапа 4 нужно явно развести и зафиксировать пороги отсечки:
+При реализации Этапа 3 нужно явно развести и зафиксировать пороги отсечки:
 - `ANCHOR_DEPLETION_TAU` (порог отсечки для выбора **якоря**, напр. `0.7`)
 - `DONOR_DEPLETION_TAU` (порог отсечки для **доноров** в `recallCore` / `filterDepletion`, напр. `0.7` или мягче/жёстче после калибровки)
 - и вынести `cooldownUntil`-проверку в SQL для `case`, `fact`, `swipe`.
 
 ---
 
-## 4. Статус решений по Этапу 4
+## 4. Статус решений по Этапу 3
 
 ### Утверждено
-- **Depletion выделен в самостоятельный Этап 4**, отдельно от недельного крона (Этап 5).
+- **Depletion выделен в самостоятельный Этап 3** (следующий шаг после `Statistics`), отдельно от недельного крона (Этап 4) и рабочего места копирайтера (Этап 5).
 - **Формула износа ядра (`case` / `knowledge`):** учёт **по фактам** (семантика предложений поста против `factEmbeddings` + дешёвая LLM только в серой зоне) + **малый штраф за участие в бандле (`bundleHits`)** с потолком (`~0.03` за бандл, потолок `0.30`); `case` как якорь получает полный износ (`1.0`) + долгий `cooldown`.
 - **Чёткое разделение ролей чанков:** полноценный `depletion` работает **только для ядра (`case` и `knowledge`)**. У специй `fact` и `swipe` **нет `depletion`** — только короткий `cooldown` / ограничение частоты; у `best` и `audience` нет ни `depletion`, ни `cooldown`.
 - **Исчерпаемость базы — осознанная норма:** автоматический time-decay по умолчанию не включается; база пополняется новыми `knowledge` и `case`.
-- **Чистый `retrieval` через оркестратор и `overlay`:** `retrieval` не импортирует `ChunkDepletionLedger`, не делает к нему `LEFT JOIN` и ничего не меняет — оркестратор (Этап 5 `Cron` / `runPipeline`) запрашивает у модуля `Depletion` лёгкий `depletionOverlay` (`lockedAnchorIds`, `softCooldownAnchorIds`, `donorPenalty` по `SUM / 3`) и прокидывает его параметром в `pickAnchorByPillar` / `retrieveBundle` (подробная связка зафиксирована в §3.1 и в `CronPlan.md` §2.3).
+- **Чистый `retrieval` через оркестратор и `overlay`:** `retrieval` не импортирует `ChunkDepletionLedger`, не делает к нему `LEFT JOIN` и ничего не меняет — оркестратор (Этап 4 `Cron` / `runPipeline`) запрашивает у модуля `Depletion` лёгкий `depletionOverlay` (`lockedAnchorIds`, `softCooldownAnchorIds`, `donorPenalty` по `SUM / 3`) и прокидывает его параметром в `pickAnchorByPillar` / `retrieveBundle` (подробная связка зафиксирована в §3.1 и в `CronPlan.md` §2.2).
 - **Хранение «Баланс + Выписка» + сверка (`reconcile`):** `Chunk.depletion` обновляется **только после выбора копирайтера** (баланс для быстрого `O(1)` SQL), а `ChunkDepletionLedger` хранит дельты (`pending` / `committed` / `reverted`) и используется для поиска расхождений (`reconcileChunkDepletion`).
 - **Учёт между сетами на Фазе 1 — Вариант А (`SUM / 3`):** в `ChunkDepletionLedger` пишутся полные `plannedDelta`; `getPendingDepletionOverlay` блокирует якоря чужих `pending`-сетов и суммирует донорские дельты чужих сетов с делением на 3 (собственный `reviewSetId` игнорируется).
 - **Обработка `Reject All`:** все 3 варианта → `reverted` (без роста `Chunk.depletion`); базовая идея `soft-cooldown` запрещает брать забракованные чанки **только в роли якоря** (донорство остаётся разрешённым, правило при необходимости можно скорректировать позже) + предохранитель и сигнал владельцу при массовом браке (`≥ 3` сетов).
 - **Надёжность и идемпотентность:** `expiresAt` (lease), авто-откат `pending → reverted` при `PipelineRun.status = failed` (вкл. `zombie-guard`), строго идемпотентный `commit` (`UPDATE ... WHERE status = 'pending' RETURNING ...`).
 - Dev-прогоны (`source = "dev"`) не пишут в `ChunkDepletionLedger` и не влияют на боевой `depletion`.
 
-### Ещё на уточнении (перед кодом Этапа 4)
+### Ещё на уточнении (перед кодом Этапа 3)
 - **Пороги семантики фактов (`τ_low` / `τ_high`) для `qwen3-embedding-8b`:** калибровка на 20–30 готовых постах, чтобы точно отделить «явно использован / серая зона / не использован».
 - **Стартовые коэффициенты:** штраф за участие `0.03` (потолок `0.30`), пороги отсечки отдельно для якоря (`ANCHOR_DEPLETION_TAU`) и для доноров (`DONOR_DEPLETION_TAU`), а также поведение `case` в роли донора (по 5 фактам как `knowledge` или фиксированный шаг).
 - **Пересчёт фактов на Фазе 2 после правок копирайтера:** всегда пересчитывать по `Post.final`, или только если копирайтер существенно изменил текст (`HED > порога`).
