@@ -119,8 +119,40 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
   try {
     checkAborted(deps.signal, "bundle");
     lastStep = "bundle";
-    const bundle = await retrieve({ anchorId, trace });
+    const bundle = await retrieve({ anchorId, trace, signal: deps.signal });
     const topic = bundle.anchor.profile.topic;
+
+    if (bundle.rerankError) {
+      stepErrors.push(
+        createStepError({
+          step: "bundle",
+          error: bundle.rerankError.error,
+          message: bundle.rerankError.message,
+          fatal: false,
+          attempts: bundle.rerankError.attempts,
+          model: bundle.rerankError.model,
+        }),
+      );
+    }
+
+    // Сохраняем slots.rerank сразу после bundle, чтобы расход не потерялся,
+    // даже если eval вернёт null или упадёт до записи judge.
+    if (bundle.rerankCost) {
+      const rerankSlot = bundle.rerankCost;
+      await recordCost(
+        runId,
+        "eval",
+        buildStepCostEntry({
+          totalCost: rerankSlot.cost,
+          goodCost: rerankSlot.goodCost,
+          model: rerankSlot.model,
+          fallback: rerankSlot.fallback,
+          attempts: rerankSlot.attempts,
+          durationMs: rerankSlot.durationMs,
+          slots: { rerank: rerankSlot },
+        }),
+      );
+    }
 
     emit({
       type: "bundle",
@@ -143,18 +175,32 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
     const evalStartedAt = Date.now();
     const evaluation = await runEval(bundle, bundle.trace ?? null, runId);
     if (typeof evaluation?.cost === "number") {
-      await recordCost(
-        runId,
-        "eval",
-        buildStepCostEntry({
-          totalCost: evaluation.cost,
-          goodCost: evaluation.ok ? (evaluation.goodCost ?? evaluation.cost) : 0,
-          model: evaluation.judgeModel,
-          fallback: evaluation.fallback ?? false,
-          attempts: evaluation.attempts ?? 1,
-          durationMs: evaluation.durationMs ?? Date.now() - evalStartedAt,
-        }),
-      );
+      const judgeSlot = buildStepCostEntry({
+        totalCost: evaluation.cost,
+        goodCost: evaluation.ok ? (evaluation.goodCost ?? evaluation.cost) : 0,
+        model: evaluation.judgeModel,
+        fallback: evaluation.fallback ?? false,
+        attempts: evaluation.attempts ?? 1,
+        durationMs: evaluation.durationMs ?? Date.now() - evalStartedAt,
+      });
+      if (bundle.rerankCost) {
+        const rerankSlot = bundle.rerankCost;
+        await recordCost(
+          runId,
+          "eval",
+          buildStepCostEntry({
+            totalCost: rerankSlot.cost + judgeSlot.cost,
+            goodCost: rerankSlot.goodCost + judgeSlot.goodCost,
+            model: judgeSlot.model,
+            fallback: Boolean(judgeSlot.fallback || rerankSlot.fallback),
+            attempts: (rerankSlot.attempts ?? 0) + (judgeSlot.attempts ?? 0),
+            durationMs: (rerankSlot.durationMs ?? 0) + (judgeSlot.durationMs ?? 0),
+            slots: { rerank: rerankSlot, judge: judgeSlot },
+          }),
+        );
+      } else {
+        await recordCost(runId, "eval", judgeSlot);
+      }
     }
     emit({
       type: "eval",

@@ -32,7 +32,7 @@ export interface PipelineDeps {
   onEvent?: PipelineObserver;
   warmupPromptCache?: () => Promise<PromptSnapshot>;
   pickAnchor?: (pillar: Pillar) => Promise<string>;
-  retrieve?: (input: { anchorId: string; trace?: boolean }) => Promise<BundleResult>;
+  retrieve?: (input: { anchorId: string; trace?: boolean; signal?: AbortSignal }) => Promise<BundleResult>;
   eval?: (result: BundleResult, trace: Trace | null, pipelineRunId?: string | null) => Promise<EvalResult | null>;
   createRun?: (meta: CreateRunMeta) => Promise<string>;
   updateRun?: (id: string, patch: UpdateRunPatch) => Promise<void>;

@@ -414,3 +414,77 @@ export function getPrimary(modelCase: ModelCase): ModelSpec {
 export function getFallback(modelCase: ModelCase): ModelSpec {
   return MODEL_REGISTRY[modelCase].fallback;
 }
+
+// --- Не-чат модели (OpenRouter /embeddings и /rerank) ---
+// Отдельная секция вне MODEL_CASES / профилей gemini и claudehub:
+// - чат-кейс "retrieve" остаётся за Eval · EvalKit;
+// - у embedding запрещён fallback на другую модель (иначе векторы несовместимы
+//   с уже проиндексированными Chunk.chunkEmbedding / factEmbeddings, dim=4096);
+// - у rerank безопасен fallback и по провайдерам, и по цепочке моделей.
+
+export type NonChatModelKind = "embedding" | "rerank";
+
+export const NON_CHAT_MODEL_KINDS: readonly NonChatModelKind[] = ["embedding", "rerank"];
+
+export interface NonChatModelSpec {
+  id: NonChatModelKind;
+  endpoint: "/embeddings" | "/rerank";
+  apiKeyEnv: string;
+  baseUrlEnv: string;
+  defaultBaseUrl: string;
+  // Упорядоченная цепочка: для embedding строго 1 модель, для rerank — primary → fallback(s).
+  models: readonly string[];
+  modelsMeta: Record<string, ModelDefinition>;
+  // Per-attempt таймаут ожидания JSON-ответа (аналог TTFT для не-SSE эндпоинтов).
+  timeoutMs: number;
+  maxAttemptsPerModel: number;
+  allowModelFallback: boolean;
+}
+
+const EMBEDDING_MODEL_ID = "qwen/qwen3-embedding-8b";
+const RERANK_MODEL_ID = "cohere/rerank-5-fast";
+
+// Тарифы и провайдеры сверены smoke-запросом и GET /models/.../endpoints OpenRouter (28.12.2026):
+// - qwen/qwen3-embedding-8b: primeintellect/bf16 и deepinfra/us — $0.01/1M prompt tok;
+//   siliconflow/fp8 ($0.04/1M) намеренно исключён через allow_fallbacks: false.
+// - cohere/rerank-5-fast: cohere — $0.02/1M total tok (единственный endpoint в OpenRouter).
+export const NON_CHAT_MODELS: Record<NonChatModelKind, NonChatModelSpec> = {
+  embedding: {
+    id: "embedding",
+    endpoint: "/embeddings",
+    apiKeyEnv: "OPENROUTER_API_KEY_EMBEDING",
+    baseUrlEnv: "OPENROUTER_BASE_URL",
+    defaultBaseUrl: "https://openrouter.ai/api/v1",
+    models: [EMBEDDING_MODEL_ID],
+    modelsMeta: {
+      [EMBEDDING_MODEL_ID]: {
+        provider: { order: ["primeintellect/bf16", "deepinfra/us"], allow_fallbacks: false },
+        pricing: { inputPricePerMTok: 0.01, outputPricePerMTok: 0 },
+      },
+    },
+    timeoutMs: 45_000,
+    maxAttemptsPerModel: 3,
+    allowModelFallback: false,
+  },
+  rerank: {
+    id: "rerank",
+    endpoint: "/rerank",
+    apiKeyEnv: "OPENROUTER_API_KEY",
+    baseUrlEnv: "OPENROUTER_BASE_URL",
+    defaultBaseUrl: "https://openrouter.ai/api/v1",
+    models: [RERANK_MODEL_ID],
+    modelsMeta: {
+      [RERANK_MODEL_ID]: {
+        provider: { order: ["cohere"], allow_fallbacks: false },
+        pricing: { inputPricePerMTok: 0.02, outputPricePerMTok: 0 },
+      },
+    },
+    timeoutMs: 30_000,
+    maxAttemptsPerModel: 2,
+    allowModelFallback: true,
+  },
+};
+
+export function getNonChatModelSpec(kind: NonChatModelKind): NonChatModelSpec {
+  return NON_CHAT_MODELS[kind];
+}

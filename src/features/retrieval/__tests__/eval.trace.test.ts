@@ -27,7 +27,7 @@ const deps = {
   dedup: (c: ScoredChunk[]) => c,
   filterDepletion: (c: ScoredChunk[]) => c,
   selectMMR: (c: ScoredChunk[]) => c,
-  rerankCore: async (_t: string, c: ScoredChunk[]) => c,
+  rerankCore: async (_t: string, c: ScoredChunk[]) => ({ chunks: c }),
 };
 
 test("retrieveBundle({trace:true}) отдаёт trace с 8 стадиями v6", async () => {

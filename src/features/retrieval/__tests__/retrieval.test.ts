@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { blendScore, fresh, prior, rel } from "../lib/rrf";
 import { selectMMR } from "../steps/mmr/mmr";
 import { rerankCore } from "../steps/rerank/rerank";
+import { rerank, resolveRerankUsageCost } from "../lib/rerank";
 import { MMR_OUT, RERANK_MIN_SCORE } from "../config/retrieval.config";
 import { bestSchemeModifier, scoreSpice } from "../steps/spices/common";
 import { normalizeAnchorText } from "../steps/assemble/assemble";
@@ -107,17 +108,28 @@ test("rerank slot-preserving: только ядро переставляется
   ];
   // targets (ядро) в порядке: [K1, K2] → indices 0,1.
   // rerank-порядок ядра: K2 > K1 → K2 занимает первый слот ядра, K1 — второй. Остальные типы не трогаем.
-  const out = await rerankCore("anchor", cands, {
+  const { chunks: out, rerankCost, rerankError } = await rerankCore("anchor", cands, {
     enabled: true,
-    rerankFn: async () => [
-      { index: 0, relevanceScore: 0.6 }, // K1
-      { index: 1, relevanceScore: 0.9 }, // K2
-    ],
+    models: ["cohere/rerank-5-fast"],
+    rerankFn: async (req) => ({
+      hits: [
+        { index: 0, relevanceScore: 0.6 }, // K1
+        { index: 1, relevanceScore: 0.9 }, // K2
+      ],
+      model: req.model ?? "cohere/rerank-5-fast",
+      cost: 0.002,
+      promptTokens: 100,
+    }),
   });
   assert.deepEqual(out.map((c) => c.id), ["K2", "B1", "F1", "K1", "S1", "A1"]);
   // score best/swipe не перезаписывается rerank-ом (сохраняется scoreSpice).
   assert.equal(out.find((c) => c.id === "B1")?.score, 0.8);
   assert.equal(out.find((c) => c.id === "S1")?.score, 0.5);
+  assert.equal(rerankError, undefined);
+  assert.equal(rerankCost?.goodCost, 0.002);
+  assert.equal(rerankCost?.cost, 0.002);
+  assert.equal(rerankCost?.wastedCost, 0);
+  assert.equal(rerankCost?.fallback, false);
 });
 
 test("rerank: выход модели не по порядку → сортируем по index", async () => {
@@ -126,29 +138,113 @@ test("rerank: выход модели не по порядку → сортир�
     chunk({ id: "B1", type: "best", text: "b1", score: 0.8 }),
   ];
   // hits возвращены в обратном порядке (index 1, 0)
-  const out = await rerankCore("anchor", cands, {
+  const { chunks: out } = await rerankCore("anchor", cands, {
     enabled: true,
-    rerankFn: async () => [
-      { index: 1, relevanceScore: 0.5 },
-      { index: 0, relevanceScore: 0.9 },
-    ],
+    rerankFn: async (req) => ({
+      hits: [
+        { index: 1, relevanceScore: 0.5 },
+        { index: 0, relevanceScore: 0.9 },
+      ],
+      model: req.model ?? "cohere/rerank-5-fast",
+      cost: 0.001,
+      promptTokens: 50,
+    }),
   });
   // после сортировки по index и по relevance: K1(0.9) > B1(0.5)
   assert.deepEqual(out.map((c) => c.id), ["K1", "B1"]);
 });
 
-test("rerank degrade: ошибка rerank → исходный MMR-порядок", async () => {
+test("rerank degrade: ошибка всех моделей → исходный MMR-порядок, goodCost=0 и rerankError", async () => {
   const cands = [
     chunk({ id: "c1", type: "case", text: "a", score: 0.9 }),
     chunk({ id: "c2", type: "case", text: "b", score: 0.5 }),
   ];
-  const out = await rerankCore("anchor", cands, {
+  const { chunks: out, rerankCost, rerankError } = await rerankCore("anchor", cands, {
     enabled: true,
-    rerankFn: async () => {
+    models: ["m-primary"],
+    maxAttemptsPerModel: 2,
+    retryBackoffMs: 0,
+    rerankFn: async (req) => {
+      req.onCost?.(0.0004);
       throw new Error("boom");
     },
   });
   assert.deepEqual(out.map((c) => c.id), ["c1", "c2"]);
+  assert.equal(rerankCost?.goodCost, 0);
+  assert.equal(rerankCost?.wastedCost, 0.0004);
+  assert.ok(rerankError);
+  assert.equal(rerankError.model, "m-primary");
+  assert.match(rerankError.message, /boom/);
+});
+
+test("rerank fallback: сбой первой модели переходит на вторую (fallback=true, сгоревшая цена в wastedCost)", async () => {
+  const cands = [chunk({ id: "c1", type: "case", text: "a", score: 0.9 })];
+  const { chunks: out, rerankCost, rerankError } = await rerankCore("anchor", cands, {
+    enabled: true,
+    models: ["m-primary", "m-backup"],
+    maxAttemptsPerModel: 1,
+    retryBackoffMs: 0,
+    rerankFn: async (req) => {
+      if (req.model === "m-primary") {
+        req.onCost?.(0.001);
+        throw new Error("primary down");
+      }
+      req.onCost?.(0.003);
+      return {
+        hits: [{ index: 0, relevanceScore: 0.8 }],
+        model: "m-backup",
+        cost: 0.003,
+        promptTokens: 150,
+      };
+    },
+  });
+  assert.equal(out[0].score, 0.8);
+  assert.equal(rerankError, undefined);
+  assert.equal(rerankCost?.model, "m-backup");
+  assert.equal(rerankCost?.fallback, true);
+  assert.equal(rerankCost?.attempts, 2);
+  assert.equal(rerankCost?.goodCost, 0.003);
+  assert.equal(rerankCost?.wastedCost, 0.001);
+  assert.equal(rerankCost?.cost, 0.004);
+});
+
+test("rerank abort: внешний signal.aborted пробрасывается, а не маскируется под degrade", async () => {
+  const cands = [chunk({ id: "c1", type: "case", text: "a", score: 0.9 })];
+  const ctrl = new AbortController();
+  ctrl.abort();
+  await assert.rejects(
+    rerankCore("anchor", cands, {
+      enabled: true,
+      signal: ctrl.signal,
+      rerankFn: async () => {
+        throw new Error("should not run");
+      },
+    }),
+    (err: Error) => err.name === "AbortError",
+  );
+});
+
+test("rerank transport: usage.total_tokens fallback и вызов onCost до проверки пустого results", async () => {
+  const computed = resolveRerankUsageCost({ total_tokens: 1_000_000 }, { inputPricePerMTok: 0.02, outputPricePerMTok: 0 });
+  assert.ok(Math.abs(computed.cost - 0.02) < 1e-12);
+  assert.equal(computed.promptTokens, 1_000_000);
+
+  const costs: number[] = [];
+  await assert.rejects(
+    rerank({
+      query: "q",
+      documents: ["d"],
+      apiKey: "test-key",
+      onCost: (c) => costs.push(c),
+      fetchFn: async () =>
+        new Response(JSON.stringify({ results: [], usage: { total_tokens: 1000, cost: 0.0007 } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    }),
+    /пустой results/,
+  );
+  assert.deepEqual(costs, [0.0007]);
 });
 
 // П.6: право вето — ниже RERANK_MIN_SCORE выбрасываем ядро, без backfill; best/swipe/fact/audience не трогаем
@@ -162,12 +258,17 @@ test("rerank veto: score ядра < RERANK_MIN_SCORE отбрасывается,
     chunk({ id: "F1", type: "fact", text: "f1", score: 0.7 }),
     chunk({ id: "A1", type: "audience", text: "a1", score: 0.4 }),
   ];
-  const out = await rerankCore("anchor", cands, {
+  const { chunks: out } = await rerankCore("anchor", cands, {
     enabled: true,
-    rerankFn: async () => [
-      { index: 0, relevanceScore: 0.9 }, // K1 — выше порога
-      { index: 1, relevanceScore: RERANK_MIN_SCORE - 0.01 }, // K2 — вето ядра
-    ],
+    rerankFn: async (req) => ({
+      hits: [
+        { index: 0, relevanceScore: 0.9 }, // K1 — выше порога
+        { index: 1, relevanceScore: RERANK_MIN_SCORE - 0.01 }, // K2 — вето ядра
+      ],
+      model: req.model ?? "cohere/rerank-5-fast",
+      cost: 0.001,
+      promptTokens: 50,
+    }),
   });
   assert.deepEqual(out.map((c) => c.id), ["K1", "B1", "F1", "A1"]);
   assert.equal(out[0].score, 0.9); // K1 получил rerank-score

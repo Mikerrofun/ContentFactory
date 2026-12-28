@@ -1,5 +1,8 @@
-// Модели/ключи для retrieval. Значения — из config/env, дубли не хардкодим.
+// Модели/ключи для retrieval. Не-чат спецификации — из src/config/model-profiles.ts и config/env.
 import { config } from "@/config/env";
+import { getNonChatModelSpec } from "@/config/model-profiles";
+
+const rerankSpec = getNonChatModelSpec("rerank");
 
 // Эмбеддинг якоря/кандидатов уже посчитан при индексации — здесь только модель
 // для сверки (recall читает chunkEmbedding из БД, не пересчитывает).
@@ -9,9 +12,14 @@ export const EMBED = {
   dims: config.EMBEDDING_DIM,
 } as const;
 
-// Rerank: cohere/rerank-5-fast через OpenRouter (транспорт — /rerank).
+// Rerank: тонкий адаптер над единым конфигом не-чат моделей (без хардкода ID/тарифов/таймаутов).
 export const RERANK = {
-  model: "cohere/rerank-5-fast",
-  baseUrl: config.OPENROUTER_BASE_URL,
-  apiKeyEnv: "OPENROUTER_API_KEY",
+  model: rerankSpec.models[0],
+  models: rerankSpec.models,
+  modelsMeta: rerankSpec.modelsMeta,
+  baseUrl: (config.OPENROUTER_BASE_URL || rerankSpec.defaultBaseUrl).replace(/\/+$/, ""),
+  apiKeyEnv: rerankSpec.apiKeyEnv,
+  endpoint: rerankSpec.endpoint,
+  timeoutMs: rerankSpec.timeoutMs,
+  maxAttemptsPerModel: rerankSpec.maxAttemptsPerModel,
 } as const;

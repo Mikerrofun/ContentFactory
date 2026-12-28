@@ -490,8 +490,8 @@ export function buildDailyRollups(runs: readonly RawRollupRunInput[]): BuiltDail
         bucket.stepsJson.pipeline[step] ?? (bucket.stepsJson.pipeline[step] = createEmptyStepBucket());
       addStepEntry(stepBucket, entry);
 
-      // Для drafts учитываем каждый слот 1/2/3 с его фактической моделью.
-      if (step === "drafts" && entry.slots && Object.keys(entry.slots).length > 0) {
+      // Для шагов со слотами (drafts 1/2/3, eval rerank/judge) учитываем каждый слот с его фактической моделью.
+      if (entry.slots && Object.keys(entry.slots).length > 0) {
         for (const slotEntry of Object.values(entry.slots)) {
           if (!slotEntry.model) continue;
           addModelCall(bucket.modelsJson, slotEntry.model, {
