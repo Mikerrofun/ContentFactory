@@ -53,7 +53,11 @@ export async function retrieveBundle(input: BundleInput, deps: RetrieveDeps = {}
   // 6. MMR (по embedding-пулу; audience добавляется после MMR внутри шага).
   const mmr = (deps.selectMMR ?? selectMMR)(afterGate, profile);
   // 7. RERANK (только ядро knowledge/case; best/swipe — без rerank, см. rerank.ts).
-  const reranked = await (deps.rerankCore ?? rerankCore)(profile.text, mmr);
+  const { chunks: reranked, rerankCost, rerankError } = await (deps.rerankCore ?? rerankCore)(
+    profile.text,
+    mmr,
+    { signal: input.signal },
+  );
 
   // 8. CAP → ASSEMBLE. Ядро/специи берём из ВЫЖИВШЕГО пула (после всех фильтров),
   // иначе отфильтрованное ядро (dedup/gate/depletion/MMR) утечёт в бандл.
@@ -71,7 +75,12 @@ export async function retrieveBundle(input: BundleInput, deps: RetrieveDeps = {}
 
   // Proxy — по финальному пулу (типы и near-dup из одного набора).
   const proxy = computeProxy(reranked);
-  const result: BundleResult = { ...assembleBundle({ profile, donors, spices: spicePool, counters }), proxy };
+  const result: BundleResult = {
+    ...assembleBundle({ profile, donors, spices: spicePool, counters }),
+    proxy,
+    ...(rerankCost ? { rerankCost } : {}),
+    ...(rerankError ? { rerankError } : {}),
+  };
 
   // Trace независим от eval: собирается по флагу (EVAL_KIT_ENABLED → input.trace).
   if (input.trace) {
@@ -99,6 +108,7 @@ export type {
   ContextChunk,
   Counters,
   ProxyMetrics,
+  RerankErrorMeta,
   Role,
   ScoredChunk,
 } from "./types/retrieval.types";

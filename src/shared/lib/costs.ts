@@ -11,7 +11,7 @@ export interface StepCostEntry {
   fallback?: boolean;
   attempts?: number;
   durationMs?: number;
-  // Используется исключительно в PipelineRun.costs.drafts (слоты "1" | "2" | "3").
+  // Слоты подвызовов шага: drafts ("1" | "2" | "3"), eval ("rerank" | "judge").
   slots?: Record<string, StepCostEntry>;
 }
 

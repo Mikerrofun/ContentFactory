@@ -5,7 +5,9 @@ import { runPipeline } from "../index";
 import type { BundleResult } from "@/features/retrieval";
 import type { GenerationResult } from "@/features/generation/BodyGeneration/types/generation.types";
 import type { EvalResult } from "@/features/retrieval/eval/types";
-import { buildStepCostEntry, extractEntryCost } from "@/shared/lib/costs";
+import { buildStepCostEntry, extractEntryCost, roundUsd, type StepCostEntry } from "@/shared/lib/costs";
+import { isValidErrorCode } from "@/shared/lib/error-codes";
+import type { PipelineStepError } from "@/shared/lib/step-errors";
 import type { PipelineDeps } from "../types";
 
 const okEval = (cost = 0): EvalResult => ({
@@ -476,4 +478,92 @@ test("runPipeline: сбой generateTitle → частичная цена title 
   const errEvt = events.find((e) => e.type === "error");
   assert.ok(errEvt);
   assert.equal(errEvt.step, "title");
+});
+
+test("runPipeline: eval.slots сохраняет rerank при сбое/null eval, объединяет rerank+judge при успехе и пишет rerankError в stepErrors", async () => {
+  const rerankCost = buildStepCostEntry({
+    totalCost: 0.004,
+    goodCost: 0.003,
+    model: "cohere/rerank-5-fast",
+    fallback: false,
+    attempts: 2,
+    durationMs: 400,
+  });
+
+  // 1. Успешные bundle и eval → eval хранит оба слота (rerank и judge) с инвариантом cost === goodCost + wastedCost.
+  const evalEntries: StepCostEntry[] = [];
+  await runPipeline("PROOF", {
+    ...deps(),
+    retrieve: async () => ({ ...bundle("тема"), rerankCost }),
+    eval: async () => ({ ...okEval(0.01), goodCost: 0.008, wastedCost: 0.002, judgeModel: "judge-m", attempts: 2, durationMs: 600 }),
+    recordCost: async (_id, step, entry) => {
+      if (step === "eval") evalEntries.push(entry);
+    },
+  });
+  assert.equal(evalEntries.length, 2, "сначала slots.rerank после bundle, затем slots.{rerank,judge} после eval");
+  assert.ok(evalEntries[0].slots?.rerank);
+  assert.equal(evalEntries[0].slots?.judge, undefined);
+  const merged = evalEntries[1];
+  assert.ok(merged.slots?.rerank && merged.slots?.judge);
+  assert.equal(merged.cost, roundUsd(merged.goodCost + merged.wastedCost));
+  assert.equal(merged.cost, 0.014);
+  assert.equal(merged.goodCost, 0.011);
+  assert.equal(merged.wastedCost, 0.003);
+  assert.equal(merged.model, "judge-m");
+  assert.equal(merged.attempts, 4);
+  assert.equal(merged.durationMs, 1000);
+
+  // 2. eval упал → slots.rerank уже сохранён и не затёрт.
+  const onFailEntries: StepCostEntry[] = [];
+  await assert.rejects(
+    runPipeline("PROOF", {
+      ...deps(),
+      retrieve: async () => ({ ...bundle("тема"), rerankCost }),
+      eval: async () => { throw new Error("eval down"); },
+      recordCost: async (_id, step, entry) => {
+        if (step === "eval") onFailEntries.push(entry);
+      },
+    }),
+    /eval down/,
+  );
+  assert.equal(onFailEntries.length, 1);
+  assert.equal(onFailEntries[0].slots?.rerank?.cost, 0.004);
+
+  // 3. eval вернул null → slots.rerank остаётся последней записью eval.
+  const onNullEntries: StepCostEntry[] = [];
+  await assert.rejects(
+    runPipeline("PROOF", {
+      ...deps(),
+      retrieve: async () => ({ ...bundle("тема"), rerankCost }),
+      eval: async () => null,
+      recordCost: async (_id, step, entry) => {
+        if (step === "eval") onNullEntries.push(entry);
+      },
+    }),
+    /нет EvalKit-контекста/,
+  );
+  assert.equal(onNullEntries.length, 1);
+  assert.equal(onNullEntries[0].slots?.rerank?.cost, 0.004);
+
+  // 4. bundle.rerankError → запись step="bundle", fatal=false с валидным ErrorCode.
+  const savedStepErrors: PipelineStepError[] = [];
+  await runPipeline("PROOF", {
+    ...deps(),
+    retrieve: async () => ({
+      ...bundle("тема"),
+      rerankCost: buildStepCostEntry({ totalCost: 0.001, goodCost: 0, model: "cohere/rerank-5-fast", attempts: 2, durationMs: 200 }),
+      rerankError: { error: new Error("OpenRouter rerank 503"), message: "OpenRouter rerank 503", attempts: 2, model: "cohere/rerank-5-fast" },
+    }),
+    updateRun: async (_id, patch) => {
+      if (patch.stepErrors) {
+        savedStepErrors.length = 0;
+        savedStepErrors.push(...patch.stepErrors);
+      }
+    },
+  });
+  const bundleErr = savedStepErrors.find((e) => e.step === "bundle");
+  assert.ok(bundleErr, "ожидалась запись ошибки rerank в stepErrors (step: bundle)");
+  assert.equal(bundleErr.fatal, false);
+  assert.equal(isValidErrorCode(bundleErr.code), true);
+  assert.equal(bundleErr.model, "cohere/rerank-5-fast");
 });

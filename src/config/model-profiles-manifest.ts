@@ -5,11 +5,15 @@ import {
   MODEL_CASES,
   MODEL_PROFILES,
   MODEL_PROFILE_IDS,
+  NON_CHAT_MODELS,
+  NON_CHAT_MODEL_KINDS,
   type DraftSlot,
   type ModelCase,
   type ModelProfileDefinition,
   type ModelProfileId,
+  type NonChatModelKind,
   type ProfileCaseChain,
+  type ProviderRoute,
 } from "./model-profiles";
 
 // Человеческие названия кейсов для карточки профиля.
@@ -146,3 +150,50 @@ function buildProfileView(id: ModelProfileId): ModelProfileView {
 }
 
 export const MODEL_PROFILE_MANIFEST: readonly ModelProfileView[] = MODEL_PROFILE_IDS.map(buildProfileView);
+
+// Read-only манифест не-чат моделей (/embeddings, /rerank) без имён env-ключей.
+export interface NonChatModelView {
+  readonly id: NonChatModelKind;
+  readonly endpoint: "/embeddings" | "/rerank";
+  readonly models: readonly string[];
+  readonly tariffs: readonly ProfileCardTariff[];
+  readonly providers: Readonly<Record<string, ProviderRoute>>;
+  readonly timeoutMs: number;
+  readonly maxAttemptsPerModel: number;
+  readonly allowModelFallback: boolean;
+}
+
+function buildNonChatModelView(kind: NonChatModelKind): NonChatModelView {
+  const spec = NON_CHAT_MODELS[kind];
+  const tariffs: ProfileCardTariff[] = [];
+  const providers: Record<string, ProviderRoute> = {};
+  for (const modelId of spec.models) {
+    const meta = spec.modelsMeta[modelId];
+    if (meta?.pricing) {
+      tariffs.push({
+        model: modelId,
+        inputPricePerMTok: meta.pricing.inputPricePerMTok,
+        outputPricePerMTok: meta.pricing.outputPricePerMTok,
+      });
+    }
+    if (meta?.provider) {
+      providers[modelId] = {
+        order: [...meta.provider.order],
+        allow_fallbacks: meta.provider.allow_fallbacks,
+      };
+    }
+  }
+  return {
+    id: spec.id,
+    endpoint: spec.endpoint,
+    models: [...spec.models],
+    tariffs,
+    providers,
+    timeoutMs: spec.timeoutMs,
+    maxAttemptsPerModel: spec.maxAttemptsPerModel,
+    allowModelFallback: spec.allowModelFallback,
+  };
+}
+
+export const NON_CHAT_MODEL_MANIFEST: readonly NonChatModelView[] =
+  NON_CHAT_MODEL_KINDS.map(buildNonChatModelView);

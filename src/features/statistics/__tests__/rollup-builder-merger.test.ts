@@ -414,3 +414,46 @@ test("mergeDetailedRollups & mergeSummaryRollups compute exact p50/p95, rework s
   assert.equal(emptyDetailed.economics.totalRuns, 0);
   assert.equal(emptyDetailed.economics.avgSuccessCost, null);
 });
+
+test("buildDailyRollups учитывает eval.slots (rerank + judge) раздельно в modelsJson без искажения сумм", () => {
+  const evalRerank = buildStepCostEntry({
+    totalCost: 0.004,
+    goodCost: 0.003,
+    model: "cohere/rerank-5-fast",
+    attempts: 2,
+    fallback: false,
+    durationMs: 400,
+  });
+  const evalJudge = buildStepCostEntry({
+    totalCost: 0.01,
+    goodCost: 0.01,
+    model: "deepseek/r1",
+    attempts: 1,
+    fallback: false,
+    durationMs: 5000,
+  });
+  const run = makeGeneratedRun({
+    costs: {
+      eval: buildStepCostEntry({
+        totalCost: 0.014,
+        goodCost: 0.013,
+        model: "deepseek/r1",
+        attempts: 3,
+        durationMs: 5400,
+        slots: { rerank: evalRerank, judge: evalJudge },
+      }),
+    },
+    validation: null,
+  });
+
+  const [bucket] = buildDailyRollups([run]);
+  assert.equal(bucket.totalCost, 0.014);
+  assert.equal(bucket.goodCost, 0.013);
+  assert.equal(bucket.wastedCost, 0.001);
+  assert.equal(bucket.modelsJson["cohere/rerank-5-fast"]?.cost, 0.004);
+  assert.equal(bucket.modelsJson["cohere/rerank-5-fast"]?.goodCost, 0.003);
+  assert.equal(bucket.modelsJson["cohere/rerank-5-fast"]?.wastedCost, 0.001);
+  assert.equal(bucket.modelsJson["cohere/rerank-5-fast"]?.calls, 1);
+  assert.equal(bucket.modelsJson["deepseek/r1"]?.cost, 0.01);
+  assert.equal(bucket.modelsJson["deepseek/r1"]?.calls, 1);
+});

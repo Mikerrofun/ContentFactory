@@ -1,5 +1,6 @@
 // Контракты retrieval (v6). Чистые структуры — без БД/сети.
 
+import type { StepCostEntry } from "@/shared/lib/costs";
 import type { Trace } from "../eval/types";
 
 export type ChunkType = "knowledge" | "case" | "fact" | "best" | "swipe" | "audience";
@@ -97,9 +98,17 @@ export interface Counters {
   context: number;
 }
 
+export interface RerankErrorMeta {
+  error: unknown;
+  message: string;
+  attempts: number;
+  model: string | null;
+}
+
 export interface BundleInput {
   anchorId: string;
   trace?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface BundleResult {
@@ -111,4 +120,6 @@ export interface BundleResult {
   anchor: { id: string; profile: AnchorProfile };
   proxy: ProxyMetrics;
   trace?: Trace;
+  rerankCost?: StepCostEntry;
+  rerankError?: RerankErrorMeta;
 }

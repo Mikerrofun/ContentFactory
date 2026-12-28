@@ -1,8 +1,8 @@
 import { MARKER_DB_NAMES, loadPromptFileTextFromDb } from "../../../../shared/lib/marker-dicts";
 import { config } from "../../../../config/env";
-import { RETRY_DEFAULTS, withRetry } from "../../../../shared/lib/net/with-retry";
+import { RETRY_DEFAULTS } from "../../../../shared/lib/net/with-retry";
+import { embedBatch, type EmbedRequest } from "../../../../shared/lib/embed";
 import { readChunkTree } from "../../lib/fs";
-import { embedBatch, type EmbedRequest } from "../../lib/embed";
 import {
   LLM_CONCURRENCY,
   chatJSONWithFallback,
@@ -74,6 +74,10 @@ export async function runCaseLLM(opts: CaseRunOptions): Promise<CaseRunResult> {
   }
 
   const targets = opts.probe ? rows.slice(0, opts.probe) : rows;
+  let embedCost = 0;
+  const addEmbedCost = (c: number) => {
+    if (Number.isFinite(c) && c > 0) embedCost += c;
+  };
   await mapLimit(targets, LLM_CONCURRENCY, async (row) => {
     const res = await fillOne(row, reference);
     if (!res.ok) {
@@ -85,10 +89,10 @@ export async function runCaseLLM(opts: CaseRunOptions): Promise<CaseRunResult> {
     models[res.model] = (models[res.model] ?? 0) + 1;
     if (opts.apply) {
       // Векторы фактов считаем здесь же (тот же embed-клиент, ключ OPENROUTER_API_KEY_EMBEDING).
-      const factEmbeddings = await withRetry(() => embedBatch(res.value.facts, EMBED_REQ));
+      const emb = await embedBatch(res.value.facts, EMBED_REQ, { onCost: addEmbedCost });
       await updateCaseFields(
         row.id,
-        { ...res.value, factEmbeddings },
+        { ...res.value, factEmbeddings: emb.vectors },
         { model: res.model, version: LLM_PROMPT_VERSION },
       );
       patchCaseJson(row.id, res.value);
@@ -96,6 +100,10 @@ export async function runCaseLLM(opts: CaseRunOptions): Promise<CaseRunResult> {
     result.filled += 1;
     console.log(`[llm:case] ${row.id} → facts=${res.value.facts.length} fearClosed=${JSON.stringify(res.value.fearClosed)} (${res.model})`);
   });
+
+  if (opts.apply) {
+    console.log(`[llm:case] итого embeddings cost=$${embedCost.toFixed(6)}`);
+  }
 
   writeLlmReport({
     type: "case",

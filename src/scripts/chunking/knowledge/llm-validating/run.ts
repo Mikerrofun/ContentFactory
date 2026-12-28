@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { config } from "../../../../config/env";
-import { RETRY_DEFAULTS, withRetry } from "../../../../shared/lib/net/with-retry";
+import { RETRY_DEFAULTS } from "../../../../shared/lib/net/with-retry";
+import { embedBatch, type EmbedRequest } from "../../../../shared/lib/embed";
 import { readChunkTree } from "../../lib/fs";
-import { embedBatch, type EmbedRequest } from "../../lib/embed";
 import {
   LLM_CONCURRENCY,
   chatJSONWithFallback,
@@ -75,6 +75,10 @@ export async function runKnowledgeLLM(opts: KnowledgeRunOptions): Promise<Knowle
   }
 
   const targets = opts.probe ? rows.slice(0, opts.probe) : rows;
+  let embedCost = 0;
+  const addEmbedCost = (c: number) => {
+    if (Number.isFinite(c) && c > 0) embedCost += c;
+  };
   await mapLimit(targets, LLM_CONCURRENCY, async (row) => {
     const res = await fillOne(row, reference);
     if (!res.ok) {
@@ -90,10 +94,10 @@ export async function runKnowledgeLLM(opts: KnowledgeRunOptions): Promise<Knowle
         await updateKnowledgePillars(row.id, res.value.pillars, { model: res.model, version: KNOWLEDGE_LLM_PROMPT_VERSION });
       } else {
         // Векторы фактов считаем здесь же (тот же embed-клиент, ключ OPENROUTER_API_KEY_EMBEDING).
-        const factEmbeddings = await withRetry(() => embedBatch(res.value.facts, EMBED_REQ));
+        const emb = await embedBatch(res.value.facts, EMBED_REQ, { onCost: addEmbedCost });
         await updateKnowledgeFields(
           row.id,
-          { ...res.value, factEmbeddings },
+          { ...res.value, factEmbeddings: emb.vectors },
           { model: res.model, version: KNOWLEDGE_LLM_PROMPT_VERSION },
         );
       }
@@ -101,6 +105,10 @@ export async function runKnowledgeLLM(opts: KnowledgeRunOptions): Promise<Knowle
     result.filled += 1;
     console.log(`[llm:knowledge] ${row.id} → topic=${res.value.topic ?? "—"} facts=${res.value.facts.length} pillars=${res.value.pillars.join("/")} (${res.model})`);
   });
+
+  if (opts.apply && !opts.pillarsOnly) {
+    console.log(`[llm:knowledge] итого embeddings cost=$${embedCost.toFixed(6)}`);
+  }
 
   writeLlmReport({
     type: "knowledge",

@@ -1,10 +1,5 @@
-// Типы эмбеддингов. БД/сеть не знают — чистые структуры.
-
-export interface EmbedRequest {
-  model: string;
-  inputType: string;
-  dims: number;
-}
+// Реэкспорт транспортных типов из общего клиента src/shared/lib/embed/.
+export type { EmbedBatchOptions, EmbedBatchResult, EmbedRequest, EmbedUsage } from "../../../../shared/lib/embed";
 
 export interface EmbedResult {
   chunkId: string;
