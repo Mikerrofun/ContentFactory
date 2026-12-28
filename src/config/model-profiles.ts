@@ -443,11 +443,13 @@ export interface NonChatModelSpec {
 
 const EMBEDDING_MODEL_ID = "qwen/qwen3-embedding-8b";
 const RERANK_MODEL_ID = "cohere/rerank-5-fast";
+const RERANK_FALLBACK_MODEL_ID = "cohere/rerank-5-pro";
 
 // Тарифы и провайдеры сверены smoke-запросом и GET /models/.../endpoints OpenRouter (28.12.2026):
 // - qwen/qwen3-embedding-8b: primeintellect/bf16 и deepinfra/us — $0.01/1M prompt tok;
 //   siliconflow/fp8 ($0.04/1M) намеренно исключён через allow_fallbacks: false.
 // - cohere/rerank-5-fast: cohere — $0.02/1M total tok (единственный endpoint в OpenRouter).
+// - cohere/rerank-5-pro: cohere — $0.05/1M total tok (единственный endpoint в OpenRouter, fallback).
 export const NON_CHAT_MODELS: Record<NonChatModelKind, NonChatModelSpec> = {
   embedding: {
     id: "embedding",
@@ -472,11 +474,15 @@ export const NON_CHAT_MODELS: Record<NonChatModelKind, NonChatModelSpec> = {
     apiKeyEnv: "OPENROUTER_API_KEY",
     baseUrlEnv: "OPENROUTER_BASE_URL",
     defaultBaseUrl: "https://openrouter.ai/api/v1",
-    models: [RERANK_MODEL_ID],
+    models: [RERANK_MODEL_ID, RERANK_FALLBACK_MODEL_ID],
     modelsMeta: {
       [RERANK_MODEL_ID]: {
         provider: { order: ["cohere"], allow_fallbacks: false },
         pricing: { inputPricePerMTok: 0.02, outputPricePerMTok: 0 },
+      },
+      [RERANK_FALLBACK_MODEL_ID]: {
+        provider: { order: ["cohere"], allow_fallbacks: false },
+        pricing: { inputPricePerMTok: 0.05, outputPricePerMTok: 0 },
       },
     },
     timeoutMs: 30_000,

@@ -245,6 +245,24 @@ test("rerank transport: usage.total_tokens fallback и вызов onCost до п
     /пустой results/,
   );
   assert.deepEqual(costs, [0.0007]);
+
+  // Даже если OpenRouter вернул внутренний алиас (rerank-v5.0-fast), наружу уходит канонический ID запроса.
+  const ok = await rerank({
+    query: "q",
+    documents: ["d"],
+    model: "cohere/rerank-5-fast",
+    apiKey: "test-key",
+    fetchFn: async () =>
+      new Response(
+        JSON.stringify({
+          model: "rerank-v5.0-fast",
+          results: [{ index: 0, relevance_score: 0.7 }],
+          usage: { total_tokens: 100, cost: 0.000002 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+  });
+  assert.equal(ok.model, "cohere/rerank-5-fast");
 });
 
 // П.6: право вето — ниже RERANK_MIN_SCORE выбрасываем ядро, без backfill; best/swipe/fact/audience не трогаем

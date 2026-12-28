@@ -124,6 +124,8 @@ export async function rerank(req: RerankRequest): Promise<RerankResponse> {
       throw new RetryableError("OpenRouter rerank: пустой results");
     }
 
+    // Возвращаем канонический ID модели из запроса (напр. "cohere/rerank-5-fast"), игнорируя
+    // внутренний алиас ответа OpenRouter ("rerank-v5.0-fast"), чтобы не дробить Радар моделей.
     return {
       hits: json.results.map((r) => ({ index: r.index, relevanceScore: r.relevance_score })),
       model,
