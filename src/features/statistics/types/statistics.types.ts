@@ -104,6 +104,7 @@ export interface BundleRollupBucket {
 export interface DraftAngleRollupBucket {
   wins: number;
   instruction: string;
+  byTemperature?: Record<string, number>;
 }
 
 export interface RegenerationRollupBucket {
@@ -138,6 +139,7 @@ export interface QualityRollupJson {
   eval: EvalRollupBucket;
   bundle: BundleRollupBucket;
   draftAngles: Record<string, DraftAngleRollupBucket>;
+  draftTemperatures?: Record<string, number>;
   regeneration: RegenerationRollupBucket;
   punctuation: PunctuationRollupBucket;
 }
@@ -184,8 +186,10 @@ export interface RawRollupRunInput {
     composite: number | null;
   } | null;
   draftJudge: {
+    winnerLabel?: string | null;
     winnerAngleId: string | null;
     winnerInstruction: string | null;
+    drafts?: unknown;
   } | null;
   validation: {
     verdict: Verdict | null;
@@ -527,11 +531,19 @@ export interface TopIssueItem {
   sharePct: number;
 }
 
+export interface DraftTemperatureStatItem {
+  temperature: number;
+  label: string;
+  wins: number;
+  winRatePct: number;
+}
+
 export interface DraftAngleStatItem {
   angleId: string;
   instruction: string;
   wins: number;
   winRatePct: number;
+  byTemperature: Array<{ temperature: number; wins: number }>;
 }
 
 export interface EvalQualitySummary {
@@ -598,6 +610,10 @@ export interface StatsQualityData {
     avgFinalIssues: number | null;
   };
   topIssues: TopIssueItem[];
+  draftTemperatures: {
+    totalWins: number;
+    items: DraftTemperatureStatItem[];
+  };
   draftAngles: {
     totalWins: number;
     items: DraftAngleStatItem[];

@@ -21,7 +21,7 @@ import type {
   StepRollupBucket,
   StepsRollupJson,
 } from "../types/statistics.types";
-import { extractNormalizedIssueCodes, parseUtcDateKey, toUtcDateKey } from "./markers";
+import { extractNormalizedIssueCodes, parseUtcDateKey, roundNum, toUtcDateKey } from "./markers";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -98,6 +98,7 @@ function createEmptyQualityJson(): QualityRollupJson {
     },
     bundle: { count: 0, truncatedCount: 0 },
     draftAngles: {},
+    draftTemperatures: {},
     regeneration: {
       done: 0,
       skipped: 0,
@@ -370,6 +371,42 @@ function parseSummaryMeta(rawSummary: unknown): {
   };
 }
 
+function resolveWinningDraftMeta(
+  dj: NonNullable<RawRollupRunInput["draftJudge"]>,
+): {
+  angleId: string | null;
+  instruction: string;
+  temperatureKey: string | null;
+} {
+  const drafts = Array.isArray(dj.drafts) ? dj.drafts.filter(isRecord) : [];
+  const winLabel = typeof dj.winnerLabel === "string" ? dj.winnerLabel.trim() : "";
+  const winAngleId = typeof dj.winnerAngleId === "string" ? dj.winnerAngleId.trim() : "";
+
+  const matched =
+    (winLabel ? drafts.find((d) => typeof d.label === "string" && d.label.trim() === winLabel) : undefined) ??
+    (winAngleId ? drafts.find((d) => typeof d.angleId === "string" && d.angleId.trim() === winAngleId) : undefined);
+
+  const angleId =
+    winAngleId ||
+    (matched && typeof matched.angleId === "string" && matched.angleId.trim()
+      ? matched.angleId.trim()
+      : null);
+
+  const instruction =
+    (typeof dj.winnerInstruction === "string" && dj.winnerInstruction.trim()
+      ? dj.winnerInstruction
+      : matched && typeof matched.instruction === "string"
+        ? matched.instruction
+        : "") ?? "";
+
+  const rawTemp = matched && typeof matched.temperature === "number" && Number.isFinite(matched.temperature)
+    ? matched.temperature
+    : null;
+  const temperatureKey = rawTemp !== null ? String(roundNum(rawTemp, 2)) : null;
+
+  return { angleId, instruction, temperatureKey };
+}
+
 export function buildDailyRollups(runs: readonly RawRollupRunInput[]): BuiltDailyRollup[] {
   const buckets = new Map<string, BuiltDailyRollup>();
 
@@ -582,19 +619,30 @@ export function buildDailyRollups(runs: readonly RawRollupRunInput[]): BuiltDail
       }
     }
 
-    if (run.draftJudge?.winnerAngleId) {
-      const angleId = run.draftJudge.winnerAngleId;
-      const existing = q.draftAngles[angleId];
-      if (existing) {
-        existing.wins += 1;
-        if (!existing.instruction && run.draftJudge.winnerInstruction) {
-          existing.instruction = run.draftJudge.winnerInstruction;
+    if (run.draftJudge) {
+      const { angleId, instruction, temperatureKey } = resolveWinningDraftMeta(run.draftJudge);
+      if (temperatureKey) {
+        const tempBucket = q.draftTemperatures ?? (q.draftTemperatures = {});
+        tempBucket[temperatureKey] = (tempBucket[temperatureKey] ?? 0) + 1;
+      }
+      if (angleId) {
+        const existing = q.draftAngles[angleId];
+        if (existing) {
+          existing.wins += 1;
+          if (!existing.instruction && instruction) {
+            existing.instruction = instruction;
+          }
+          if (temperatureKey) {
+            const byTemp = existing.byTemperature ?? (existing.byTemperature = {});
+            byTemp[temperatureKey] = (byTemp[temperatureKey] ?? 0) + 1;
+          }
+        } else {
+          q.draftAngles[angleId] = {
+            wins: 1,
+            instruction,
+            ...(temperatureKey ? { byTemperature: { [temperatureKey]: 1 } } : {}),
+          };
         }
-      } else {
-        q.draftAngles[angleId] = {
-          wins: 1,
-          instruction: run.draftJudge.winnerInstruction ?? "",
-        };
       }
     }
 

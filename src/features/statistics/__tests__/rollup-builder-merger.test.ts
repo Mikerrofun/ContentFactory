@@ -56,8 +56,14 @@ function makeGeneratedRun(overrides: Partial<RawRollupRunInput> = {}): RawRollup
       composite: 2.5,
     },
     draftJudge: {
+      winnerLabel: "2",
       winnerAngleId: "facts",
       winnerInstruction: "Опирайся на проверяемые факты и цифры кейса",
+      drafts: [
+        { label: "1", temperature: 0.75, angleId: "story", instruction: "История" },
+        { label: "2", temperature: 0.9, angleId: "facts", instruction: "Опирайся на проверяемые факты и цифры кейса" },
+        { label: "3", temperature: 1.05, angleId: "contrast", instruction: "Контраст" },
+      ],
     },
     validation: {
       verdict: "pass",
@@ -319,6 +325,8 @@ test("buildDailyRollups builds exact cost triples, splits x2 models, separates p
   assert.equal(b.qualityJson.checkers.groundedness.issuesTotal, 2);
   assert.equal(b.qualityJson.draftAngles.facts.wins, 1);
   assert.equal(b.qualityJson.draftAngles.facts.instruction, "Опирайся на проверяемые факты и цифры кейса");
+  assert.equal(b.qualityJson.draftAngles.facts.byTemperature?.["0.9"], 1);
+  assert.equal(b.qualityJson.draftTemperatures?.["0.9"], 1);
   assert.equal(b.promptConfigsJson.aabbcc112233.runs, 3);
   assert.equal(b.promptConfigsJson.aabbcc112233.sampleRunId, "run_zombie_1");
 });
@@ -326,7 +334,22 @@ test("buildDailyRollups builds exact cost triples, splits x2 models, separates p
 test("mergeDetailedRollups & mergeSummaryRollups compute exact p50/p95, rework split, profile radar, and safe empty state", () => {
   const day1 = buildDailyRollups([
     makeGeneratedRun({ id: "r1", source: "cron", modelProfile: "base", durationMs: 100_000 }),
-    makeGeneratedRun({ id: "r2", source: "dev", modelProfile: "gemini", durationMs: 200_000, createdAt: new Date("2026-12-26T12:00:00.000Z") }),
+    makeGeneratedRun({
+      id: "r2",
+      source: "dev",
+      modelProfile: "gemini",
+      durationMs: 200_000,
+      createdAt: new Date("2026-12-26T12:00:00.000Z"),
+      draftJudge: {
+        winnerLabel: "1",
+        winnerAngleId: "facts",
+        winnerInstruction: "Опирайся на проверяемые факты и цифры кейса",
+        drafts: [
+          { label: "1", temperature: 0.75, angleId: "facts", instruction: "Опирайся на проверяемые факты и цифры кейса" },
+          { label: "2", temperature: 0.9, angleId: "story", instruction: "История" },
+        ],
+      },
+    }),
   ]);
   const day2 = buildDailyRollups([
     makeGeneratedRun({ id: "r3", source: "cron", modelProfile: "base", durationMs: 300_000, createdAt: new Date("2026-12-27T10:00:00.000Z") }),
@@ -338,6 +361,7 @@ test("mergeDetailedRollups & mergeSummaryRollups compute exact p50/p95, rework s
       durationMs: 400_000,
       createdAt: new Date("2026-12-27T11:00:00.000Z"),
       validation: null,
+      draftJudge: null,
     }),
   ]);
 
@@ -365,6 +389,15 @@ test("mergeDetailedRollups & mergeSummaryRollups compute exact p50/p95, rework s
   assert.ok(detailed.modelRadar.byProfile.base.length > 0);
   assert.ok(detailed.modelRadar.byProfile.gemini.length > 0);
   assert.equal(detailed.quality.draftAngles.items[0].winRatePct, 100);
+  assert.equal(detailed.quality.draftTemperatures.totalWins, 3);
+  assert.equal(detailed.quality.draftTemperatures.items[0].temperature, 0.9);
+  assert.equal(detailed.quality.draftTemperatures.items[0].wins, 2);
+  assert.equal(detailed.quality.draftTemperatures.items[1].temperature, 0.75);
+  assert.equal(detailed.quality.draftTemperatures.items[1].wins, 1);
+  assert.deepEqual(detailed.quality.draftAngles.items[0].byTemperature, [
+    { temperature: 0.9, wins: 2 },
+    { temperature: 0.75, wins: 1 },
+  ]);
 
   const summary = mergeSummaryRollups(rows, "7d");
   assert.equal(summary.totalRuns, 4);

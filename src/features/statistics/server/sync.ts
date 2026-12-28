@@ -147,8 +147,10 @@ async function fetchTerminalRunsForRollup(dirtyDateKeys: string[] | null): Promi
         select: {
           draftJudge: {
             select: {
+              winnerLabel: true,
               winnerAngleId: true,
               winnerInstruction: true,
+              drafts: true,
             },
           },
         },
@@ -202,7 +204,26 @@ async function fetchTerminalRunsForRollup(dirtyDateKeys: string[] | null): Promi
     promptConfigHash: r.promptConfigHash,
     bundle: r.bundle,
     eval: r.eval,
-    draftJudge: r.post?.draftJudge ?? null,
+    draftJudge: r.post?.draftJudge
+      ? {
+          winnerLabel: r.post.draftJudge.winnerLabel,
+          winnerAngleId: r.post.draftJudge.winnerAngleId,
+          winnerInstruction: r.post.draftJudge.winnerInstruction,
+          // Отбрасываем тяжёлые тексты черновиков — в роллапе нужны только метаданные (label/temperature/angleId).
+          drafts: Array.isArray(r.post.draftJudge.drafts)
+            ? r.post.draftJudge.drafts.map((d) => {
+                if (typeof d !== "object" || d === null || Array.isArray(d)) return null;
+                const rec = d as Record<string, unknown>;
+                return {
+                  label: typeof rec.label === "string" ? rec.label : null,
+                  temperature: typeof rec.temperature === "number" ? rec.temperature : null,
+                  angleId: typeof rec.angleId === "string" ? rec.angleId : null,
+                  instruction: typeof rec.instruction === "string" ? rec.instruction : null,
+                };
+              })
+            : null,
+        }
+      : null,
     validation: r.validations[0] ?? null,
     regeneration: r.regenerations[0] ?? null,
     punctuation: r.punctuations[0] ?? null,

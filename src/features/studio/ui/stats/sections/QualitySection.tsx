@@ -270,52 +270,119 @@ export function QualitySection({
         </StudioCard>
       </div>
 
-      {/* % побед инструкций DraftJudge + EvalRun + бандлы */}
+      {/* % побед температуры и инструкций DraftJudge + EvalRun + бандлы */}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
-            title="Победы инструкций черновиков (DraftJudge)"
-            subtitle={`Всего выборов судьи: ${quality.draftAngles.totalWins}`}
+            title="Победы драфтов (DraftJudge): температура и инструкции"
+            subtitle={`Всего выборов судьи: ${Math.max(quality.draftAngles.totalWins, quality.draftTemperatures?.totalWins ?? 0)}`}
           />
-          <div className="flex-1 p-4">
-            {quality.draftAngles.items.length === 0 ? (
+          <div className="flex-1 space-y-4 p-4">
+            {quality.draftAngles.items.length === 0 &&
+            (quality.draftTemperatures?.items.length ?? 0) === 0 ? (
               <div className="flex h-[180px] items-center justify-center rounded-xl border border-dashed border-line bg-surface-2/40 text-xs text-ink-3">
                 Нет данных DraftJudge за выбранный период
               </div>
             ) : (
-              <ul className="space-y-3">
-                {quality.draftAngles.items.map((angle) => (
-                  <li
-                    key={angle.angleId}
-                    className="rounded-xl border border-line bg-surface-2/40 p-3"
-                  >
-                    <div className="flex items-baseline justify-between gap-3">
-                      <span className="font-mono text-xs font-semibold text-ink">
-                        {angle.angleId}
-                      </span>
-                      <span className="shrink-0 text-xs tabular-nums">
-                        <strong className="font-semibold text-primary">
-                          {formatPct(angle.winRatePct, 1)}
-                        </strong>
-                        <span className="ml-1.5 text-ink-3">({angle.wins} побед)</span>
-                      </span>
+              <>
+                {quality.draftTemperatures && quality.draftTemperatures.items.length > 0 ? (
+                  <div>
+                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.11em] text-ink-3">
+                      Победы по температуре
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {quality.draftTemperatures.items.map((item, idx) => {
+                        const isLeader = idx === 0 && item.wins > 0;
+                        return (
+                          <div
+                            key={item.temperature}
+                            className={`rounded-xl border p-2.5 ${
+                              isLeader
+                                ? "border-primary/40 bg-primary-softer/55"
+                                : "border-line bg-surface-2/40"
+                            }`}
+                          >
+                            <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
+                              <span className="font-mono font-semibold text-ink">{item.label}</span>
+                              <span className="shrink-0">
+                                <strong
+                                  className={`font-semibold ${isLeader ? "text-primary" : "text-ink"}`}
+                                >
+                                  {formatPct(item.winRatePct, 1)}
+                                </strong>
+                                <span className="ml-1 text-[11px] text-ink-3">({item.wins}×)</span>
+                              </span>
+                            </div>
+                            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface">
+                              <motion.div
+                                initial={{ width: 0 }}
+                                animate={{ width: `${Math.min(100, item.winRatePct)}%` }}
+                                transition={{ duration: 0.4, ease: "easeOut" }}
+                                className={`h-full rounded-full ${isLeader ? "bg-primary" : "bg-info"}`}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
-                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface">
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: `${Math.min(100, angle.winRatePct)}%` }}
-                        transition={{ duration: 0.42, ease: "easeOut" }}
-                        className="h-full rounded-full bg-primary"
-                      />
-                    </div>
-                    {angle.instruction ? (
-                      <p className="mt-2 text-[11px] leading-relaxed text-ink-2">
-                        {angle.instruction}
-                      </p>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
+                  </div>
+                ) : null}
+
+                {quality.draftAngles.items.length > 0 ? (
+                  <div>
+                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.11em] text-ink-3">
+                      Победы по инструкциям (углам)
+                    </p>
+                    <ul className="space-y-2.5">
+                      {quality.draftAngles.items.map((angle) => (
+                        <li
+                          key={angle.angleId}
+                          className="rounded-xl border border-line bg-surface-2/40 p-3"
+                        >
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono text-xs font-semibold text-ink">
+                                {angle.angleId}
+                              </span>
+                              {angle.byTemperature && angle.byTemperature.length > 0 ? (
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {angle.byTemperature.map((t) => (
+                                    <span
+                                      key={t.temperature}
+                                      className="rounded-full bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink-2 ring-1 ring-line tabular-nums"
+                                    >
+                                      t={t.temperature} · {t.wins}×
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </div>
+                            <span className="shrink-0 text-xs tabular-nums">
+                              <strong className="font-semibold text-primary">
+                                {formatPct(angle.winRatePct, 1)}
+                              </strong>
+                              <span className="ml-1.5 text-ink-3">({angle.wins} побед)</span>
+                            </span>
+                          </div>
+                          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface">
+                            <motion.div
+                              initial={{ width: 0 }}
+                              animate={{ width: `${Math.min(100, angle.winRatePct)}%` }}
+                              transition={{ duration: 0.42, ease: "easeOut" }}
+                              className="h-full rounded-full bg-primary"
+                            />
+                          </div>
+                          {angle.instruction ? (
+                            <p className="mt-2 text-[11px] leading-relaxed text-ink-2">
+                              {angle.instruction}
+                            </p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </>
             )}
           </div>
         </StudioCard>

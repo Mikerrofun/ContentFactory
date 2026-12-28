@@ -21,6 +21,7 @@ import type {
   CheckerRollupBucket,
   ContourComparisonItem,
   DraftAngleStatItem,
+  DraftTemperatureStatItem,
   ErrorCodeBreakdownItem,
   ErrorsRollupJson,
   ErrorStepMatrixItem,
@@ -374,7 +375,11 @@ export function mergeDetailedRollups(
     compositeSum: 0,
   };
   const bundleAcc = { count: 0, truncatedCount: 0 };
-  const draftAnglesMap = new Map<string, { wins: number; instruction: string }>();
+  const draftTemperaturesMap = new Map<string, number>();
+  const draftAnglesMap = new Map<
+    string,
+    { wins: number; instruction: string; byTemperature: Map<string, number> }
+  >();
   const regenAcc = {
     done: 0,
     skipped: 0,
@@ -544,17 +549,34 @@ export function mergeDetailedRollups(
       bundleAcc.truncatedCount += asNum(qRaw.bundle.truncatedCount);
     }
 
+    if (isRecord(qRaw.draftTemperatures)) {
+      for (const [tempKey, cnt] of Object.entries(qRaw.draftTemperatures)) {
+        const val = asNum(cnt);
+        if (val > 0) {
+          draftTemperaturesMap.set(tempKey, (draftTemperaturesMap.get(tempKey) ?? 0) + val);
+        }
+      }
+    }
+
     if (isRecord(qRaw.draftAngles)) {
       for (const [angleId, rawAngle] of Object.entries(qRaw.draftAngles)) {
         if (!isRecord(rawAngle)) continue;
         const wins = asNum(rawAngle.wins);
         const instruction = typeof rawAngle.instruction === "string" ? rawAngle.instruction : "";
-        const prev = draftAnglesMap.get(angleId);
-        if (prev) {
-          prev.wins += wins;
-          if (!prev.instruction && instruction) prev.instruction = instruction;
-        } else {
-          draftAnglesMap.set(angleId, { wins, instruction });
+        let entry = draftAnglesMap.get(angleId);
+        if (!entry) {
+          entry = { wins: 0, instruction, byTemperature: new Map() };
+          draftAnglesMap.set(angleId, entry);
+        }
+        entry.wins += wins;
+        if (!entry.instruction && instruction) entry.instruction = instruction;
+        if (isRecord(rawAngle.byTemperature)) {
+          for (const [tempKey, cnt] of Object.entries(rawAngle.byTemperature)) {
+            const val = asNum(cnt);
+            if (val > 0) {
+              entry.byTemperature.set(tempKey, (entry.byTemperature.get(tempKey) ?? 0) + val);
+            }
+          }
         }
       }
     }
@@ -846,6 +868,20 @@ export function mergeDetailedRollups(
       sharePct: safePct(count, totalTopIssuesCount, 1),
     }));
 
+  const totalTemperatureWins = [...draftTemperaturesMap.values()].reduce((s, w) => s + w, 0);
+  const draftTemperatureItems: DraftTemperatureStatItem[] = [...draftTemperaturesMap.entries()]
+    .map(([tempKey, wins]) => {
+      const parsed = Number.parseFloat(tempKey);
+      const temperature = Number.isFinite(parsed) ? parsed : 0;
+      return {
+        temperature,
+        label: `t = ${tempKey}`,
+        wins,
+        winRatePct: safePct(wins, totalTemperatureWins, 1),
+      };
+    })
+    .sort((a, b) => b.wins - a.wins || a.temperature - b.temperature);
+
   const totalAngleWins = [...draftAnglesMap.values()].reduce((s, a) => s + a.wins, 0);
   const draftAngleItems: DraftAngleStatItem[] = [...draftAnglesMap.entries()]
     .map(([angleId, data]) => ({
@@ -853,6 +889,13 @@ export function mergeDetailedRollups(
       instruction: data.instruction,
       wins: data.wins,
       winRatePct: safePct(data.wins, totalAngleWins, 1),
+      byTemperature: [...data.byTemperature.entries()]
+        .map(([tempKey, wins]) => ({
+          temperature: Number.parseFloat(tempKey),
+          wins,
+        }))
+        .filter((item) => Number.isFinite(item.temperature) && item.wins > 0)
+        .sort((a, b) => b.wins - a.wins || a.temperature - b.temperature),
     }))
     .sort((a, b) => b.wins - a.wins);
 
@@ -921,6 +964,10 @@ export function mergeDetailedRollups(
       avgFinalIssues: synth.runs > 0 ? roundNum(synth.finalIssuesSum / synth.runs, 1) : null,
     },
     topIssues,
+    draftTemperatures: {
+      totalWins: totalTemperatureWins,
+      items: draftTemperatureItems,
+    },
     draftAngles: {
       totalWins: totalAngleWins,
       items: draftAngleItems,

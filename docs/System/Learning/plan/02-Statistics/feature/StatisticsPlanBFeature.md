@@ -45,7 +45,7 @@ Statistics Subsystem (2B)
 │
 ├── [2] Domain & Server Layer (src/features/statistics/)
 │   ├── config/
-│   │   ├── statistics.config.ts  — ROLLUP_SCHEMA_VERSION=2, пороги, регулярки M/C, подписи этапов/пилларов
+│   │   ├── statistics.config.ts  — ROLLUP_SCHEMA_VERSION=3, пороги, регулярки M/C, подписи этапов/пилларов
 │   │   └── issue-markers.ts      — клиент-безопасный справочник M01..M22, C01..C08, checker:severity + describeIssueCode()
 │   ├── types/statistics.types.ts — все серверные контракты (роллапы, дашборд, реестр, prompt-compare)
 │   ├── lib/
@@ -148,13 +148,13 @@ erDiagram
 | Таблица | Зернистость | Поля и индексы |
 |---|---|---|
 | **`StatsDailyRollup`** | 1 строка на встретившуюся комбинацию `(bucketDate UTC, source, modelProfile, pillar)` | `@@unique([bucketDate, source, modelProfile, pillar])`, `@@index([source, bucketDate])`, `@@index([bucketDate])`. Скаляры: `totalRuns`, `generatedRuns`, `failedRuns`, `zombieRuns`; `totalCost`, `goodCost`, `wastedCost`, `failedRunCost`, `retryWasteCost`, `reworkCost`; `durationSumMs`, `durationCount`, `durationsMs`. 6 JSON-агрегатов: `stepsJson`, `modelsJson`, `pipelineErrorsJson`, `validationErrorsJson`, `qualityJson`, `promptConfigsJson`. |
-| **`StatsSyncState`** | Всегда 1 строка (`id = "global"`) | `rollupSchemaVersion` (`2`), `syncToken`, `lastSyncedAt`, Watermark (`lastRunId`, `lastTerminalUpdatedAt`, `terminalRunsCount`), `chunksFingerprint`, `revisionsFingerprint`. |
+| **`StatsSyncState`** | Всегда 1 строка (`id = "global"`) | `rollupSchemaVersion` (`3`), `syncToken`, `lastSyncedAt`, Watermark (`lastRunId`, `lastTerminalUpdatedAt`, `terminalRunsCount`), `chunksFingerprint`, `revisionsFingerprint`. |
 
 ### 4.2. Ленивая синхронизация (`sync.ts`, `snapshots.ts`)
 
 `updateStatistics({ forceRebuild })` работает вне `runPipeline` и проверяет **3 лёгких маркера свежести** (параллельно в `Promise.all` после `maybeSweepStaleRuns()`):
 
-1. **Прогоны (`PipelineRun` со статусом `generated | failed`):** строгое равенство тройки `(lastRunId, terminalRunsCount, lastTerminalUpdatedAt)` и `rollupSchemaVersion === ROLLUP_SCHEMA_VERSION` (`2`). Активные прогоны (`pending | retrieved | evaluated`) в Watermark не попадают и возвращаются отдельно в `activeRunsBySource`.
+1. **Прогоны (`PipelineRun` со статусом `generated | failed`):** строгое равенство тройки `(lastRunId, terminalRunsCount, lastTerminalUpdatedAt)` и `rollupSchemaVersion === ROLLUP_SCHEMA_VERSION` (`3`). Активные прогоны (`pending | retrieved | evaluated`) в Watermark не попадают и возвращаются отдельно в `activeRunsBySource`.
 2. **База чанков (`Chunk`):** 1 агрегатный SQL (`COUNT(*)`, `SUM("useCount")`, округлённый `SUM(depletion)`, `MAX("lastUsedAt")`, число `isHumanFinal = true`, число активных cooldown `"cooldownUntil" IS NOT NULL AND "cooldownUntil" > now()`).
 3. **Ревизии промптов (`PromptRevision`):** 1 агрегатный SQL (`COUNT(*)`, `MAX("createdAt")`, суммарная длина `switchEvents`).
 
@@ -206,7 +206,7 @@ erDiagram
 - **Подробные режимы (`Cron`, `Dev`):**
   1. `#economics` (`EconomicsSection`): Hero-карточка + 4 KPI-плитки; Donut + ранжированный рейтинг этапов `#1..#8` / `#1..#7` в центах и `$` (`AnimatePresence`); плотная карточка потерь с 2-сегментным блоком `Rework` (`Validation` + `Regeneration`) и сопоставлением чистой vs эффективной цены на 1 пост; комбинированный тренд `SpendTrendChart` с вертикальными маркерами `PromptRevision`.
   2. `#reliability` (`ReliabilitySection`, `ModelRadarSection`): воронка статусов, 2 раздельных блока ошибок (`PipelineRun` vs `ValidationRun`) с `ErrorCodesBarChart` и матрицей «Шаг × Код», `ModelRadarSection` с клиентским свитчером профилей, карточки `Regeneration` и `Punctuation`, лента последних 10 ошибок (переход в `/dev` только для роли `dev`).
-  3. `#quality` (`QualitySection`, `PromptCompareSection`): Donut общих вердиктов + `PillarVerdictsChart` (100% по 4 пилларам), `CheckersPairedChart` (score × `agreedByBoth %`) + статистика синтезатора, аналитический рейтинг «Топ-10 маркеров и проблем» на базе `describeIssueCode()` со сводкой по 5 категориям, рейтинг побед `DraftJudge` с текстами `winnerInstruction`, 4 шкалы `EvalRun` + `truncated %`, сравнительная таблица профилей и таблица `promptConfigHash` с раскрываемым `diffFromPrev`.
+  3. `#quality` (`QualitySection`, `PromptCompareSection`): Donut общих вердиктов + `PillarVerdictsChart` (100% по 4 пилларам), `CheckersPairedChart` (score × `agreedByBoth %`) + статистика синтезатора, аналитический рейтинг «Топ-10 маркеров и проблем» на базе `describeIssueCode()` со сводкой по 5 категориям, карточка `DraftJudge` (рейтинг побед по температуре `t = 0.75 / 0.9 / 1.05` + победы по инструкциям/углам с бейджами температур `byTemperature` и полным текстом `winnerInstruction`), 4 шкалы `EvalRun` + `truncated %`, сравнительная таблица профилей и таблица `promptConfigHash` с раскрываемым `diffFromPrev`.
   4. `#inventory` (`InventorySection`): 6 типов чанков (`best` с разбивкой базовые + `human`), Runway по 4 пилларам, топ-10 изношенных чанков ядра. Остаётся видимой даже при `isEmpty === true`.
   5. `#runs` (`RunsRegistrySection`): поиск, `StudioSelect` для статуса и кода ошибки (`ERROR_CATALOG`), фильтр-чип `promptConfigHash`, таблица прогонов с анимированной модалкой предпросмотра (`Escape` / клик по фону) и ссылками `Dev`/`Diff` для роли `dev`.
   6. `#learning` (`ReservedSection`): зарезервированные слоты для Этапов 3–6.

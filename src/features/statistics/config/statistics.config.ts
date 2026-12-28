@@ -3,7 +3,7 @@ import type { PipelineCostStep, ValidationCostStep } from "@/shared/lib/costs";
 import type { PostType } from "@/generated/prisma/client";
 
 // Инкремент форсирует автоматический полный rebuild всех StatsDailyRollup.
-export const ROLLUP_SCHEMA_VERSION = 2;
+export const ROLLUP_SCHEMA_VERSION = 3;
 
 export const STATS_SYNC_GLOBAL_ID = "global";
 
