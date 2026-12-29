@@ -1,4 +1,4 @@
-> **Статус: НЕ РЕАЛИЗОВАНО (подготовительный план ДО Этапа 3 `Depletion`, обновлён 28.12.2026).**
+> **Статус: РЕАЛИЗОВАНО (28.12.2026; подготовительный план ДО Этапа 3 `Depletion`; актуальное описание — [EmbeddingCostsReconFeature.md](./feature/EmbeddingCostsReconFeature.md)).**
 > **Граница плана:** этот план относится **строго к изменениям до `Depletion`** — централизация не-чат моделей (`embedding` и `rerank`) в едином конфиге, вынос клиента эмбеддингов в `src/shared/lib/embed/`, таймауты (`timeoutMs` + `signal`) и fallback-транспорт, учёт стоимости `rerank` и его ошибок деградации в существующем контуре (`retrieval`, `PipelineRun.costs.eval`, `PipelineRun.stepErrors`, `statistics`, `chunking`). Всё, что касается `DepletionRun`, расчёта износа и `ChunkDepletionLedger`, живёт отдельно в [DepletionPlan.md](./DepletionPlan.md).
 
 ---
