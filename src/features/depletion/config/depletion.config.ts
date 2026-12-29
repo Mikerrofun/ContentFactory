@@ -1,4 +1,5 @@
 // Все пороги, коэффициенты, тиры cooldown и пути к промптам контура Depletion (Этап 3).
+import type { CoreType } from "@/features/retrieval/types/retrieval.types";
 import type { CooldownTier, DepletionThresholdsSnapshot, FactUsageLevel } from "../types/depletion.types";
 
 export const DEPLETION_MODEL_CASE = "depletion_facts" as const;
@@ -7,11 +8,12 @@ export const DEPLETION_TEMPERATURE = 0;
 export const POST_FACTS_MIN = 5;
 export const POST_FACTS_MAX = 12;
 
-export const W_FACT = 0.7;
-export const W_BODY = 0.3;
+// Калибровочная гипотеза V2 против V1 (0.70 / 0.30): проверяется на аудите V2.
+export const W_FACT = 0.75;
+export const W_BODY = 0.25;
 
-// Порог шума стартово выключен (0), чтобы на калибровке в чекер проходили все пары.
-export const DEPLETION_PREFILTER_TAU = 0;
+// Префильтр шума включён по итогам калибровочного аудита V1.
+export const DEPLETION_PREFILTER_TAU = 0.5;
 export const MAX_CHECKER_CANDIDATES = 25;
 
 export const FACT_LEVEL_WEIGHTS: Readonly<Record<FactUsageLevel, number>> = {
@@ -24,7 +26,15 @@ export const PRESENCE_PENALTY_STEP = 0.03;
 // Потолок ограничивает только штраф донора за накопленные bundleHits (не factsRatio и не bodyBonus).
 export const DONOR_PRESENCE_PENALTY_CAP = 0.35;
 
-export const BODY_HIGH_TAU = 0.78;
+export const BODY_HIGH_TAU_BY_TYPE: Readonly<Record<CoreType, number>> = {
+  knowledge: 0.78,
+  case: 0.84,
+};
+
+export function getBodyHighTau(type: CoreType): number {
+  return BODY_HIGH_TAU_BY_TYPE[type];
+}
+
 export const BODY_HIGH_BONUS = 0.1;
 
 export interface CooldownTierRule {
@@ -43,7 +53,7 @@ export const COOLDOWN_TIER_DAYS: Readonly<Record<CooldownTier, number>> = {
 
 // Порядок от старшего к младшему для однозначного выбора по plannedDelta.
 export const COOLDOWN_TIERS: readonly CooldownTierRule[] = [
-  { tier: "high", minDelta: 0.4, days: COOLDOWN_TIER_DAYS.high },
+  { tier: "high", minDelta: 0.5, days: COOLDOWN_TIER_DAYS.high },
   { tier: "medium", minDelta: 0.3, days: COOLDOWN_TIER_DAYS.medium },
   { tier: "soft", minDelta: 0.18, days: COOLDOWN_TIER_DAYS.soft },
   { tier: "none", minDelta: 0, days: COOLDOWN_TIER_DAYS.none },
@@ -71,7 +81,7 @@ export function buildThresholdsSnapshot(): DepletionThresholdsSnapshot {
     factLevelWeights: { ...FACT_LEVEL_WEIGHTS },
     presencePenaltyStep: PRESENCE_PENALTY_STEP,
     donorPresencePenaltyCap: DONOR_PRESENCE_PENALTY_CAP,
-    bodyHighTau: BODY_HIGH_TAU,
+    bodyHighTauByType: { ...BODY_HIGH_TAU_BY_TYPE },
     bodyHighBonus: BODY_HIGH_BONUS,
     cooldownTiers: COOLDOWN_TIERS.map((r) => ({ ...r })),
     spiceCooldownTier: SPICE_COOLDOWN_TIER,

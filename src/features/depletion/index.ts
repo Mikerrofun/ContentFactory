@@ -9,6 +9,7 @@ import { parseFactEmbeddings, parseVector, strArray } from "@/shared/lib/parse";
 import { createStepError, type DepletionErrorStep, type DepletionStepError } from "@/shared/lib/step-errors";
 import { buildThresholdsSnapshot } from "./config/depletion.config";
 import {
+  buildCaseEntityPassport,
   buildCoreDepletionPlan,
   buildSpiceDepletionPlan,
   scoreCoreFactCandidates,
@@ -32,6 +33,7 @@ import type {
 interface ChunkDbRow {
   id: string;
   type: string;
+  text: string | null;
   facts: unknown;
   factEmbeddings: unknown;
   chunkEmbeddingText: string | null;
@@ -101,6 +103,7 @@ async function loadBundleChunksFromDb(ids: readonly string[]): Promise<ChunkDbRo
   return prisma.$queryRaw<ChunkDbRow[]>`
     SELECT id,
            type::text AS type,
+           CASE WHEN type = 'case' THEN text ELSE NULL END AS text,
            facts,
            "factEmbeddings"::text AS "factEmbeddings",
            "chunkEmbedding"::text AS "chunkEmbeddingText",
@@ -132,15 +135,17 @@ export async function runDepletionAnalysis(
     // Реальный тип чанка всегда берётся из таблицы Chunk: в RetrievalBundle.chunks у якоря записан type="anchor".
     if (row.type === "case" || row.type === "knowledge") {
       const bundleRole = roleById.get(row.id);
+      const facts = strArray(row.facts) ?? [];
       coreChunks.push({
         id: row.id,
         type: row.type,
         role: bundleRole === "anchor" ? "anchor" : "donor",
-        facts: strArray(row.facts) ?? [],
+        facts,
         factEmbeddings: parseFactEmbeddings(row.factEmbeddings),
         chunkEmbedding: parseVector(row.chunkEmbeddingText),
         bundleHits: row.bundleHits,
         depletion: row.depletion,
+        entityPassport: row.type === "case" ? buildCaseEntityPassport(row.text, facts) : null,
       });
     } else if (row.type === "fact" || row.type === "swipe") {
       spiceChunks.push({

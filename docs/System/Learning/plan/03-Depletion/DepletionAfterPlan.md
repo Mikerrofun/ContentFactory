@@ -1,4 +1,4 @@
-> **Статус: НЕ РЕАЛИЗОВАНО (обновлённый план реализации после базового [DepletionPlan.md](./DepletionPlan.md) / [DepletionFeatureV1.md](./feature/DepletionFeatureV1.md), актуализирован 29.12.2026).**
+> **Статус: НЕ РЕАЛИЗОВАНО (обновлённый план реализации после базового [DepletionPlan.md](./DepletionPlan.md) / [DepletionFeature.md](./feature/DepletionFeature.md), актуализирован 29.12.2026).**
 > **Контекст:** калибровочные тесты (`tests/depletion/`) уже проведены отдельно и из этого плана исключены — до реализации здесь фиксируются только финальные правки промптов/порогов по их итогам.
 > **Главный принцип `dev` vs `cron`:** расчёт `Depletion` **одинаковый** для обоих режимов (оба видят реальное накопленное состояние `Chunk` — `factsUsed`, `bundleHits`, `depletion`, `cooldownUntil` — после прошлых `cron`-прогонов). Разница ровно одна: **`dev` никогда не применяет изменения к `Chunk` и не попадает в `cron`-оверлей**, а **`cron`** сначала держит все 3 варианта сета в кэше `pending` до выбора копирайтера и затем применяет к `Chunk` **только 1-е место** (`committed`).
 
@@ -8,7 +8,7 @@
 
 ## 0. Зафиксированные расхождения с базовым планом (уже в коде)
 
-Перед началом работы опираться строго на фактический код и [DepletionFeatureV1.md](./feature/DepletionFeatureV1.md):
+Перед началом работы опираться строго на фактический код и [DepletionFeature.md](./feature/DepletionFeature.md):
 - `depletion_facts` подключён во **все 3 профиля** (`base`, `gemini`, `claudehub`), а не только в `base`.
 - Единый контракт длительности `COOLDOWN_TIER_DAYS`: `none = 0`, `soft = 4`, `medium = 7`, `high = 12`; у **специй `fact`/`swipe`** — `soft = 4` дн. (не `7`).
 - `src/features/depletion/lib/capacity.ts` удалён — если нужен сигнал недельного запаса в `/studio/stats`, считаем его прямо в `buildInventorySnapshot()`.

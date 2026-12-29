@@ -53,7 +53,7 @@ export interface DepletionThresholdsSnapshot {
   factLevelWeights: Record<FactUsageLevel, number>;
   presencePenaltyStep: number;
   donorPresencePenaltyCap: number;
-  bodyHighTau: number;
+  bodyHighTauByType: Record<CoreType, number>;
   bodyHighBonus: number;
   cooldownTiers: Array<{ tier: CooldownTier; minDelta: number; days: number }>;
   spiceCooldownTier: CooldownTier;
@@ -80,6 +80,7 @@ export interface CoreChunkForDepletion {
   chunkEmbedding: number[] | null;
   bundleHits: number;
   depletion: number;
+  entityPassport?: string | null;
 }
 
 export interface SpiceChunkForDepletion {
@@ -91,6 +92,8 @@ export interface SpiceChunkForDepletion {
 export interface ScoredFactCandidate {
   pairId: string;
   chunkId: string;
+  chunkType: CoreType;
+  entityPassport?: string | null;
   factIndex: number;
   chunkFact: string;
   bestPostFact: string;

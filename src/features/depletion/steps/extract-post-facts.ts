@@ -60,6 +60,7 @@ export async function extractPostFacts(
   let model: string | null = null;
   let usedFallback = false;
   let lastError = "неизвестная ошибка";
+  let lastAssistantText: string | null = null;
 
   const addCost = (c: number) => {
     if (Number.isFinite(c) && c >= 0) totalCost += c;
@@ -109,10 +110,11 @@ export async function extractPostFacts(
     }
 
     const messages: ChatMessage[] =
-      attempt === 1
+      attempt === 1 || lastAssistantText === null
         ? baseMessages
         : [
             ...baseMessages,
+            { role: "assistant", content: lastAssistantText },
             {
               role: "user",
               content: `Прошлый ответ не прошёл проверку: ${lastError}. Верни СТРОГО JSON {"facts": ["..."]} (${POST_FACTS_MIN}–${POST_FACTS_MAX} уникальных непустых фактов).`,
@@ -123,6 +125,7 @@ export async function extractPostFacts(
     try {
       llm = await chat(messages);
     } catch (err) {
+      lastAssistantText = null;
       lastError = (err as Error).message;
       if (deps.signal?.aborted || attempt >= RETRY_DEFAULTS.validateAttempts) {
         throw attachStepFailureInfo(err, {
@@ -140,6 +143,8 @@ export async function extractPostFacts(
       }
       continue;
     }
+
+    lastAssistantText = llm.text;
 
     if (deps.chat) addCost(llm.cost ?? 0);
     if (llm.model) model = llm.model;
@@ -179,6 +184,11 @@ export async function extractPostFacts(
     }
 
     const facts = unique.length > POST_FACTS_MAX ? unique.slice(0, POST_FACTS_MAX) : unique;
+    if (unique.length > POST_FACTS_MAX) {
+      console.warn(
+        `[depletion] post_facts: извлечено ${unique.length} фактов (> ${POST_FACTS_MAX}), обрезано до ${POST_FACTS_MAX}`,
+      );
+    }
     if (unique.length < POST_FACTS_MIN) {
       console.warn(`[depletion] post_facts: принято ${facts.length} фактов (< ${POST_FACTS_MIN}) на последней попытке`);
     }
