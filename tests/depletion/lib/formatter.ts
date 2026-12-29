@@ -58,7 +58,7 @@ export function formatRunHeader(
     LINE,
     `Samples: ${sampleCount} | checkTruncated: ${opts.checkTruncated} | saveJson: ${opts.saveJsonPath ?? "off"}`,
     `Weights: W_FACT=${thresholds.wFact}, W_BODY=${thresholds.wBody} | prefilterTau=${thresholds.prefilterTau} | maxCheckerCandidates=${thresholds.maxCheckerCandidates}`,
-    `PostFacts: ${thresholds.postFactsMin}..${thresholds.postFactsMax} | bodyHighTau=${thresholds.bodyHighTau} (+${thresholds.bodyHighBonus}) | presenceStep=${thresholds.presencePenaltyStep} (donorCap=${thresholds.donorPresencePenaltyCap})`,
+    `PostFacts: ${thresholds.postFactsMin}..${thresholds.postFactsMax} | bodyHighTau(knowledge=${thresholds.bodyHighTauByType.knowledge}, case=${thresholds.bodyHighTauByType.case}) (+${thresholds.bodyHighBonus}) | presenceStep=${thresholds.presencePenaltyStep} (donorCap=${thresholds.donorPresencePenaltyCap})`,
     `Cooldowns: ${tiers} | spice=${thresholds.spiceCooldownTier} (${thresholds.spiceCooldownDays}d)`,
     LINE,
   ].join("\n");
@@ -201,7 +201,7 @@ export function formatCalibrationSummary(summary: CalibrationSummary): string {
   }
 
   out.push("");
-  out.push("bodySim by Group & BODY_HIGH_TAU Trigger Count:");
+  out.push("bodySim by Group & BODY_HIGH_TAU_BY_TYPE Trigger Count:");
   for (const g of summary.bodySimByGroup) {
     out.push(
       `  ${g.group.padEnd(17)} | ${fmtQuantileRow("bodySim", g.stats)} | bonus=${g.bonusTriggered} (0-fact=${g.bonusWithZeroFacts})`,

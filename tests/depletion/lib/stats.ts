@@ -1,5 +1,5 @@
 import {
-  BODY_HIGH_TAU,
+  getBodyHighTau,
   MAX_CHECKER_CANDIDATES,
 } from "@/features/depletion/config/depletion.config";
 import { round4 } from "@/features/depletion/lib/math";
@@ -206,7 +206,7 @@ function buildBodySimByGroup(samples: readonly SampleCalibrationReport[]): BodyS
       const bucket = groups[key];
       if (plan.bodySim !== null) {
         bucket.values.push(plan.bodySim);
-        if (plan.bodySim >= BODY_HIGH_TAU) {
+        if (plan.bodySim >= getBodyHighTau(plan.chunkType)) {
           bucket.bonusTriggered += 1;
           if (plan.counts.full + plan.counts.partial === 0) {
             bucket.bonusWithZeroFacts += 1;

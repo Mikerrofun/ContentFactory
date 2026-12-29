@@ -137,6 +137,7 @@ function buildRankedFactPairs(
 async function checkTruncatedTail(
   finalBody: string,
   allPairs: AuditedFactPair[],
+  coreChunks: readonly CoreChunkForDepletion[],
 ): Promise<{ verdicts: Map<string, FactUsageLevel>; costEntry: StepCostEntry }> {
   const truncated = allPairs.filter((p) => p.decision === "truncated_cap");
   if (truncated.length === 0) {
@@ -145,6 +146,10 @@ async function checkTruncatedTail(
       costEntry: buildStepCostEntry({ totalCost: 0, goodCost: 0, attempts: 0, durationMs: 0 }),
     };
   }
+
+  const passportByChunkId = new Map(
+    coreChunks.map((c) => [c.id, c.type === "case" ? (c.entityPassport ?? null) : null]),
+  );
 
   const allVerdicts = new Map<string, FactUsageLevel>();
   let totalCost = 0;
@@ -159,6 +164,8 @@ async function checkTruncatedTail(
     const batch: ScoredFactCandidate[] = slice.map((p, idx) => ({
       pairId: `P${idx + 1}`,
       chunkId: p.chunkId,
+      chunkType: p.chunkType,
+      entityPassport: p.chunkType === "case" ? (passportByChunkId.get(p.chunkId) ?? null) : null,
       factIndex: p.factIndex,
       chunkFact: p.chunkFact,
       bestPostFact: p.bestPostFact,
@@ -305,7 +312,7 @@ async function runSampleCalibration(
     // Шаг F: опциональная допроверка хвоста truncated_cap (rank 26+).
     if (checkTruncated) {
       currentStep = "tail_check";
-      const tail = await checkTruncatedTail(sample.finalBody, allPairs);
+      const tail = await checkTruncatedTail(sample.finalBody, allPairs, coreChunks);
       tailCheckCost = tail.costEntry;
       for (const pair of allPairs) {
         if (pair.decision === "truncated_cap") {

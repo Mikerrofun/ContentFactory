@@ -1,12 +1,13 @@
 // Чистые расчётные функции контура Depletion (без БД и сети).
 import { cosine } from "@/shared/lib/vector";
+import type { CoreType } from "@/features/retrieval/types/retrieval.types";
 import {
   BODY_HIGH_BONUS,
-  BODY_HIGH_TAU,
   COOLDOWN_TIERS,
   DEPLETION_PREFILTER_TAU,
   DONOR_PRESENCE_PENALTY_CAP,
   FACT_LEVEL_WEIGHTS,
+  getBodyHighTau,
   MAX_CHECKER_CANDIDATES,
   PRESENCE_PENALTY_STEP,
   SPICE_COOLDOWN_DAYS,
@@ -25,6 +26,90 @@ import type {
 } from "../types/depletion.types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_PASSPORT_LENGTH = 240;
+
+const PASSPORT_FIELD_END =
+  "(?:\\n\\s*[•\\-*]|\\n\\s*(?:START|GOAL|ACTIONS|RESULT|KEY INSIGHT|REPEATABLE STEP)\\b|\\n\\s*\\(что получил\\):|$)";
+
+const SOURCE_TAIL_PARENS_RE =
+  /\((?:[^()]*?(?:страниц[аеыу]\s+кейса|puzat\.ru|пузат|интервью|\b\d{2}:\d{2}(?::\d{2})?\s*--?\s*\d{2}:\d{2}(?::\d{2})?))[^()]*\)/gi;
+
+function cleanPassportFragment(raw: string): string {
+  let cleaned = raw
+    .replace(/\\\$/g, "$")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // Удаляем служебные хвосты источников в скобках (в т.ч. несколько подряд).
+  let prev = "";
+  while (cleaned !== prev) {
+    prev = cleaned;
+    cleaned = cleaned.replace(SOURCE_TAIL_PARENS_RE, " ");
+  }
+
+  return cleaned
+    .replace(/\s+([.,;:])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[.;,:\s]+$/g, "");
+}
+
+function extractPassportField(source: string, labelPattern: string): string | null {
+  const re = new RegExp(
+    `(?:^|[\\n:])\\s*(?:[•\\-*]\\s*)?${labelPattern}:\\s*([\\s\\S]*?)(?=${PASSPORT_FIELD_END})`,
+    "i",
+  );
+  const match = source.match(re);
+  if (!match?.[1]) return null;
+  const cleaned = cleanPassportFragment(match[1]);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+function truncatePassport(str: string, maxLen = MAX_PASSPORT_LENGTH): string {
+  if (str.length <= maxLen) return str;
+  const slice = str.slice(0, maxLen - 1);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace > Math.floor(maxLen * 0.5) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[\s,;:.—–-]+$/g, "")}…`;
+}
+
+// Детерминированный компактный паспорт субъекта case-чанка из Chunk.text (START/RESULT) с fallback на facts[0].
+export function buildCaseEntityPassport(
+  text: string | null | undefined,
+  facts: readonly string[],
+): string | null {
+  const normalizedText = typeof text === "string" ? text.replace(/\r\n/g, "\n") : "";
+
+  const startSection =
+    normalizedText.match(
+      /START\s*\([^)]*\):([\s\S]*?)(?=\n\s*(?:GOAL|ACTIONS|RESULT|KEY INSIGHT|REPEATABLE STEP)\b|\n\s*\(что получил\):|$)/i,
+    )?.[1] ?? normalizedText;
+
+  const resultSection =
+    normalizedText.match(
+      /(?:RESULT\s*\([^)]*\)|\(что получил\)):([\s\S]*?)(?=\n\s*(?:KEY INSIGHT|REPEATABLE STEP)\b|$)/i,
+    )?.[1] ?? normalizedText;
+
+  let who = normalizedText ? extractPassportField(startSection, "кто") : null;
+  const was = normalizedText ? extractPassportField(startSection, "было") : null;
+  const result = normalizedText ? extractPassportField(resultSection, "цифра\\/факт") : null;
+
+  if (!who) {
+    const fallbackFact = facts[0]?.trim();
+    if (fallbackFact) {
+      const cleanedFact = cleanPassportFragment(fallbackFact);
+      if (cleanedFact) who = cleanedFact;
+    }
+  }
+
+  const parts: string[] = [];
+  if (who) parts.push(who);
+  if (was) parts.push(`было: ${was}`);
+  if (result) parts.push(`итог: ${result}`);
+
+  if (parts.length === 0) return null;
+  return truncatePassport(parts.join("; "));
+}
 
 export function round4(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -62,6 +147,8 @@ export function scoreCoreFactCandidates(
   const byChunkId = new Map<string, ChunkFactScoring>();
   const rawCandidates: Array<{
     chunkId: string;
+    chunkType: CoreType;
+    entityPassport: string | null;
     factIndex: number;
     chunkFact: string;
     bestPostFact: string;
@@ -76,6 +163,7 @@ export function scoreCoreFactCandidates(
 
   for (const chunk of coreChunks) {
     const bodySim = chunk.chunkEmbedding ? round4(cosine(postVec, chunk.chunkEmbedding)) : null;
+    const entityPassport = chunk.type === "case" ? (chunk.entityPassport ?? null) : null;
     const factsDiag: FactMatchDiagnostic[] = [];
     let simSum = 0;
     let simCount = 0;
@@ -99,6 +187,8 @@ export function scoreCoreFactCandidates(
         factsDiag.push(diag);
         rawCandidates.push({
           chunkId: chunk.id,
+          chunkType: chunk.type,
+          entityPassport,
           factIndex: i,
           chunkFact,
           bestPostFact: diag.bestPostFact,
@@ -149,6 +239,8 @@ export function scoreCoreFactCandidates(
       factsDiag.push(diag);
       rawCandidates.push({
         chunkId: chunk.id,
+        chunkType: chunk.type,
+        entityPassport,
         factIndex: i,
         chunkFact,
         bestPostFact,
@@ -178,6 +270,8 @@ export function scoreCoreFactCandidates(
     candidates.push({
       pairId: `P${candidates.length + 1}`,
       chunkId: item.chunkId,
+      chunkType: item.chunkType,
+      entityPassport: item.entityPassport,
       factIndex: item.factIndex,
       chunkFact: item.chunkFact,
       bestPostFact: item.bestPostFact,
@@ -227,7 +321,7 @@ export function buildCoreDepletionPlan(
       : Math.min(DONOR_PRESENCE_PENALTY_CAP, (chunk.bundleHits + 1) * PRESENCE_PENALTY_STEP);
   const bodySim = scoring?.bodySim ?? null;
   // bodyBonus начисляется даже при 0 подтверждённых фактов и не ограничивается потолком bundleHits.
-  const bodyBonus = bodySim !== null && bodySim >= BODY_HIGH_TAU ? BODY_HIGH_BONUS : 0;
+  const bodyBonus = bodySim !== null && bodySim >= getBodyHighTau(chunk.type) ? BODY_HIGH_BONUS : 0;
 
   const plannedDelta = Math.min(1, round4(factsRatio + presencePenalty + bodyBonus));
   const { tier, days } = resolveCooldownTier(plannedDelta);

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { prisma } from "@/db/prisma";
 import { Prisma } from "@/generated/prisma/client";
+import { buildCaseEntityPassport } from "@/features/depletion/lib/math";
 import type {
   CoreChunkForDepletion,
   DepletionChunkRole,
@@ -20,6 +21,7 @@ import type {
 interface ChunkDbRow {
   id: string;
   type: string;
+  text: string | null;
   facts: unknown;
   factEmbeddings: unknown;
   chunkEmbeddingText: string | null;
@@ -156,6 +158,7 @@ export async function loadBundleChunksReadOnly(bundleChunks: readonly ContextChu
   const rows = await prisma.$queryRaw<ChunkDbRow[]>`
     SELECT id,
            type::text AS type,
+           CASE WHEN type = 'case' THEN text ELSE NULL END AS text,
            facts,
            "factEmbeddings"::text AS "factEmbeddings",
            "chunkEmbedding"::text AS "chunkEmbeddingText",
@@ -200,6 +203,7 @@ export async function loadBundleChunksReadOnly(bundleChunks: readonly ContextChu
         chunkEmbedding,
         bundleHits: row.bundleHits,
         depletion: row.depletion,
+        entityPassport: row.type === "case" ? buildCaseEntityPassport(row.text, facts) : null,
       });
     } else if (row.type === "fact" || row.type === "swipe") {
       spiceChunks.push({
