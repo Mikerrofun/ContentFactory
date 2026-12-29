@@ -1,5 +1,5 @@
 > **Статус: НЕ РЕАЛИЗОВАНО (единый пошаговый план завершения Этапа 3 `Depletion` после калиброванной V2, актуализирован 29.12.2026).**
-> **База (не переделываем):** [DepletionFeature.md](./feature/DepletionFeature.md) · [DepletionCalibrationAuditV2.md](./audit/DepletionCalibrationAuditV2.md) · [DepletionPlanV2.md](./DepletionPlanV2.md).
+> **База (не переделываем):** [DepletionFeature.md](../feature/DepletionFeature.md) · [DepletionCalibrationAuditV2.md](../audit/DepletionCalibrationAuditV2.md) · [DepletionPlanV2.md](./DepletionPlanV2.md).
 > **Цель:** довести `Depletion` до 100% готовности **одним заходом до старта Этапа 4 (`Cron`)** — чтобы `Cron` и `EditorialWorkspace` просто подключались к готовым функциям, оверлею, учёту расходов и UI.
 > **Главный принцип `dev` vs `cron`:** расчёт `Depletion` **одинаковый** для обоих режимов (оба видят реальное накопленное состояние `Chunk` — `factsUsed`, `bundleHits`, `depletion`, `cooldownUntil` — после прошлых `cron`-прогонов). Разница ровно одна: **`dev` никогда не применяет изменения к `Chunk` и не попадает в `cron`-оверлей**, а **`cron`** сначала держит все 3 варианта сета в кэше `pending` до выбора копирайтера и затем применяет к `Chunk` **только 1-е место** (`committed`).
 
@@ -9,7 +9,7 @@
 
 ## 0. Что уже сделано и зафиксировано (не трогать и не перекалибровывать)
 
-- **Калибровка V2 завершена** ([DepletionCalibrationAuditV2.md](./audit/DepletionCalibrationAuditV2.md), `profile: base`, 8 постов / 225 пар): `100%` Recall, `100%` Strict Precision / `96.9%` Clean Precision, `0` ложных cooldown на донорах, `0` ложных `bodyBonus`, `0` прод-ретраев (`wastedCost = $0`), `~$0.001719`/пост.
+- **Калибровка V2 завершена** ([DepletionCalibrationAuditV2.md](../audit/DepletionCalibrationAuditV2.md), `profile: base`, 8 постов / 225 пар): `100%` Recall, `100%` Strict Precision / `96.9%` Clean Precision, `0` ложных cooldown на донорах, `0` ложных `bodyBonus`, `0` прод-ретраев (`wastedCost = $0`), `~$0.001719`/пост.
 - **Утверждённые прод-параметры в `src/features/depletion/config/depletion.config.ts` (оставляем как есть):**
   - `W_FACT = 0.75`, `W_BODY = 0.25`;
   - `DEPLETION_PREFILTER_TAU = 0.50`, `MAX_CHECKER_CANDIDATES = 25`;
@@ -27,7 +27,7 @@
 
 ## Этап 1. Уборка временной калибровки (`tests/depletion/`)
 
-1. Выполнить `rm -rf tests/depletion` (сырые дампы, `run-calibration.ts` и `lib/` больше не нужны; выводы зафиксированы в [DepletionCalibrationAuditV1.md](./audit/DepletionCalibrationAuditV1.md) и [DepletionCalibrationAuditV2.md](./audit/DepletionCalibrationAuditV2.md)).
+1. Выполнить `rm -rf tests/depletion` (сырые дампы, `run-calibration.ts` и `lib/` больше не нужны; выводы зафиксированы в [DepletionCalibrationAuditV1.md](../audit/DepletionCalibrationAuditV1.md) и [DepletionCalibrationAuditV2.md](../audit/DepletionCalibrationAuditV2.md)).
 2. Проверить, что в `package.json`, `tsconfig.json` и `src/` нет ссылок на `tests/depletion`.
 
 ---
