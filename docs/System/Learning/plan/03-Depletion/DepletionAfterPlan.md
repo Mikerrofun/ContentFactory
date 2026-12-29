@@ -1,109 +1,171 @@
-> **Статус: НЕ РЕАЛИЗОВАНО (план донастройки, калибровки и Фазы 2 после реализации [DepletionPlan.md](./DepletionPlan.md), создан 29.12.2026).**
-> **Назначение:** отдельный реестр задач, которые **намеренно вынесены из первой итерации `DepletionPlan.md`**, чтобы не перегружать базовую реализацию и не потерять принятые решения при переходе к тестам, фронту, `Cron` (Этап 4) и `EditorialWorkspace` (Этап 5).
+> **Статус: НЕ РЕАЛИЗОВАНО (обновлённый план реализации после базового [DepletionPlan.md](./DepletionPlan.md) / [DepletionFeatureV1.md](./feature/DepletionFeatureV1.md), актуализирован 29.12.2026).**
+> **Контекст:** калибровочные тесты (`tests/depletion/`) уже проведены отдельно и из этого плана исключены — до реализации здесь фиксируются только финальные правки промптов/порогов по их итогам.
+> **Главный принцип `dev` vs `cron`:** расчёт `Depletion` **одинаковый** для обоих режимов (оба видят реальное накопленное состояние `Chunk` — `factsUsed`, `bundleHits`, `depletion`, `cooldownUntil` — после прошлых `cron`-прогонов). Разница ровно одна: **`dev` никогда не применяет изменения к `Chunk` и не попадает в `cron`-оверлей**, а **`cron`** сначала держит все 3 варианта сета в кэше `pending` до выбора копирайтера и затем применяет к `Chunk` **только 1-е место** (`committed`).
 
 ---
 
-# `DepletionAfterPlan`: донастройка, чтение кэша, накопительное применение к `Chunk` и UI
+# `DepletionAfterPlan`: чистая запись вклада, накопительный `commit` в `Chunk`, `depletionOverlay`, `/dev` и `/studio/stats`
 
-## 1. Калибровка порогов и тестирование (сразу после базовой реализации)
+## 0. Зафиксированные расхождения с базовым планом (уже в коде)
 
-1. **Написание тестов (`npm run test:depletion`):**
-   - unit-тесты на двусторонний скоринг (`0.70·factSim + 0.30·bodySim`), 1-кратное кэширование `bodySim` на чанк, `bodyBonus`, потолок `0.35` на `bundleHits` доноров, тиры `cooldown` (`none 0d` / `soft 4d` / `medium 7d` / `high 12d`, специи `soft 4d`);
-   - тесты на жёсткие SQL-фильтры в `recallCore` (`id != anchorId`, `depletion <= 0.7`, `cooldownUntil`), `selectFact`, `selectSwipe`, `pickAnchorByPillar` (`NoAvailableAnchorError`); тесты на `checkWeeklyAnchorCapacity` — после его реализации в §3.3.
-2. **Калибровка параметров на реальных прогонах:**
-   - Прогнать `npm run depletion:run` на 15–30 готовых `PipelineRun` из БД (пока `DEPLETION_PREFILTER_TAU = 0` — в чекер идут все пары);
-   - По фактическому распределению `factSim`, `bodySim`, `pairScore` и вердиктов `none | partial | full` подобрать и выставить в `src/features/depletion/config/depletion.config.ts`:
-     - реальную границу шума `DEPLETION_PREFILTER_TAU` (вместо `0`);
-     - финальные веса `W_FACT / W_BODY` (старт `0.70 / 0.30`);
-     - порог и величину бонуса за пересказ тела `BODY_HIGH_TAU / BODY_HIGH_BONUS` (старт `0.78 / 0.10`);
-     - веса `partial / full` (`0.5 / 1.0`) и сроки cooldown (`4 / 7 / 12` дн., специи `soft = 4` дн.).
+Перед началом работы опираться строго на фактический код и [DepletionFeatureV1.md](./feature/DepletionFeatureV1.md):
+- `depletion_facts` подключён во **все 3 профиля** (`base`, `gemini`, `claudehub`), а не только в `base`.
+- Единый контракт длительности `COOLDOWN_TIER_DAYS`: `none = 0`, `soft = 4`, `medium = 7`, `high = 12`; у **специй `fact`/`swipe`** — `soft = 4` дн. (не `7`).
+- `src/features/depletion/lib/capacity.ts` удалён — если нужен сигнал недельного запаса в `/studio/stats`, считаем его прямо в `buildInventorySnapshot()`.
+- `maybeClearExpiredCooldowns()` реализована и экспортирована из `src/features/depletion/index.ts`, но из `retrieval` пока **не вызывается**.
+- Скрипт сида промптов валидации: `src/features/validation/scripts/seed-validation-files.ts`.
+- **Найденный дефект в `src/features/depletion/lib/math.ts` (двойной счёт `presencePenalty`):** сейчас `buildCoreDepletionPlan` считает кумулятивный штраф `(chunk.bundleHits + 1) * 0.03` и кладёт его в `plannedDelta`. При повторном `commit` старые `bundleHits` посчитались бы повторно (`0.23 + 0.26 = 0.49` вместо `0.46`). Исправляется в §1 ниже.
 
 ---
 
-## 2. Ревью и перевод промптов в БД (`PromptFiles` / `PromptRevision`)
+## 1. Схема БД и чистый вклад прогона в `ChunkDepletionLedger`
 
-1. Вычитать и отшлифовать по итогам калибровки оба файла:
-   - `docs/Info_ForGeneration/validation/depletion/Depletion_Post_Facts_Prompt.md`
-   - `docs/Info_ForGeneration/validation/depletion/Depletion_Fact_Checker_Prompt.md`
-2. Запустить сид (`seed-validation-files.ts`), чтобы завести их в `ValidationFiles` и `PromptRevision`.
-3. Переключить загрузчик `src/features/depletion/lib/prompts.ts` с чтения с диска на чтение из `ValidationFiles` (через `getValidationFilesMap()` из `src/shared/lib/prompt-cache.ts`).
+Чтобы `commit`, откат (`recomputeChunkDepletion`) и аудит (`reconcileChunkDepletion`) не гадали по JSON и не задваивали штрафы, в `ChunkDepletionLedger` фиксируется **строго чистый вклад текущего прогона**:
+
+- **Уже есть в `ChunkDepletionLedger`:**
+  - `plannedFactsUsed Json?` — `Record<string, 0.5 | 1>` (чистый вклад фактов *этого* прогона);
+  - `plannedBundleHit Boolean` (чистый `+1` к `bundleHits` *этого* прогона);
+  - `factMatches Json?` — диагностика (`bodySim`, `avgFactSim`, `bodyBonus`, `facts[]`).
+- **Добавить ручной миграцией по `docs/DB_MIGRATIONS.md` (1 скалярная колонка в `ChunkDepletionLedger`):**
+  - `plannedBodyBonus Float @default(0)` — исторический снимок бонуса, реально начисленного за тело в *этом* прогоне (`0` при `bodySim < 0.78`, `0.10` при `bodySim >= 0.78` по текущему `BODY_HIGH_BONUS`). **Зачем нужна отдельно от конфига:** конфиг хранит сегодняшнее *правило*, а колонка — фактически выданный бонус *прошлого* прогона. Это позволяет в `recomputeChunkDepletion` и `reconcileChunkDepletion` считать сумму одним SQL `SUM("plannedBodyBonus")` по `committed`-строкам, не парся JSON `factMatches` и не ломая старую историю, если `BODY_HIGH_BONUS` позже поменяется.
+  - Отдельную колонку `plannedPresencePenalty` не заводим: вклад за присутствие детерминированно восстанавливается из `committed`-строк (`plannedBundleHit` + `role`).
+- **Исправить расчёт `plannedDelta` в `src/features/depletion/lib/math.ts`:**
+  - Считать `plannedDelta` как **чистую дельту одного прогона**, а не кумулятивный `bundleHits`:
+    - `factsRatio` — только по фактам этого прогона (учитывая пропуск фактов с `existingLevel[i] >= 1.0`, см. §3);
+    - `singleRunPresence`: для `anchor` → `PRESENCE_PENALTY_STEP` (`0.03`, без потолка); для `donor` → `PRESENCE_PENALTY_STEP` (`0.03`), пока `donorHits * PRESENCE_PENALTY_STEP < DONOR_PRESENCE_PENALTY_CAP` (`0.35`), иначе остаток до `0.35` / `0`;
+    - `bodyBonus` — `BODY_HIGH_BONUS` (`0.10`) при `bodySim >= BODY_HIGH_TAU`, иначе `0` (пишется и в `plannedBodyBonus`, и в `factMatches.bodyBonus`);
+    - `plannedDelta = Math.min(1, round4(factsRatio + singleRunPresence + bodyBonus))`.
+  - **Новых таблиц для стоимости не создаём** — остаётся `DepletionRun` (см. §5).
 
 ---
 
-## 3. Подключение чтения кэша (`depletionOverlay`) в `retrieval` и `pickAnchorByPillar`
+## 2. Очистка истёкших cooldown (`Chunk` + `ChunkDepletionLedger`)
 
-Делается ради живых тестов кэша и для Этапа 4 (`Cron`):
+1. В `clearExpiredCooldowns()` (`src/features/depletion/lib/persist-depletion.ts`) добавить 3-й запрос для боевой таблицы `Chunk`:
+   ```sql
+   UPDATE "Chunk"
+   SET "cooldownUntil" = NULL
+   WHERE "cooldownUntil" IS NOT NULL
+     AND "cooldownUntil" <= NOW()
+   ```
+   (вместе с уже существующими обнулением `ChunkDepletionLedger.plannedCooldownUntil` и переводом протухших `pending` с `expiresAt <= NOW()` в `reverted`).
+2. Подключить вызов `maybeClearExpiredCooldowns()` (троттлинг `60_000` мс) в точку входа сборки бандла (`retrieveBundle` в `src/features/retrieval/index.ts`, либо перед чтением в `pickAnchorByPillar` / `getPendingDepletionOverlay`) — ошибки логируются через `console.warn` и не роняют прогон.
 
-1. **Ленивое протухание `pending` / `cooldown` (`maybeClearExpiredCooldowns()`) и функция `getPendingDepletionOverlay({ target, excludeReviewSetId?, excludePipelineRunId?, divisor? })`:**
-   - **Единый принцип ленивого протухания (TTL без отдельного фонового крона):**
-     - если `pending`-запись не была применена (`committed`) или отклонена (`reverted`) за `PENDING_LEASE_DAYS = 21` день (`expiresAt <= NOW()`), она лениво считается протухшей;
-     - истёкшие `plannedCooldownUntil <= NOW()` (и позже `Chunk.cooldownUntil <= NOW()` в §4.3) лениво считаются снятыми;
-     - при чтении (`getPendingDepletionOverlay`, `checkWeeklyAnchorCapacity`, `/studio/stats`) эти записи сразу отбрасываются условиями `WHERE` (`"expiresAt" > NOW()`, `"cooldownUntil" <= NOW()`), даже если sweep-обновление в БД ещё не выполнилось;
-     - **подключить `maybeClearExpiredCooldowns()`** (уже реализована в `src/features/depletion/lib/persist-depletion.ts`, в базовом костяке пока не вызывается) в начале `getPendingDepletionOverlay()` (и при необходимости на входе `retrieveBundle`), чтобы лениво синхронизировать БД (`plannedCooldownUntil = NULL` и `status = 'reverted', resolvedAt = NOW()` при `expiresAt <= NOW()`).
-   - Затем одним лёгким `SELECT` читает `ChunkDepletionLedger`:
-     - `WHERE status = 'pending' AND target = $target AND "expiresAt" > NOW()`
-     - **SQL-защита для `NULL`:** строго `"reviewSetId" IS DISTINCT FROM $excludeReviewSetId` (не `!=`, который при `NULL` даёт `false`).
-   - Возвращает чистый JS-объект `DepletionOverlay` (без импорта `ChunkDepletionLedger` внутри `retrieval`):
+---
+
+## 3. Накопительная логика `factsUsed`, правило «два `partial` → `1.0`» и Фаза 2 (`commit` / `revert` / `recompute`)
+
+### 3.1. Единый накопительный расчёт для `dev` и `cron` (read-only к `Chunk`)
+
+1. В `loadBundleChunksFromDb()` (`src/features/depletion/index.ts`) добавить чтение поля `factsUsed` из `Chunk`.
+2. В `src/features/depletion/lib/math.ts` добавить парсер `parseFactLevels(rawFactsUsed, factsLength)` строго под существующий контракт `Chunk.factsUsed` (`number[] | null` из `src/scripts/chunking/lib/types.ts:38` — фиксированный массив длины `facts.length` со значениями `0 | 0.5 | 1`, например `[1, 0.5, 0, 1, 0]`; `ChunkDepletionLedger.plannedFactsUsed` остаётся разреженным `Record<string, 0.5 | 1>` для дельты одного прогона).
+3. На Шаге 4 (`scoreCoreFactCandidates`):
+   - факты с **`existingLevels[i] >= 1.0`** (уже полностью выработанные прошлыми `committed`-прогонами `cron`) **пропускаются** — не считаются и не отправляются в LLM-чекер;
+   - оставшиеся факты (`0` или `0.5`) оцениваются штатно.
+4. Правило слияния уровней (при вычислении итогового баланса `Chunk`):
+   $$\text{nextLevels}[i] = \min\big(1.0,\ \text{existingLevels}[i] + \text{newLevel}[i]\big)$$
+   - `0 + 0.5 → 0.5` (`partial`, допускает ещё максимум 1 касание);
+   - **`0.5 + 0.5 → 1.0`** (повторный `partial` сразу закрывает факт до `1.0`, дальше он не используется);
+   - `0.5 + 1.0 → 1.0`, `0 + 1.0 → 1.0`.
+5. Единая чистая функция расчёта баланса `computeChunkDepletionBalance({ factsCount, factsUsedLevels, anchorHits, donorHits, bodyBonusTotal })`:
+   - `factsRatio = factsCount > 0 ? sum(factsUsedLevels) / factsCount : 0`;
+   - `presencePenalty = anchorHits * PRESENCE_PENALTY_STEP + Math.min(DONOR_PRESENCE_PENALTY_CAP, donorHits * PRESENCE_PENALTY_STEP)` *(потолок `0.35` действует **строго только для `donor`-попаданий**; `anchor` начисляет `+0.03` каждый раз без потолка)*;
+   - `depletion = Math.min(1.0, round4(factsRatio + presencePenalty + bodyBonusTotal))`.
+   Эта же функция используется **и в `commitPendingDepletion`, и в `recomputeChunkDepletion`**, гарантируя отсутствие расхождений и двойного счёта.
+
+### 3.2. Реальные операции Фазы 2 (строго только для `target = "cron"`)
+
+Создать сервис в `src/features/depletion/lib/commit-depletion.ts` (потребители — будущие `Cron` и `EditorialWorkspace`, а сейчас — проверка через CLI):
+
+1. **`commitPendingDepletion(winnerRunId: string, postId: string | null)`:**
+   - В одной транзакции (`withDbRetry(() => prisma.$transaction(...))`):
+     ```sql
+     UPDATE "ChunkDepletionLedger"
+     SET status = 'committed', "postId" = $postId, "resolvedAt" = NOW()
+     WHERE "pipelineRunId" = $winnerRunId
+       AND target = 'cron'
+       AND status = 'pending'
+     RETURNING ...
+     ```
+     Повторный вызов вернёт `0` строк — физическая защита от двойного списания.
+   - Для каждого реально возвращённого `chunkId`:
+     - **ядро (`case` / `knowledge`):** пересчитывает `factsUsed` (слияние `min(1.0, existing + new)`), увеличивает `bundleHits += 1` (если `plannedBundleHit`), `useCount += 1`, `lastUsedAt = NOW()`, пересчитывает `depletion` через `computeChunkDepletionBalance` (по фактам, `bundleHits` и `bodyBonusTotal` без двойного счёта), выставляет `cooldownUntil = NOW() + plannedCooldownDays` (только если `> 0` и дальше текущего `cooldownUntil`);
+     - **специи (`fact` / `swipe`):** `useCount += 1`, `lastUsedAt = NOW()`, `cooldownUntil = NOW() + SPICE_COOLDOWN_DAYS` (`4` дн.; `depletion` не меняется).
+2. **`revertPendingDepletion(pipelineRunIds: string[], opts?: { softCooldownAnchors?: boolean })`:**
+   - Для 2-го/3-го места и `Reject All` (и при падении прогона в `Cron`): переводит `pending → reverted` (`resolvedAt = NOW()`) без изменения `Chunk.depletion`.
+   - При `softCooldownAnchors: true` (сценарий `Reject All`) сохраняет/обновляет отметку `soft-cooldown` **только на роль якоря** для `getPendingDepletionOverlay`.
+3. **`recomputeChunkDepletion(chunkIds: string[])` (откат при удалении `Post`/`PipelineRun`):**
+   - При удалении `Post`/`PipelineRun`, по которому был `commit`, соответствующие `committed`-строки в `ChunkDepletionLedger` переводятся в `reverted`, затем по оставшимся `committed`-строкам чанка пересчитываются `factsUsed`, `bundleHits`, `useCount`, `lastUsedAt`, `depletion` и `cooldownUntil` строго через `computeChunkDepletionBalance`.
+   - FK на `ChunkDepletionLedger.{pipelineRunId, postId}` уже имеют `onDelete: SetNull`.
+4. **`reconcileChunkDepletion()`:** служебная сверка баланса таблицы `Chunk` против агрегатов `committed`-строк `ChunkDepletionLedger` (возвращает список расхождений, поддерживает `--fix`).
+5. **CLI-скрипт (`src/features/depletion/scripts/manage-depletion.ts` + npm-скрипты):** ручной запуск `commit`, `revert`, `recompute`, `reconcile` для проверки на тестовых `cron`-прогонах до реализации самого `Cron`.
+6. **Очистка тестовых `dev`-данных перед боевым `Cron`:** перед включением недельного крона выполнить разовую очистку `WHERE target = 'dev'` (если потребуется).
+
+---
+
+## 4. Чтение кэша `depletionOverlay` (под будущий `Cron` и тесты)
+
+`retrieval` по-прежнему **не импортирует `ChunkDepletionLedger`** — связка идёт через чистый объект `DepletionOverlay`:
+
+1. **`getPendingDepletionOverlay({ target = "cron", excludeReviewSetId?, excludePipelineRunId?, divisor = 3 })`** (`src/features/depletion/lib/overlay.ts`):
+   - вызывает `maybeClearExpiredCooldowns()`;
+   - одним лёгким `SELECT` читает `ChunkDepletionLedger`:
+     ```sql
+     WHERE status = 'pending'
+       AND target = $target
+       AND "expiresAt" > NOW()
+       AND "reviewSetId" IS DISTINCT FROM $excludeReviewSetId
+       AND "pipelineRunId" IS DISTINCT FROM $excludePipelineRunId
+     ```
+     *(строго `IS DISTINCT FROM`, так как `!=` при `NULL` даёт `false`)*;
+   - возвращает `DepletionOverlay`:
      - `lockedAnchorIds: Set<string>` — pending-якоря чужих сетов;
-     - `softCooldownAnchorIds: Set<string>` — якоря под `soft-cooldown` (блокировка только роли якоря);
-     - `cooldownCoreIds: Set<string>` — чанки ядра с `"plannedCooldownUntil" > NOW()`;
-     - `cooldownSpiceIds: Set<string>` — специи `fact`/`swipe` с `"plannedCooldownUntil" > NOW()`;
-     - `donorPenalty: Map<string, number>` — `SUM(plannedDelta) / divisor` (`3.0` для сетов ×3 в `cron`, `1.0` для одиночных `dev`-тестов).
-2. **Встройка `depletionOverlay` в SQL и скоринг:**
-   - `pickAnchorByPillar`: добавить `AND id != ALL($excludeIds::text[])` (`locked ∪ softCooldown ∪ cooldownCore`), отсечь `effectiveDepletion > 0.7`, взвешивать по `(1 - effectiveDepletion)^α`.
-   - `recallCore`: добавить `AND id != ALL($cooldownCoreIds::text[])` в SQL `WHERE`, а в JS **до `slice(0, CORE_TOP_K)`** считать `effectiveDepletion = min(1, chunk.depletion + donorPenalty)`, отсекать `> 0.7` и пересчитывать `fresh()`.
-   - `selectFact` / `selectSwipe`: добавить `AND id != ALL($cooldownSpiceIds::text[])` в SQL `WHERE`.
-   - В `PipelineDeps` добавить опциональный `depletionOverlay?: DepletionOverlay` (и флаг `--use-depletion-cache` для CLI-тестов; в обычном `/dev` по умолчанию выключено).
-3. **Реализация и подключение проверки недельного запаса якорей (`src/features/depletion/lib/capacity.ts` → `checkWeeklyAnchorCapacity`):**
-   - Вынесено из базового костяка (файл удалён до этого этапа), т.к. реальные потребители — `Cron` (Этап 4) и `/studio/stats` (§6.2), а расчёт запаса должен учитывать `depletionOverlay`.
-   - Реализовать `checkWeeklyAnchorCapacity(overlay?)` (считает свежие доступные чанки ядра `type IN ('case', 'knowledge')`, `depletion <= DEPLETION_TAU`, без активного `cooldownUntil` и с учётом `depletionOverlay` по 4 пилларам `PROOF`, `METHOD`, `TRUST`, `HUMAN`) и чистую `evaluateWeeklyAnchorCapacity(byPillar)` под недельную схему `4 разных пиллара + 3 повтора (из пилларов с наибольшим запасом) = 7 постов` (`ok`, `byPillar`, `deficitPillars`, `maxWeeklyPosts`).
-   - Подключить в `Cron` (проверка перед запуском недельного батча) и в `buildInventorySnapshot` (`/studio/stats`, §6.2).
+     - `softCooldownAnchorIds: Set<string>` — якоря под `soft-cooldown` (запрет только как якоря);
+     - `cooldownCoreIds: Set<string>` — ядро с `plannedCooldownUntil > NOW()`;
+     - `cooldownSpiceIds: Set<string>` — специи `fact`/`swipe` с `plannedCooldownUntil > NOW()`;
+     - `donorPenalty: Map<string, number>` — `SUM(plannedDelta) / divisor` (`3.0` для сетов ×3 в `cron`).
+2. **Встройка в `retrieval`, `pickAnchorByPillar` и `PipelineDeps`:**
+   - `pickAnchorByPillar`: опциональный `depletionOverlay`, исключение `lockedAnchorIds ∪ softCooldownAnchorIds ∪ cooldownCoreIds` (`AND id != ALL($excludeIds::text[])`), отсечка `effectiveDepletion > DEPLETION_TAU`, взвешивание `(1 - effectiveDepletion)^α`.
+   - `recallCore`: `AND id != ALL($cooldownCoreIds::text[])` в SQL `WHERE`, а в JS **до `slice(0, CORE_TOP_K)`** считать `effectiveDepletion = Math.min(1, chunk.depletion + (donorPenalty.get(chunk.id) ?? 0))`, отсекать `> DEPLETION_TAU` и пересчитывать `fresh()`.
+   - `selectFact` / `selectSwipe`: `AND id != ALL($cooldownSpiceIds::text[])` в SQL `WHERE`.
+   - `PipelineDeps` (`src/features/pipeline/types.ts`): опциональный `depletionOverlay?: DepletionOverlay` (прокидывается в `pickAnchor` и `retrieveBundle`; в обычном `/dev` по умолчанию `undefined`).
 
 ---
 
-## 4. Накопительная логика `factsUsed` и Фаза 2 — реальное применение к `Chunk` (с Этапами 4–5)
+## 5. Встройка расходов и UI: `PipelineRun`, `/dev` и `/studio/stats` (без новых таблиц)
 
-При переходе к боевому `Cron` (Этап 4) и `EditorialWorkspace` (Этап 5) включается накопительный учёт и запись в таблицу `Chunk` (**строго только для `target = "cron"`**):
+Используется ровно тот же паттерн, что и для `ValidationRun`: `DepletionRun` остаётся автономной таблицей, но на чтении её `costs` и детали приклеиваются к `PipelineRun`.
 
-1. **Накопительный учёт фактов и правило «повторный `partial` сразу убивает факт»:**
-   - В `Chunk.factsUsed` хранится массив уровней длины `facts.length` со значениями `0 | 0.5 | 1` (напр. `[1, 0.5, 0, 1, 0]`).
-   - В `lib/math.ts` подключается парсер `parseFactLevels(chunk.factsUsed, chunk.facts.length)` (с безопасным выравниванием длины при изменении `facts[]`).
-   - На Шаге 4 факты с `existingLevels[i] >= 1.0` **пропускаются** (уже полностью выработаны и в чекер не отправляются).
-   - На Шаге 6 и при `commit` используется **накопительное сложение с потолком `1.0`**:
-     $$\text{nextLevels}[i] = \min\big(1.0,\ \text{existingLevels}[i] + \text{newLevel}[i]\big)$$
-     - `0 + 0.5` → `0.5` (`partial`, может сработать ещё максимум 1 раз);
-     - **`0.5 + 0.5` → `1.0`** (второе касание `partial` сразу доводит факт до `1.0` — факт «умирает» и больше не используется);
-     - `0.5 + 1.0` → `1.0`; `0 + 1.0` → `1.0`.
-   - `plannedDelta` считается как прирост поверх текущего баланса: `Math.max(0, round4(nextDepletion - c.depletion))`.
-2. **Атомарный `commitPendingDepletion(winnerRunId, postId)` (только `target = "cron"`):**
-   - В одной транзакции (`withDbRetry`):
-     `UPDATE "ChunkDepletionLedger" SET status = 'committed', "postId" = $postId, "resolvedAt" = NOW() WHERE "pipelineRunId" = $winnerRunId AND target = 'cron' AND status = 'pending' RETURNING ...`
-     (повторный вызов вернёт 0 строк — физическая защита от двойного списания).
-   - По реально вернувшимся строкам обновляется таблица `Chunk`:
-     - ядро (`case` / `knowledge`): `factsUsed` (накопительный merge `min(1.0, old + new)`), `bundleHits += 1`, `useCount += 1`, `lastUsedAt = NOW()`, `depletion` (пересчёт по формуле), `cooldownUntil = NOW() + plannedCooldownDays` (только если `> 0`);
-     - специи (`fact` / `swipe`): `useCount += 1`, `lastUsedAt = NOW()`, `cooldownUntil = NOW() + SPICE_COOLDOWN_DAYS` (`depletion` не меняется).
-   - 2-е/3-е места и `Reject All` → перевод `pending → reverted` (без изменения `Chunk.depletion`) + опциональный `soft-cooldown` на роль якоря.
-3. **Мягкое обнуление истёкших `Chunk.cooldownUntil`:**
-   - В `maybeClearExpiredCooldowns()` добавить `UPDATE "Chunk" SET "cooldownUntil" = NULL WHERE "cooldownUntil" IS NOT NULL AND "cooldownUntil" <= NOW()`.
-4. **Очистка тестовых `dev`-данных перед запуском продакшн-крона:**
-   - Удалить `dev`-строки из `ChunkDepletionLedger` и `DepletionRun` (`WHERE target = 'dev'`).
+### 5.1. Общий контракт стоимости (`src/shared/lib/costs.ts`)
+- Расширить `MERGED_COST_STEPS` ключом `"depletion"` и добавить хелпер (либо расширить `mergePipelineAndValidationCosts(pipelineCosts, validationCosts, depletionCosts)`), чтобы `depletion` суммировался в общую стоимость прогона **на чтении** без дублирования в `PipelineRun.costs`.
 
----
+### 5.2. API и Dev Workbench (`/dev`)
+- **`src/app/api/pipeline/run/route.ts` (`GET ?id=`):** рядом с `validationRun.findFirst` добавить `depletionRun.findFirst({ where: { pipelineRunId: id }, orderBy: { createdAt: "desc" }, select: { costs: true } })` и включить в `costs` ответа (и отдельным полем `depletionCosts`).
+- **`src/features/pipeline-run/server/run-from-db.ts`:** подгружать последний `DepletionRun` + его строки `ChunkDepletionLedger` (`depletion`) в `RunFromDbPayload`.
+- **SSE (`src/features/pipeline/events.ts` + `src/features/pipeline/index.ts`):** добавить лёгкое событие `DepletionEvent` (`type: "depletion"`, `runId`, `depletionRunId`, `status`, `entriesCount`, `error`) **без `cost`** (по существующему контракту SSE); после события клиент вызывает `GET`, как для `validation`.
+- **UI (`src/features/pipeline-run/`):**
+  - добавить `"depletion"` в `StepId`, `STEP_ORDER`, `STEP_LABELS` (`config/index.ts`, `model/types.ts`);
+  - создать `ui/blocks/DepletionBlock.tsx` по образцу `PunctuationBlock.tsx`: статус, `postFacts`, таблица чанков ядра (`role`, `bodySim`, `avgFactSim`, `bodyBonus`, `plannedDelta`, вердикты фактов `none/partial/full`, `cooldownTier/Days`), список специй с cooldown и стоимость `DepletionRun.costs`;
+  - подключить в `RunCard.tsx` и `model/from-db.ts`.
 
-## 5. Откат при удалении `Post` / `PipelineRun` и сверка (`reconcile`)
-
-1. **Откат (`rollback`) при удалении `Post` или `PipelineRun`:**
-   - Если по удаляемому `Post`/`PipelineRun` ранее выполнялся `commit` в `Chunk`, соответствующие `committed`-строки в `ChunkDepletionLedger` переводятся в `reverted` (или удаляются), после чего запускается **`recomputeChunkDepletion(affectedChunkIds)`**, которая пересчитывает `Chunk` (`factsUsed`, `bundleHits`, `useCount`, `lastUsedAt`, `depletion`, `cooldownUntil`) строго из оставшихся `committed`-строк.
-   - Для сохранения истории при удалении `PipelineRun` / `Post` в схеме уже заложен `onDelete: SetNull` на `ChunkDepletionLedger.{pipelineRunId, postId}`.
-2. **Сверка (`reconcileChunkDepletion`):** служебная утилита аудита баланса `Chunk` против `committed`-истории `ChunkDepletionLedger`.
+### 5.3. User Studio — Статистика (`/studio/stats`)
+- **`src/features/statistics/server/sync.ts` и `lib/rollup-builder.ts`:**
+  - по аналогии с `validations` подгружать последний `DepletionRun` (`orderBy: { createdAt: "desc" }, take: 1, select: { costs: true, stepErrors: true, durationMs: true, status: true }`) и включать его расходы в общую стоимость прогона (`totalCost`, `goodCost`, `wastedCost`) и отдельный шаг `"depletion"` (с инкрементом `ROLLUP_SCHEMA_VERSION`).
+- **`src/features/statistics/config/statistics.config.ts`:** заменить `FRESH_DEPLETION_THRESHOLD = 0.7` импортом `DEPLETION_TAU` из `src/features/retrieval/config/retrieval.config.ts`.
+- **`src/features/statistics/server/snapshots.ts` (`buildInventorySnapshot`) и `InventorySection.tsx`:**
+  - в `availableRows` добавить фильтр `OR: [{ cooldownUntil: null }, { cooldownUntil: { lte: now } }]` (для `case`/`knowledge`/`fact`/`swipe`);
+  - скрыть `avgDepletion` у неизнашиваемых типов (`fact`/`swipe`/`best`/`audience`);
+  - добавить счётчик чанков на активном `cooldown` (и опциональный inline-расчёт запаса недели на 7 постов по 4 пилларам, так как `capacity.ts` удалён).
+- **`src/features/studio/model/stats.types.ts`:** обновить нумерацию этапов в `RESERVED_LEARNING_SLOTS` под `LearningPlan.md` (`Depletion` 3, `Cron` 4, `EditorialWorkspace` 5, `SelfLearningEngine` 6).
 
 ---
 
-## 6. Фронтенд и Статистика
+## 6. Перевод промптов в БД (`ValidationFiles` / `PromptRevision`) и верификация
 
-1. **Dev Workbench (`/dev`):**
-   - добавить SSE-событие / карточку подэтапа `Depletion` с отображением сработавших фактов, `bodySim`, `plannedDelta`, тиров `cooldown` и стоимости `DepletionRun.costs`.
-2. **User Studio — Статистика (`/studio/stats`):**
-   - в `src/features/statistics/config/statistics.config.ts` заменить `FRESH_DEPLETION_THRESHOLD = 0.7` импортом `DEPLETION_TAU` из `src/features/retrieval/config/retrieval.config.ts`;
-   - в `src/features/statistics/server/snapshots.ts` (`buildInventorySnapshot`) и `InventorySection.tsx`: учитывать `cooldownUntil` (с ленивой отсечкой `<= NOW()`) в `availableCount` для `case`/`knowledge`/`fact`/`swipe`, скрыть `avgDepletion` у неизнашиваемых типов (`fact`/`swipe`/`best`/`audience`), вывести метрики по активным `cooldown`, протухшим по 21-дневному lease `pending`-записям и сигнал `checkWeeklyAnchorCapacity()`;
-   - подключить отображение автономных расходов `DepletionRun.costs` и обновить нумерацию этапов в `RESERVED_LEARNING_SLOTS` (`src/features/studio/model/stats.types.ts`).
+1. **Сид промптов и переключение загрузчика:**
+   - после правок по итогам калибровки промптов (`docs/Info_ForGeneration/validation/depletion/Depletion_Post_Facts_Prompt.md` и `Depletion_Fact_Checker_Prompt.md`) запустить `src/features/validation/scripts/seed-validation-files.ts`, чтобы завести оба файла в `ValidationFiles` и `PromptRevision` (они уже зарегистрированы в `VALIDATION_ENTRIES` в `src/features/prompts/config/prompt-files.config.ts`);
+   - переключить `src/features/depletion/lib/prompts.ts` с чтения с диска на чтение из БД через `getValidationFilesMap()` (`src/shared/lib/prompt-cache.ts`).
+2. **Проверки при реализации:**
+   - ручная миграция колонки `plannedBodyBonus` по `docs/DB_MIGRATIONS.md`, `prisma validate`, `prisma generate`;
+   - unit-тесты на: `parseFactLevels` (`number[] | null`), правило `0.5 + 0.5 → 1.0`, отсутствие двойного счёта `presencePenalty` (потолок `0.35` строго на `donorHits`), `computeChunkDepletionBalance`, `commit` / `revert` / `recompute` / `reconcile`, `getPendingDepletionOverlay` (`IS DISTINCT FROM` для `NULL`, `donorPenalty`), `effectiveDepletion` до `CORE_TOP_K`, мердж `depletion` в `costs` и роллапы статистики;
+   - `npm run typecheck`, `npm run test:retrieval`, `npm run test:pipeline`, `npm run test:statistics`.
