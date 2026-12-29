@@ -38,6 +38,7 @@ export const CASE_STAGE_LABELS: Record<ModelCase, string> = {
   synthesizer: "Validation · синтезатор",
   regenerator: "Regeneration",
   punctuation: "Punctuation",
+  depletion_facts: "Depletion · факты и чекер",
 };
 
 export interface ProfileCardChainGroup {

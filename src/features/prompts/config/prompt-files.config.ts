@@ -39,6 +39,9 @@ const VALIDATION_ENTRIES: ReadonlyArray<{ name: string; path: string }> = [
   { name: "Validation_Synthesizer_Prompt", path: "docs/Info_ForGeneration/validation/Validation_Synthesizer_Prompt.md" },
   // Вынесенный из TypeScript промпт EvalKit (BeforeLearning §3.1)
   { name: "Eval_Judge_Prompt", path: "docs/Info_ForGeneration/validation/eval/Eval_Judge_Prompt.md" },
+  // Промпты контура расчёта износа чанков (Depletion Этап 3; на текущей итерации читаются с диска)
+  { name: "Depletion_Post_Facts_Prompt", path: "docs/Info_ForGeneration/validation/depletion/Depletion_Post_Facts_Prompt.md" },
+  { name: "Depletion_Fact_Checker_Prompt", path: "docs/Info_ForGeneration/validation/depletion/Depletion_Fact_Checker_Prompt.md" },
 ];
 
 export const GENERATION_PROMPT_FILES: readonly PromptFileDefinition[] = GENERATION_ENTRIES.map((e, i) => ({

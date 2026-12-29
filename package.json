@@ -37,6 +37,7 @@
     "prompts:export": "tsx src/features/prompts/scripts/export-prompts.ts",
     "describe:best": "tsx src/features/validation/scripts/describe-best.ts",
     "stats:rebuild": "tsx --env-file=.env src/features/statistics/scripts/rebuild-stats.ts",
+    "depletion:run": "tsx --env-file=.env src/features/depletion/scripts/run-depletion.ts",
     "test:pipeline-run": "node --import tsx --test src/features/pipeline-run/__tests__/*.test.ts",
     "test:statistics": "node --import tsx --test src/features/statistics/__tests__/*.test.ts"
   },

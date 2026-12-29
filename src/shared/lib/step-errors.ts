@@ -29,6 +29,11 @@ export type ValidationErrorStep =
   | "structure"
   | "synthesizer";
 
+export type DepletionErrorStep =
+  | "post_facts"
+  | "embeddings"
+  | "fact_judge";
+
 export interface StepErrorEntry<S extends string = string> {
   step: S;
   code: ErrorCode;
@@ -41,6 +46,7 @@ export interface StepErrorEntry<S extends string = string> {
 
 export type PipelineStepError = StepErrorEntry<PipelineErrorStep>;
 export type ValidationStepError = StepErrorEntry<ValidationErrorStep>;
+export type DepletionStepError = StepErrorEntry<DepletionErrorStep>;
 
 export interface CreateStepErrorInput<S extends string = string> {
   step: S;

@@ -23,7 +23,8 @@ export type ModelCase =
   | "structure_ensemble_b"
   | "synthesizer"
   | "regenerator"
-  | "punctuation";
+  | "punctuation"
+  | "depletion_facts";
 
 export const MODEL_CASES: readonly ModelCase[] = [
   "chunking",
@@ -46,6 +47,7 @@ export const MODEL_CASES: readonly ModelCase[] = [
   "synthesizer",
   "regenerator",
   "punctuation",
+  "depletion_facts",
 ];
 
 export type ModelProfileId = "base" | "gemini" | "claudehub";
@@ -181,6 +183,7 @@ const BASE_CASES: Record<ModelCase, ProfileCaseChain> = {
   synthesizer: { models: [DS_1214, DS_1017, MISTRAL_NANO] },
   regenerator: { models: [DS_1214, DS_1017, MISTRAL_NANO] },
   punctuation: { models: [DS_1214, DS_1017, MISTRAL_NANO] },
+  depletion_facts: { models: [DS_1214, DS_1017, MISTRAL_NANO] },
 };
 
 // --- gemini (Google AI Studio) ---
@@ -202,6 +205,7 @@ const GEMINI_CASES: Partial<Record<ModelCase, ProfileCaseChain>> = {
   regenerator: { models: GEMINI_CHAIN },
   punctuation: { models: GEMINI_CHAIN },
   title: { models: GEMINI_CHAIN },
+  depletion_facts: { models: GEMINI_CHAIN },
 };
 
 // --- claudehub ---
@@ -261,6 +265,7 @@ const CLAUDEHUB_CASES: Partial<Record<ModelCase, ProfileCaseChain>> = {
   synthesizer: { models: [QWEN_MAX, QWEN_FLASH, ASTRA] },
   regenerator: { models: [OPUS, ASTRA, KIMI] },
   punctuation: { models: [QWEN_FLASH, QWEN_MAX, ASTRA] },
+  depletion_facts: { models: [OPUS, ASTRA, KIMI] },
 };
 
 export const MODEL_PROFILES: Record<ModelProfileId, ModelProfileDefinition> = {
@@ -280,7 +285,7 @@ export const MODEL_PROFILES: Record<ModelProfileId, ModelProfileDefinition> = {
     id: "gemini",
     label: "Gemini",
     hint:
-      "Drafts · Validation (аналитик, синтезатор) · Regeneration · Punctuation · Title → Google AI Studio",
+      "Drafts · Validation (аналитик, синтезатор) · Regeneration · Punctuation · Title · Depletion → Google AI Studio",
     transport: {
       providerName: "Google",
       logLabel: "gemini",
@@ -310,7 +315,7 @@ export const MODEL_PROFILES: Record<ModelProfileId, ModelProfileDefinition> = {
     id: "claudehub",
     label: "ClaudeHub",
     hint:
-      "Drafts · Judge · Validation · Cleaner · Regeneration · Punctuation · Title → ClaudeHub (per-case цепочки)",
+      "Drafts · Judge · Validation · Cleaner · Regeneration · Punctuation · Title · Depletion → ClaudeHub (per-case цепочки)",
     transport: {
       providerName: "ClaudeHub",
       logLabel: "claudehub",
