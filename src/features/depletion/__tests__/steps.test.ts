@@ -115,9 +115,9 @@ test("checkFactCandidates groups into S1..Sk with sequential promptIds P1..Pn, h
   assert.equal(userContent.includes("anchor"), false);
   assert.equal(userContent.includes("donor"), false);
 
-  const jsonMatch = userContent.match(/\{\"sources\":\[[\s\S]*?\]\}/);
-  assert.ok(jsonMatch, "user prompt must contain serialized { sources } JSON");
-  const payload = JSON.parse(jsonMatch[0]) as {
+  const jsonLine = userContent.split("\n").find((line) => line.startsWith('{"sources":'));
+  assert.ok(jsonLine, "user prompt must contain serialized { sources } JSON");
+  const payload = JSON.parse(jsonLine) as {
     sources: Array<{
       sourceId: string;
       sourceType: string;
