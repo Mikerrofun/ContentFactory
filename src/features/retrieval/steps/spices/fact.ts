@@ -19,7 +19,10 @@ interface FactRow {
 export async function selectFact(profile: AnchorProfile): Promise<ScoredChunk[]> {
   const rows = await prisma.$queryRaw<FactRow[]>`
     SELECT id, text, pillar, topic, "allowedContext", forbidden, "canPublish", "chunkEmbedding"::text AS embedding
-    FROM "Chunk" WHERE type = 'fact' AND "chunkEmbedding" IS NOT NULL
+    FROM "Chunk"
+    WHERE type = 'fact'
+      AND "chunkEmbedding" IS NOT NULL
+      AND ("cooldownUntil" IS NULL OR "cooldownUntil" <= NOW())
   `;
   return rows
     .map((r) =>

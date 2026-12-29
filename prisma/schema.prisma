@@ -82,7 +82,8 @@ model Chunk {
   llmModel         String?
   llmPromptVersion String?
 
-  bestPassport BestPassport?
+  bestPassport    BestPassport?
+  depletionLedger ChunkDepletionLedger[]
 
   @@index([type])
   @@index([pillar])
@@ -155,9 +156,10 @@ model Post {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
-  run         PipelineRun?    @relation(fields: [pipelineRunId], references: [id], onDelete: SetNull)
-  episodes    Episode[]
-  validations ValidationRun[]
+  run             PipelineRun?           @relation(fields: [pipelineRunId], references: [id], onDelete: SetNull)
+  episodes        Episode[]
+  validations     ValidationRun[]
+  depletionLedger ChunkDepletionLedger[]
 
   @@index([source, reviewStatus, createdAt])
   @@index([type, createdAt])
@@ -269,13 +271,15 @@ model PipelineRun {
   updatedAt        DateTime  @updatedAt
 
   // Дочерние артефакты (FK на детях: pipelineRunId → PipelineRun, ON DELETE CASCADE).
-  bundle        RetrievalBundle?
-  eval          EvalRun?
-  post          GeneratedPost?
-  approvedPost  Post?
-  validations   ValidationRun[]
-  regenerations RegenerationRun[]
-  punctuations  PunctuationRun[]
+  bundle          RetrievalBundle?
+  eval            EvalRun?
+  post            GeneratedPost?
+  approvedPost    Post?
+  validations     ValidationRun[]
+  regenerations   RegenerationRun[]
+  punctuations    PunctuationRun[]
+  depletionRuns   DepletionRun[]
+  depletionLedger ChunkDepletionLedger[]
 
   @@index([source, createdAt])
   @@index([source, status, createdAt])
@@ -643,4 +647,86 @@ model StatsSyncState {
   revisionsFingerprint  String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
+}
+
+// ─────────────────────── ИЗНОС ЧАНКОВ (Этап 3: Depletion) ───────────────────────
+
+enum DepletionTarget {
+  dev
+  cron
+}
+
+enum DepletionRunStatus {
+  done
+  failed
+}
+
+enum DepletionLedgerStatus {
+  pending
+  committed
+  reverted
+}
+
+enum DepletionChunkRole {
+  anchor
+  donor
+  spice
+}
+
+enum CooldownTier {
+  none
+  soft
+  medium
+  high
+}
+
+model DepletionRun {
+  id                 String             @id @default(cuid())
+  pipelineRunId      String?
+  target             DepletionTarget
+  status             DepletionRunStatus
+  costs              Json?
+  stepErrors         Json?
+  durationMs         Int?
+  postFacts          Json?
+  thresholdsSnapshot Json?
+  statsJson          Json?
+  createdAt          DateTime           @default(now())
+
+  run           PipelineRun?           @relation(fields: [pipelineRunId], references: [id], onDelete: SetNull)
+  ledgerEntries ChunkDepletionLedger[]
+
+  @@index([pipelineRunId])
+  @@index([target, createdAt])
+}
+
+model ChunkDepletionLedger {
+  id                   String                @id @default(cuid())
+  depletionRunId       String?
+  chunkId              String
+  pipelineRunId        String?
+  reviewSetId          String?
+  postId               String?
+  target               DepletionTarget
+  role                 DepletionChunkRole
+  plannedDelta         Float
+  plannedFactsUsed     Json?
+  plannedBundleHit     Boolean
+  plannedCooldownTier  CooldownTier
+  plannedCooldownDays  Int?
+  plannedCooldownUntil DateTime?
+  factMatches          Json?
+  status               DepletionLedgerStatus @default(pending)
+  expiresAt            DateTime
+  createdAt            DateTime              @default(now())
+  resolvedAt           DateTime?
+
+  depletionRun DepletionRun? @relation(fields: [depletionRunId], references: [id], onDelete: Cascade)
+  chunk        Chunk         @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+  run          PipelineRun?  @relation(fields: [pipelineRunId], references: [id], onDelete: SetNull)
+  post         Post?         @relation(fields: [postId], references: [id], onDelete: SetNull)
+
+  @@index([pipelineRunId, status])
+  @@index([reviewSetId, status])
+  @@index([depletionRunId])
 }

@@ -8,15 +8,15 @@
 ## 1. Калибровка порогов и тестирование (сразу после базовой реализации)
 
 1. **Написание тестов (`npm run test:depletion`):**
-   - unit-тесты на двусторонний скоринг (`0.70·factSim + 0.30·bodySim`), 1-кратное кэширование `bodySim` на чанк, `bodyBonus`, потолок `0.35` на `bundleHits` доноров, тиры `cooldown` (`none 0d` / `soft 4d` / `medium 7d` / `high 12d`, специи `soft 7d`);
-   - тесты на жёсткие SQL-фильтры в `recallCore` (`id != anchorId`, `depletion <= 0.7`, `cooldownUntil`), `selectFact`, `selectSwipe`, `pickAnchorByPillar` (`NoAvailableAnchorError`) и `checkWeeklyAnchorCapacity`.
+   - unit-тесты на двусторонний скоринг (`0.70·factSim + 0.30·bodySim`), 1-кратное кэширование `bodySim` на чанк, `bodyBonus`, потолок `0.35` на `bundleHits` доноров, тиры `cooldown` (`none 0d` / `soft 4d` / `medium 7d` / `high 12d`, специи `soft 4d`);
+   - тесты на жёсткие SQL-фильтры в `recallCore` (`id != anchorId`, `depletion <= 0.7`, `cooldownUntil`), `selectFact`, `selectSwipe`, `pickAnchorByPillar` (`NoAvailableAnchorError`); тесты на `checkWeeklyAnchorCapacity` — после его реализации в §3.3.
 2. **Калибровка параметров на реальных прогонах:**
    - Прогнать `npm run depletion:run` на 15–30 готовых `PipelineRun` из БД (пока `DEPLETION_PREFILTER_TAU = 0` — в чекер идут все пары);
    - По фактическому распределению `factSim`, `bodySim`, `pairScore` и вердиктов `none | partial | full` подобрать и выставить в `src/features/depletion/config/depletion.config.ts`:
      - реальную границу шума `DEPLETION_PREFILTER_TAU` (вместо `0`);
      - финальные веса `W_FACT / W_BODY` (старт `0.70 / 0.30`);
      - порог и величину бонуса за пересказ тела `BODY_HIGH_TAU / BODY_HIGH_BONUS` (старт `0.78 / 0.10`);
-     - веса `partial / full` (`0.5 / 1.0`) и сроки cooldown (`4 / 7 / 12` дн., специи `7` дн.).
+     - веса `partial / full` (`0.5 / 1.0`) и сроки cooldown (`4 / 7 / 12` дн., специи `soft = 4` дн.).
 
 ---
 
@@ -34,8 +34,13 @@
 
 Делается ради живых тестов кэша и для Этапа 4 (`Cron`):
 
-1. **Функция `getPendingDepletionOverlay({ target, excludeReviewSetId?, excludePipelineRunId?, divisor? })`:**
-   - Вызывает `maybeClearExpiredCooldowns()`, затем одним лёгким `SELECT` читает `ChunkDepletionLedger`:
+1. **Ленивое протухание `pending` / `cooldown` (`maybeClearExpiredCooldowns()`) и функция `getPendingDepletionOverlay({ target, excludeReviewSetId?, excludePipelineRunId?, divisor? })`:**
+   - **Единый принцип ленивого протухания (TTL без отдельного фонового крона):**
+     - если `pending`-запись не была применена (`committed`) или отклонена (`reverted`) за `PENDING_LEASE_DAYS = 21` день (`expiresAt <= NOW()`), она лениво считается протухшей;
+     - истёкшие `plannedCooldownUntil <= NOW()` (и позже `Chunk.cooldownUntil <= NOW()` в §4.3) лениво считаются снятыми;
+     - при чтении (`getPendingDepletionOverlay`, `checkWeeklyAnchorCapacity`, `/studio/stats`) эти записи сразу отбрасываются условиями `WHERE` (`"expiresAt" > NOW()`, `"cooldownUntil" <= NOW()`), даже если sweep-обновление в БД ещё не выполнилось;
+     - **подключить `maybeClearExpiredCooldowns()`** (уже реализована в `src/features/depletion/lib/persist-depletion.ts`, в базовом костяке пока не вызывается) в начале `getPendingDepletionOverlay()` (и при необходимости на входе `retrieveBundle`), чтобы лениво синхронизировать БД (`plannedCooldownUntil = NULL` и `status = 'reverted', resolvedAt = NOW()` при `expiresAt <= NOW()`).
+   - Затем одним лёгким `SELECT` читает `ChunkDepletionLedger`:
      - `WHERE status = 'pending' AND target = $target AND "expiresAt" > NOW()`
      - **SQL-защита для `NULL`:** строго `"reviewSetId" IS DISTINCT FROM $excludeReviewSetId` (не `!=`, который при `NULL` даёт `false`).
    - Возвращает чистый JS-объект `DepletionOverlay` (без импорта `ChunkDepletionLedger` внутри `retrieval`):
@@ -49,6 +54,10 @@
    - `recallCore`: добавить `AND id != ALL($cooldownCoreIds::text[])` в SQL `WHERE`, а в JS **до `slice(0, CORE_TOP_K)`** считать `effectiveDepletion = min(1, chunk.depletion + donorPenalty)`, отсекать `> 0.7` и пересчитывать `fresh()`.
    - `selectFact` / `selectSwipe`: добавить `AND id != ALL($cooldownSpiceIds::text[])` в SQL `WHERE`.
    - В `PipelineDeps` добавить опциональный `depletionOverlay?: DepletionOverlay` (и флаг `--use-depletion-cache` для CLI-тестов; в обычном `/dev` по умолчанию выключено).
+3. **Реализация и подключение проверки недельного запаса якорей (`src/features/depletion/lib/capacity.ts` → `checkWeeklyAnchorCapacity`):**
+   - Вынесено из базового костяка (файл удалён до этого этапа), т.к. реальные потребители — `Cron` (Этап 4) и `/studio/stats` (§6.2), а расчёт запаса должен учитывать `depletionOverlay`.
+   - Реализовать `checkWeeklyAnchorCapacity(overlay?)` (считает свежие доступные чанки ядра `type IN ('case', 'knowledge')`, `depletion <= DEPLETION_TAU`, без активного `cooldownUntil` и с учётом `depletionOverlay` по 4 пилларам `PROOF`, `METHOD`, `TRUST`, `HUMAN`) и чистую `evaluateWeeklyAnchorCapacity(byPillar)` под недельную схему `4 разных пиллара + 3 повтора (из пилларов с наибольшим запасом) = 7 постов` (`ok`, `byPillar`, `deficitPillars`, `maxWeeklyPosts`).
+   - Подключить в `Cron` (проверка перед запуском недельного батча) и в `buildInventorySnapshot` (`/studio/stats`, §6.2).
 
 ---
 
@@ -96,5 +105,5 @@
    - добавить SSE-событие / карточку подэтапа `Depletion` с отображением сработавших фактов, `bodySim`, `plannedDelta`, тиров `cooldown` и стоимости `DepletionRun.costs`.
 2. **User Studio — Статистика (`/studio/stats`):**
    - в `src/features/statistics/config/statistics.config.ts` заменить `FRESH_DEPLETION_THRESHOLD = 0.7` импортом `DEPLETION_TAU` из `src/features/retrieval/config/retrieval.config.ts`;
-   - в `src/features/statistics/server/snapshots.ts` (`buildInventorySnapshot`) и `InventorySection.tsx`: учитывать `cooldownUntil` в `availableCount` для `case`/`knowledge`/`fact`/`swipe`, скрыть `avgDepletion` у неизнашиваемых типов (`fact`/`swipe`/`best`/`audience`), вывести метрики по активным `cooldown` и сигнал `checkWeeklyAnchorCapacity()`;
+   - в `src/features/statistics/server/snapshots.ts` (`buildInventorySnapshot`) и `InventorySection.tsx`: учитывать `cooldownUntil` (с ленивой отсечкой `<= NOW()`) в `availableCount` для `case`/`knowledge`/`fact`/`swipe`, скрыть `avgDepletion` у неизнашиваемых типов (`fact`/`swipe`/`best`/`audience`), вывести метрики по активным `cooldown`, протухшим по 21-дневному lease `pending`-записям и сигнал `checkWeeklyAnchorCapacity()`;
    - подключить отображение автономных расходов `DepletionRun.costs` и обновить нумерацию этапов в `RESERVED_LEARNING_SLOTS` (`src/features/studio/model/stats.types.ts`).

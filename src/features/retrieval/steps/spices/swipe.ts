@@ -18,7 +18,10 @@ interface SwipeRow {
 export async function selectSwipe(profile: AnchorProfile): Promise<ScoredChunk[]> {
   const rows = await prisma.$queryRaw<SwipeRow[]>`
     SELECT id, text, pillar, "whyItWorks", structure, "patternsToBorrow", "doNotCopy", "chunkEmbedding"::text AS embedding
-    FROM "Chunk" WHERE type = 'swipe' AND "chunkEmbedding" IS NOT NULL
+    FROM "Chunk"
+    WHERE type = 'swipe'
+      AND "chunkEmbedding" IS NOT NULL
+      AND ("cooldownUntil" IS NULL OR "cooldownUntil" <= NOW())
   `;
   return rows
     .map((r) =>

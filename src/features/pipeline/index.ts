@@ -13,6 +13,7 @@ import { savePostTitle } from "@/features/generation/BodyGeneration/lib/persist-
 import { runValidation } from "@/features/validation/Validation";
 import { runRegeneration } from "@/features/regeneration";
 import { runPunctuation } from "@/features/punctuation";
+import { runDepletionAnalysis } from "@/features/depletion";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
 import {
   computePromptConfigHash,
@@ -82,6 +83,7 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
   const doValidation = deps.runValidation ?? runValidation;
   const doRegeneration = deps.runRegeneration ?? runRegeneration;
   const doPunctuation = deps.runPunctuation ?? runPunctuation;
+  const doDepletion = deps.runDepletion ?? (!deps.createRun ? runDepletionAnalysis : null);
   const makeTitle = deps.generateTitle ?? generateTitle;
   const loadTitle = deps.loadTitleFiles ?? loadTitleFiles;
   const loadTitleRefs = deps.loadTitleRefs ?? loadTitleFileRefs;
@@ -554,6 +556,23 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
       durationMs,
       finishedAt,
     });
+
+    // Пост-шаг Depletion пишется до закрытия SSE-потока; сбой не откатывает успешный PipelineRun.
+    if (doDepletion) {
+      try {
+        await doDepletion(
+          {
+            pipelineRunId: runId,
+            target: source === "cron" ? "cron" : "dev",
+            finalBody,
+            bundleChunks: bundle.chunks,
+          },
+          { signal: deps.signal },
+        );
+      } catch (de) {
+        console.warn(`[pipeline] depletion error (не роняем прогон): ${(de as Error).message}`);
+      }
+    }
 
     emit({
       type: "title",

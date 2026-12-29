@@ -7,6 +7,7 @@ import type { EvalContext } from "@/features/generation/Generation/steps/cleaner
 import type { RunValidationInput, RunValidationOutput, ValidationDeps } from "@/features/validation/Validation/types/validation-flow.types";
 import type { RegenerationDeps, RunRegenerationInput, RunRegenerationOutput } from "@/features/regeneration/types/regeneration.types";
 import type { PunctuationDeps, RunPunctuationInput, RunPunctuationOutput } from "@/features/punctuation/types/punctuation.types";
+import type { DepletionDeps, DepletionInput, DepletionOutput } from "@/features/depletion/types/depletion.types";
 import type { EvalResult } from "@/features/retrieval/eval/types";
 import type { PromptSnapshot } from "@/shared/lib/prompt-cache";
 import type { StepCostEntry } from "@/shared/lib/costs";
@@ -47,6 +48,7 @@ export interface PipelineDeps {
   runValidation?: (input: RunValidationInput, deps?: ValidationDeps) => Promise<RunValidationOutput>;
   runRegeneration?: (input: RunRegenerationInput, deps?: RegenerationDeps) => Promise<RunRegenerationOutput>;
   runPunctuation?: (input: RunPunctuationInput, deps?: PunctuationDeps) => Promise<RunPunctuationOutput>;
+  runDepletion?: (input: DepletionInput, deps?: DepletionDeps) => Promise<DepletionOutput>;
   generateTitle?: GenerateTitleFn;
   loadTitleFiles?: () => Promise<Map<string, string>>;
   loadTitleRefs?: () => Promise<PromptFileRef[]>;

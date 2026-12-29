@@ -55,6 +55,12 @@ export const VALIDATION_COST_STEPS = [
   "synthesizer",
 ] as const;
 
+export const DEPLETION_COST_STEPS = [
+  "post_facts",
+  "embeddings",
+  "fact_judge",
+] as const;
+
 // Сводный список строго для UI/API ответа (7 шагов PipelineRun.costs + вычисляемый validation из ValidationRun.costs).
 export const MERGED_COST_STEPS = [
   "eval",
@@ -69,6 +75,7 @@ export const MERGED_COST_STEPS = [
 
 export type PipelineCostStep = (typeof PIPELINE_COST_STEPS)[number];
 export type ValidationCostStep = (typeof VALIDATION_COST_STEPS)[number];
+export type DepletionCostStep = (typeof DEPLETION_COST_STEPS)[number];
 export type MergedCostStep = (typeof MERGED_COST_STEPS)[number];
 
 const USD_SCALE = 1e9;

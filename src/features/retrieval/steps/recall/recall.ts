@@ -1,6 +1,6 @@
 // Шаг 1. CORE recall (chunk ∪ fact). chunkVec — top-RECALL_K без гейта; factVec (JS) —
 // factSim к anchor.factEmbeddings; rel_core = (chunkSim+factSim)/2 с гардом; top-CORE_TOP_K.
-import { CORE_TOP_K, RECALL_K } from "../../config/retrieval.config";
+import { CORE_TOP_K, DEPLETION_TAU, RECALL_K } from "../../config/retrieval.config";
 import { prisma } from "../../lib/prisma";
 import { blendScore, fresh, prior } from "../../lib/rrf";
 import { cosine } from "../../lib/matching";
@@ -91,7 +91,10 @@ export async function recallCore(profile: AnchorProfile): Promise<ScoredChunk[]>
            1 - ("chunkEmbedding" <=> ${literal}::vector) AS score
     FROM "Chunk"
     WHERE type IN ('case', 'knowledge')
+      AND id != ${profile.id}
       AND "chunkEmbedding" IS NOT NULL
+      AND depletion <= ${DEPLETION_TAU}
+      AND ("cooldownUntil" IS NULL OR "cooldownUntil" <= NOW())
     ORDER BY score DESC
     LIMIT ${RECALL_K}
   `;
