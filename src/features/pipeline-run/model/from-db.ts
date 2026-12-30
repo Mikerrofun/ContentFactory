@@ -22,6 +22,7 @@ import { STEP_ORDER, VALIDATION_STEP_ORDER } from "../config";
 import { normalizeEntry } from "../api/validation";
 import { normalizeRegeneration } from "../api/regeneration";
 import { normalizePunctuation } from "../api/punctuation";
+import { normalizeDepletion } from "../api/depletion";
 import {
   flattenStepCosts,
   MERGED_COST_STEPS,
@@ -135,6 +136,31 @@ export interface RunFromDb {
     durationMs: number | null;
     model: string | null;
     promptVersion: string | null;
+  } | null;
+  depletion?: {
+    id: string;
+    target: string;
+    status: string;
+    costs: unknown;
+    stepErrors: unknown;
+    durationMs: number | null;
+    postFacts: unknown;
+    statsJson: unknown;
+    createdAt?: string;
+    ledgerEntries: Array<{
+      id: string;
+      chunkId: string;
+      role: string;
+      status: string;
+      plannedDelta: number;
+      plannedBodyBonus?: number;
+      plannedFactsUsed: unknown;
+      plannedBundleHit: boolean;
+      plannedCooldownTier: string;
+      plannedCooldownDays: number | null;
+      plannedCooldownUntil: string | null;
+      factMatches: unknown;
+    }>;
   } | null;
 }
 
@@ -453,6 +479,14 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
   }
   mark("final", !!steps.final);
 
+  const depletion = raw.depletion ? normalizeDepletion(raw.depletion) : null;
+  if (depletion) steps.depletion = depletion;
+  stepStatus.depletion = depletion
+    ? depletion.status === "failed"
+      ? "error"
+      : "done"
+    : "pending";
+
   // На случай рассинхрона STEP_ORDER и mark(): все шаги должны иметь статус.
   for (const stepId of STEP_ORDER) {
     if (!stepStatus[stepId]) stepStatus[stepId] = "pending";
@@ -590,6 +624,14 @@ export function runFromDbToLoaded(raw: RunFromDb): RunState {
     } satisfies FinalData;
   }
   mark("final", !!steps.final);
+
+  const depletion = raw.depletion ? normalizeDepletion(raw.depletion) : null;
+  if (depletion) steps.depletion = depletion;
+  stepStatus.depletion = depletion
+    ? depletion.status === "failed"
+      ? "error"
+      : "done"
+    : "pending";
 
   for (const stepId of STEP_ORDER) {
     if (!stepStatus[stepId]) stepStatus[stepId] = "pending";

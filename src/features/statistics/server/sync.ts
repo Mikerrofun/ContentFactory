@@ -188,6 +188,16 @@ async function fetchTerminalRunsForRollup(dirtyDateKeys: string[] | null): Promi
           durationMs: true,
         },
       },
+      depletionRuns: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: {
+          status: true,
+          costs: true,
+          stepErrors: true,
+          durationMs: true,
+        },
+      },
     },
   });
 
@@ -227,6 +237,7 @@ async function fetchTerminalRunsForRollup(dirtyDateKeys: string[] | null): Promi
     validation: r.validations[0] ?? null,
     regeneration: r.regenerations[0] ?? null,
     punctuation: r.punctuations[0] ?? null,
+    depletion: r.depletionRuns[0] ?? null,
   }));
 }
 

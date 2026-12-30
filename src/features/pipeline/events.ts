@@ -27,7 +27,8 @@ export type RunStep =
   | "regeneration"
   | "punctuation"
   | "title"
-  | "final";
+  | "final"
+  | "depletion";
 
 export type CostStep = "eval" | "cleaned" | "drafts" | "judge" | "validation" | "regeneration" | "punctuation" | "title";
 
@@ -159,6 +160,16 @@ export interface PunctuatedEvent {
   error: string | null;
 }
 
+// Этап расчёта износа чанков после финализации прогона (строго без cost: цены и детали читаются GET'ом).
+export interface DepletionEvent {
+  type: "depletion";
+  runId: string;
+  depletionRunId: string | null;
+  status: "done" | "failed";
+  entriesCount: number;
+  error: string | null;
+}
+
 export interface DoneEvent {
   type: "done";
   runId: string;
@@ -188,6 +199,7 @@ export type PipelineEvent =
   | ValidationStepEvent
   | RegeneratedEvent
   | PunctuatedEvent
+  | DepletionEvent
   | TitleEvent
   | DoneEvent
   | ErrorEvent;

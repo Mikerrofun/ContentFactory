@@ -23,12 +23,14 @@ export function InventorySection({ inventory }: { inventory: InventorySnapshot |
 
   const maxTypeTotal = Math.max(...inventory.byType.map((r) => r.total), 1);
   const maxRunway = Math.max(...inventory.runway.map((r) => r.runwayWeeks), 1);
+  const activeCooldowns = inventory.activeCooldownTotal ?? 0;
+  const capacity = inventory.weeklyAnchorCapacity;
 
   return (
     <section id="inventory" className="scroll-mt-28">
       <SectionTitle
         title="База знаний и Runway"
-        subtitle={`Всего ${formatInt(inventory.totalChunks)} чанков · минимальный Runway ${inventory.minRunwayWeeks.toFixed(1).replace(".", ",")} нед.`}
+        subtitle={`Всего ${formatInt(inventory.totalChunks)} чанков · на cooldown: ${formatInt(activeCooldowns)} · минимальный Runway ${inventory.minRunwayWeeks.toFixed(1).replace(".", ",")} нед.`}
       />
 
       <div className="grid gap-3 lg:grid-cols-3">
@@ -61,7 +63,9 @@ export function InventorySection({ inventory }: { inventory: InventorySnapshot |
                   />
                 </div>
                 <p className="mt-1 text-[10px] text-ink-3 tabular-nums">
-                  Доступно: {row.availableCount} · ср. износ {formatPct(row.avgDepletion * 100, 1)}
+                  Доступно: {row.availableCount}
+                  {row.avgDepletion !== null ? ` · ср. износ ${formatPct(row.avgDepletion * 100, 1)}` : ""}
+                  {(row.cooldownCount ?? 0) > 0 ? ` · cooldown: ${row.cooldownCount}` : ""}
                 </p>
               </li>
             ))}
@@ -108,6 +112,31 @@ export function InventorySection({ inventory }: { inventory: InventorySnapshot |
               );
             })}
           </ul>
+          {capacity ? (
+            <div className="border-t border-line px-4 py-3">
+              <div
+                className={`rounded-lg border px-3 py-2 text-[11px] leading-relaxed ${
+                  capacity.ok
+                    ? "border-success/30 bg-success-soft/50 text-success"
+                    : "border-warning/40 bg-warning-soft/60 text-warning"
+                }`}
+              >
+                <div className="font-semibold">
+                  {capacity.ok
+                    ? `Недельный запас якорей в норме (${capacity.totalUniqueAvailable} доступно, нужно ≥ ${capacity.requiredPosts})`
+                    : `Риск нехватки якорей на неделю (${capacity.totalUniqueAvailable} из ${capacity.requiredPosts})`}
+                </div>
+                {!capacity.ok ? (
+                  <div className="mt-0.5 text-[10px] opacity-90">
+                    {capacity.missingPillars.length > 0
+                      ? `Нет якорей для пилларов: ${capacity.missingPillars.join(", ")}. `
+                      : ""}
+                    Повторы: {capacity.repeatsAvailable}/{capacity.repeatsNeeded}.
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
         </StudioCard>
 
         {/* Топ-10 изношенных чанков ядра */}

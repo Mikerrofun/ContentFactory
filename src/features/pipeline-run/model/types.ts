@@ -15,7 +15,8 @@ export type StepId =
   | "regeneration"
   | "punctuation"
   | "title"
-  | "final";
+  | "final"
+  | "depletion";
 
 export type StepStatus = "pending" | "active" | "done" | "error";
 export type RunStatus = "running" | "done" | "error";
@@ -417,7 +418,66 @@ export interface PunctuationData {
   fetchError?: string | null;
 }
 
-export type StepCosts = Partial<Record<"eval" | "cleaned" | "drafts" | "judge" | "validation" | "regeneration" | "punctuation" | "title", number>>;
+export type DepletionStatusView = "done" | "failed";
+export type DepletionFetchState = "idle" | "loading" | "loaded" | "error";
+
+export interface DepletionFactDiagnosticView {
+  index: number;
+  factSim: number | null;
+  pairScore: number;
+  bestPostFact: string;
+  level: "none" | "partial" | "full";
+  decision: string;
+}
+
+export interface DepletionFactMatchesView {
+  bodySim: number | null;
+  avgFactSim: number | null;
+  bodyBonus: number;
+  facts: DepletionFactDiagnosticView[];
+}
+
+export interface DepletionLedgerEntryView {
+  id: string;
+  chunkId: string;
+  role: "anchor" | "donor" | "spice";
+  status: string;
+  plannedDelta: number;
+  plannedBodyBonus: number;
+  plannedFactsUsed: Record<string, number> | null;
+  plannedBundleHit: boolean;
+  plannedCooldownTier: "none" | "soft" | "medium" | "high";
+  plannedCooldownDays: number | null;
+  plannedCooldownUntil: string | null;
+  factMatches: DepletionFactMatchesView | null;
+}
+
+export interface DepletionStepCostsView {
+  post_facts?: number;
+  embeddings?: number;
+  fact_judge?: number;
+}
+
+export interface DepletionData {
+  depletionRunId: string | null;
+  target: "dev" | "cron" | null;
+  status: DepletionStatusView;
+  durationMs: number | null;
+  entriesCount: number;
+  postFacts: string[];
+  costs: DepletionStepCostsView;
+  ledgerEntries: DepletionLedgerEntryView[];
+  error: string | null;
+  fetchState?: DepletionFetchState;
+  fetchError?: string | null;
+}
+
+export type StepCosts = Partial<
+  Record<
+    "eval" | "cleaned" | "drafts" | "judge" | "validation" | "regeneration" | "punctuation" | "title" | "depletion",
+    number
+  >
+>;
 
 export type StepDataMap = {
   bundle: BundleData;
@@ -431,6 +491,7 @@ export type StepDataMap = {
   punctuation: PunctuationData;
   title: TitleData;
   final: FinalData;
+  depletion: DepletionData;
 };
 
 // Метаданные прогона, подгруженного из БД (кнопка «Загрузить из БД»):
@@ -502,6 +563,14 @@ export type SSEEvent =
       error: string | null;
     }
   | ({ type: "punctuated"; runId: string } & PunctuationData)
+  | {
+      type: "depletion";
+      runId: string;
+      depletionRunId: string | null;
+      status: DepletionStatusView;
+      entriesCount: number;
+      error: string | null;
+    }
   | ({ type: "title"; runId: string } & TitleData)
   | ({ type: "done"; runId: string } & FinalData)
   | { type: "error"; runId: string; step: string; message: string };

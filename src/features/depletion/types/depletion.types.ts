@@ -76,9 +76,11 @@ export interface CoreChunkForDepletion {
   type: CoreType;
   role: "anchor" | "donor";
   facts: string[];
+  factsUsed?: number[] | null;
   factEmbeddings: number[][] | null;
   chunkEmbedding: number[] | null;
   bundleHits: number;
+  donorHits?: number;
   depletion: number;
   entityPassport?: string | null;
 }
@@ -122,6 +124,7 @@ export interface ChunkDepletionPlan {
   chunkId: string;
   role: DepletionChunkRole;
   plannedDelta: number;
+  plannedBodyBonus: number;
   plannedFactsUsed: Record<string, 0.5 | 1> | null;
   plannedBundleHit: boolean;
   plannedCooldownTier: CooldownTier;

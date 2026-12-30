@@ -1,4 +1,4 @@
-// Все пороги, коэффициенты, тиры cooldown и пути к промптам контура Depletion (Этап 3).
+// Все пороги, коэффициенты, тиры cooldown и имена промптов контура Depletion (Этап 3).
 import type { CoreType } from "@/features/retrieval/types/retrieval.types";
 import type { CooldownTier, DepletionThresholdsSnapshot, FactUsageLevel } from "../types/depletion.types";
 
@@ -65,9 +65,9 @@ export const SPICE_COOLDOWN_DAYS = COOLDOWN_TIER_DAYS[SPICE_COOLDOWN_TIER];
 export const PENDING_LEASE_DAYS = 21;
 export const EXPIRED_COOLDOWN_SWEEP_COOLDOWN_MS = 60_000;
 
-export const DEPLETION_PROMPT_PATHS = {
-  postFacts: "docs/Info_ForGeneration/validation/depletion/Depletion_Post_Facts_Prompt.md",
-  factChecker: "docs/Info_ForGeneration/validation/depletion/Depletion_Fact_Checker_Prompt.md",
+export const DEPLETION_PROMPT_NAMES = {
+  postFacts: "Depletion_Post_Facts_Prompt",
+  factChecker: "Depletion_Fact_Checker_Prompt",
 } as const;
 
 export function buildThresholdsSnapshot(): DepletionThresholdsSnapshot {

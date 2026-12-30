@@ -12,6 +12,9 @@ export const REGEN_FETCH_RETRY_MS = 600;
 export const PUNCT_FETCH_ATTEMPTS = 3;
 export const PUNCT_FETCH_RETRY_MS = 600;
 
+export const DEPLETION_FETCH_ATTEMPTS = 3;
+export const DEPLETION_FETCH_RETRY_MS = 600;
+
 
 export const STEP_ORDER: StepId[] = [
   "bundle",
@@ -25,6 +28,7 @@ export const STEP_ORDER: StepId[] = [
   "punctuation",
   "title",
   "final",
+  "depletion",
 ];
 
 export const STEP_LABELS: Record<StepId, string> = {
@@ -39,6 +43,7 @@ export const STEP_LABELS: Record<StepId, string> = {
   punctuation: "Punctuation",
   title: "Title",
   final: "Final",
+  depletion: "Depletion · износ",
 };
 
 // Порядок подэтапов Validation: аналитик, чекеры в порядке запуска, затем синтезатор.

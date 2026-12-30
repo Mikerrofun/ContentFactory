@@ -13,7 +13,7 @@ import { savePostTitle } from "@/features/generation/BodyGeneration/lib/persist-
 import { runValidation } from "@/features/validation/Validation";
 import { runRegeneration } from "@/features/regeneration";
 import { runPunctuation } from "@/features/punctuation";
-import { runDepletionAnalysis } from "@/features/depletion";
+import { maybeClearExpiredCooldowns, runDepletionAnalysis } from "@/features/depletion";
 import { pickAnchorByPillar } from "@/features/generation/BodyGeneration/lib/pick-anchor";
 import {
   computePromptConfigHash,
@@ -63,7 +63,7 @@ function checkAborted(signal: AbortSignal | undefined, step: RunStep | "run"): v
 }
 
 function toPipelineErrorStep(step: RunStep | "run"): PipelineErrorStep | null {
-  if (step === "validation") return null;
+  if (step === "validation" || step === "depletion") return null;
   if (step === "final" || step === "run") return "timeout";
   return step;
 }
@@ -111,7 +111,15 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
       : null;
   const promptConfigHash = promptSnapshot ? computePromptConfigHash(promptSnapshot) : null;
 
-  const anchorId = anchorOverride ?? (await pickAnchor(pillar));
+  if (!deps.createRun) {
+    await maybeClearExpiredCooldowns();
+  }
+
+  const anchorId =
+    anchorOverride ??
+    (deps.depletionOverlay
+      ? await pickAnchor(pillar, undefined, deps.depletionOverlay)
+      : await pickAnchor(pillar));
 
   // PipelineRun до retrieval — крах оставит failed-след с source/modelProfile/promptSnapshot/promptConfigHash.
   const runId = await createRun({ pillar, anchorId, source, modelProfile, promptSnapshot, promptConfigHash });
@@ -121,7 +129,11 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
   try {
     checkAborted(deps.signal, "bundle");
     lastStep = "bundle";
-    const bundle = await retrieve({ anchorId, trace, signal: deps.signal });
+    const bundle = await retrieve(
+      deps.depletionOverlay
+        ? { anchorId, trace, signal: deps.signal, depletionOverlay: deps.depletionOverlay }
+        : { anchorId, trace, signal: deps.signal },
+    );
     const topic = bundle.anchor.profile.topic;
 
     if (bundle.rerankError) {
@@ -560,7 +572,7 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
     // Пост-шаг Depletion пишется до закрытия SSE-потока; сбой не откатывает успешный PipelineRun.
     if (doDepletion) {
       try {
-        await doDepletion(
+        const dep = await doDepletion(
           {
             pipelineRunId: runId,
             target: source === "cron" ? "cron" : "dev",
@@ -569,8 +581,25 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
           },
           { signal: deps.signal },
         );
+        emit({
+          type: "depletion",
+          runId,
+          depletionRunId: dep.depletionRunId,
+          status: dep.status,
+          entriesCount: dep.entriesCount,
+          error: dep.status === "failed" ? (dep.stepErrors[0]?.message ?? "depletion завершился со статусом failed") : null,
+        });
       } catch (de) {
-        console.warn(`[pipeline] depletion error (не роняем прогон): ${(de as Error).message}`);
+        const message = (de as Error).message;
+        console.warn(`[pipeline] depletion error (не роняем прогон): ${message}`);
+        emit({
+          type: "depletion",
+          runId,
+          depletionRunId: null,
+          status: "failed",
+          entriesCount: 0,
+          error: message,
+        });
       }
     }
 

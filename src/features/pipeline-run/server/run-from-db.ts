@@ -106,6 +106,31 @@ export interface RunFromDbPayload {
     model: string | null;
     promptVersion: string | null;
   } | null;
+  depletion: {
+    id: string;
+    target: string;
+    status: string;
+    costs: unknown;
+    stepErrors: unknown;
+    durationMs: number | null;
+    postFacts: unknown;
+    statsJson: unknown;
+    createdAt: string;
+    ledgerEntries: Array<{
+      id: string;
+      chunkId: string;
+      role: string;
+      status: string;
+      plannedDelta: number;
+      plannedBodyBonus: number;
+      plannedFactsUsed: unknown;
+      plannedBundleHit: boolean;
+      plannedCooldownTier: string;
+      plannedCooldownDays: number | null;
+      plannedCooldownUntil: string | null;
+      factMatches: unknown;
+    }>;
+  } | null;
 }
 
 function asRecord(v: unknown): Record<string, unknown> | null {
@@ -153,6 +178,15 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
       validations: { where: { targetKind: "generated" }, orderBy: { createdAt: "desc" }, take: 1 },
       regenerations: { orderBy: { createdAt: "desc" }, take: 1 },
       punctuations: { orderBy: { createdAt: "desc" }, take: 1 },
+      depletionRuns: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        include: {
+          ledgerEntries: {
+            orderBy: [{ role: "asc" }, { chunkId: "asc" }],
+          },
+        },
+      },
     },
   });
   if (!run) return null;
@@ -167,6 +201,7 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
   const validation = run.validations[0] ?? null;
   const regeneration = run.regenerations[0] ?? null;
   const punctuation = run.punctuations[0] ?? null;
+  const depletion = run.depletionRuns[0] ?? null;
   const bodyPromptFiles = promptFilesFromSnapshot(run.promptSnapshot, configuredPromptFileNames());
   const promptFiles = bodyPromptFiles.length > 0 ? bodyPromptFiles : promptFilesFromSnapshot(run.promptSnapshot);
   const titleCostEntry = normalizeStepCostsMap(run.costs, ["title"]).title;
@@ -175,7 +210,7 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
     titleCostEntry?.model || titleFiles.length > 0
       ? { model: titleCostEntry?.model ?? null, files: titleFiles }
       : null;
-  const mergedCosts = mergePipelineAndValidationCosts(run.costs, validation?.costs);
+  const mergedCosts = mergePipelineAndValidationCosts(run.costs, validation?.costs, depletion?.costs);
 
   return {
     id: run.id,
@@ -285,6 +320,33 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
           durationMs: punctuation.durationMs,
           model: punctuation.model,
           promptVersion: punctuation.promptVersion,
+        }
+      : null,
+    depletion: depletion
+      ? {
+          id: depletion.id,
+          target: depletion.target,
+          status: depletion.status,
+          costs: depletion.costs ?? null,
+          stepErrors: depletion.stepErrors ?? null,
+          durationMs: depletion.durationMs ?? null,
+          postFacts: depletion.postFacts ?? null,
+          statsJson: depletion.statsJson ?? null,
+          createdAt: depletion.createdAt.toISOString(),
+          ledgerEntries: depletion.ledgerEntries.map((e) => ({
+            id: e.id,
+            chunkId: e.chunkId,
+            role: e.role,
+            status: e.status,
+            plannedDelta: e.plannedDelta,
+            plannedBodyBonus: e.plannedBodyBonus,
+            plannedFactsUsed: e.plannedFactsUsed ?? null,
+            plannedBundleHit: e.plannedBundleHit,
+            plannedCooldownTier: e.plannedCooldownTier,
+            plannedCooldownDays: e.plannedCooldownDays ?? null,
+            plannedCooldownUntil: e.plannedCooldownUntil ? e.plannedCooldownUntil.toISOString() : null,
+            factMatches: e.factMatches ?? null,
+          })),
         }
       : null,
   };
@@ -433,6 +495,20 @@ export function serializeRunForCompare(run: RunFromDbPayload): string {
   push("\n--- FINAL ---");
   if (run.finalBody?.trim()) {
     push(resolvedTitle ? `${resolvedTitle}\n\n${run.finalBody}` : run.finalBody);
+  } else {
+    push("(нет данных)");
+  }
+
+  push("\n--- DEPLETION ---");
+  if (run.depletion) {
+    push(
+      `Статус: ${run.depletion.status} · target=${run.depletion.target} · записей: ${run.depletion.ledgerEntries.length} · длительность: ${run.depletion.durationMs ?? "—"} мс`,
+    );
+    for (const entry of run.depletion.ledgerEntries) {
+      push(
+        `- ${entry.chunkId} · role=${entry.role} · delta=${entry.plannedDelta} · bodyBonus=${entry.plannedBodyBonus} · cooldown=${entry.plannedCooldownTier}(${entry.plannedCooldownDays ?? 0}d)`,
+      );
+    }
   } else {
     push("(нет данных)");
   }

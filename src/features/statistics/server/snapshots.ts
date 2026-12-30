@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { prisma } from "@/db/prisma";
 import { Prisma, type PostType } from "@/generated/prisma/client";
 import type { PromptSwitchEvent } from "@/features/prompts/types/prompt-revision.types";
+import { checkWeeklyAnchorCapacity } from "@/features/depletion";
 import {
   CHUNK_TYPE_LABELS,
   CHUNK_TYPE_ORDER,
@@ -81,7 +82,15 @@ function normalizeChunkPillars(raw: unknown): Set<PostType> {
 
 export async function buildInventorySnapshot(): Promise<InventorySnapshot> {
   const now = new Date();
-  const [byTypeRows, humanFinalRows, availableRows, coreFreshRows, topDepletedRows] = await Promise.all([
+  const [
+    byTypeRows,
+    humanFinalRows,
+    availableRows,
+    cooldownRows,
+    coreFreshRows,
+    topDepletedRows,
+    weeklyAnchorCapacity,
+  ] = await Promise.all([
     prisma.chunk.groupBy({
       by: ["type"],
       _count: { _all: true },
@@ -94,7 +103,17 @@ export async function buildInventorySnapshot(): Promise<InventorySnapshot> {
     }),
     prisma.chunk.groupBy({
       by: ["type"],
-      where: { depletion: { lte: FRESH_DEPLETION_THRESHOLD } },
+      where: {
+        depletion: { lte: FRESH_DEPLETION_THRESHOLD },
+        OR: [{ cooldownUntil: null }, { cooldownUntil: { lte: now } }],
+      },
+      _count: { _all: true },
+    }),
+    prisma.chunk.groupBy({
+      by: ["type"],
+      where: {
+        cooldownUntil: { gt: now },
+      },
       _count: { _all: true },
     }),
     prisma.chunk.findMany({
@@ -111,25 +130,32 @@ export async function buildInventorySnapshot(): Promise<InventorySnapshot> {
       take: 10,
       select: { id: true, type: true, topic: true, useCount: true, depletion: true },
     }),
+    checkWeeklyAnchorCapacity(),
   ]);
 
   const byTypeMap = new Map(byTypeRows.map((r) => [r.type, r]));
   const humanMap = new Map(humanFinalRows.map((r) => [r.type, r._count._all]));
   const availMap = new Map(availableRows.map((r) => [r.type, r._count._all]));
+  const cooldownMap = new Map(cooldownRows.map((r) => [r.type, r._count._all]));
 
   let totalChunks = 0;
+  let activeCooldownTotal = 0;
   const byType: ChunkTypeInventoryItem[] = CHUNK_TYPE_ORDER.map((type: ChunkTypeId) => {
     const row = byTypeMap.get(type);
     const total = row?._count._all ?? 0;
+    const cooldownCount = cooldownMap.get(type) ?? 0;
     totalChunks += total;
+    activeCooldownTotal += cooldownCount;
     const humanFinal = humanMap.get(type) ?? 0;
     const isBest = type === "best";
+    const isDepletingCore = type === "case" || type === "knowledge";
     return {
       type,
       label: CHUNK_TYPE_LABELS[type],
       total,
-      avgDepletion: roundNum(row?._avg.depletion ?? 0, 4),
+      avgDepletion: isDepletingCore ? roundNum(row?._avg.depletion ?? 0, 4) : null,
       availableCount: availMap.get(type) ?? 0,
+      cooldownCount,
       humanFinalCount: isBest ? humanFinal : null,
       baseCount: isBest ? Math.max(0, total - humanFinal) : null,
     };
@@ -167,6 +193,8 @@ export async function buildInventorySnapshot(): Promise<InventorySnapshot> {
   return {
     capturedAt: now.toISOString(),
     totalChunks,
+    activeCooldownTotal,
+    weeklyAnchorCapacity,
     byType,
     runway,
     minRunwayWeeks: Number.isFinite(minRunwayWeeks) ? minRunwayWeeks : 0,

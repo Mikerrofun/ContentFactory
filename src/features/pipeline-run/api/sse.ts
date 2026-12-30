@@ -6,6 +6,7 @@ import { fetchRunCosts } from "./costs";
 import { fetchValidationPassport, fetchValidationSnapshot } from "./validation";
 import { fetchRegeneration } from "./regeneration";
 import { fetchPunctuation } from "./punctuation";
+import { fetchDepletion } from "./depletion";
 
 export interface RunHandle {
   abort: () => void;
@@ -95,6 +96,9 @@ export function startRuns(input: StartRunsInput, handlers: StartRunsHandlers): R
     }
     if (evt.type === "punctuated" && evt.runId && evt.runId !== "run") {
       void fetchPunctuation(evt.runId);
+    }
+    if (evt.type === "depletion" && evt.runId && evt.runId !== "run") {
+      void fetchDepletion(evt.runId);
     }
   };
 

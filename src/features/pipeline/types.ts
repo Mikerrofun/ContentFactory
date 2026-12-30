@@ -11,6 +11,7 @@ import type { DepletionDeps, DepletionInput, DepletionOutput } from "@/features/
 import type { EvalResult } from "@/features/retrieval/eval/types";
 import type { PromptSnapshot } from "@/shared/lib/prompt-cache";
 import type { StepCostEntry } from "@/shared/lib/costs";
+import type { DepletionOverlay } from "@/shared/types/depletion-overlay";
 import type { CreateRunMeta, RunSource, UpdateRunPatch } from "./lib/pipeline-run";
 import type { CostStep, PipelineObserver, RunMode } from "./events";
 
@@ -29,11 +30,17 @@ export interface PipelineDeps {
   source?: RunSource;
   modelProfile?: string | null;
   signal?: AbortSignal;
+  depletionOverlay?: DepletionOverlay;
 
   onEvent?: PipelineObserver;
   warmupPromptCache?: () => Promise<PromptSnapshot>;
-  pickAnchor?: (pillar: Pillar) => Promise<string>;
-  retrieve?: (input: { anchorId: string; trace?: boolean; signal?: AbortSignal }) => Promise<BundleResult>;
+  pickAnchor?: (pillar: Pillar, alpha?: number, depletionOverlay?: DepletionOverlay) => Promise<string>;
+  retrieve?: (input: {
+    anchorId: string;
+    trace?: boolean;
+    signal?: AbortSignal;
+    depletionOverlay?: DepletionOverlay;
+  }) => Promise<BundleResult>;
   eval?: (result: BundleResult, trace: Trace | null, pipelineRunId?: string | null) => Promise<EvalResult | null>;
   createRun?: (meta: CreateRunMeta) => Promise<string>;
   updateRun?: (id: string, patch: UpdateRunPatch) => Promise<void>;

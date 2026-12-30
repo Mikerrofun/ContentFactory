@@ -2,6 +2,7 @@
 import { prisma } from "@/db/prisma";
 import { Prisma, type PostType, type RunSource } from "@/generated/prisma/client";
 import {
+  DEPLETION_COST_STEPS,
   mergePipelineAndValidationCosts,
   normalizeStepCostsMap,
   PIPELINE_COST_STEPS,
@@ -443,6 +444,11 @@ export async function listStatisticsRuns(query: StatsRunsQuery): Promise<StatsRu
           take: 1,
           select: { status: true },
         },
+        depletionRuns: {
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { costs: true },
+        },
       },
     }),
     prisma.pipelineRun.count({ where }),
@@ -450,8 +456,10 @@ export async function listStatisticsRuns(query: StatsRunsQuery): Promise<StatsRu
 
   const items: StatsRunListItem[] = rows.map((r) => {
     const val = r.validations[0];
+    const dep = r.depletionRuns[0];
     const pBreak = sumStepCostBreakdown(normalizeStepCostsMap(r.costs, PIPELINE_COST_STEPS));
     const vBreak = sumStepCostBreakdown(normalizeStepCostsMap(val?.costs, VALIDATION_COST_STEPS));
+    const dBreak = sumStepCostBreakdown(normalizeStepCostsMap(dep?.costs, DEPLETION_COST_STEPS));
     const pErrCodes = [...new Set(normalizeStepErrors(r.stepErrors).map((e) => e.code))];
     const vErrCodes = [...new Set(normalizeStepErrors(val?.stepErrors).map((e) => e.code))];
 
@@ -467,8 +475,8 @@ export async function listStatisticsRuns(query: StatsRunsQuery): Promise<StatsRu
       hasFinalBody: Boolean(r.finalBody && r.finalBody.trim().length > 0),
       status: r.status,
       durationMs: r.durationMs,
-      totalCost: roundUsd(pBreak.cost + vBreak.cost),
-      wastedCost: roundUsd(pBreak.wastedCost + vBreak.wastedCost),
+      totalCost: roundUsd(pBreak.cost + vBreak.cost + dBreak.cost),
+      wastedCost: roundUsd(pBreak.wastedCost + vBreak.wastedCost + dBreak.wastedCost),
       verdict: val?.verdict ?? null,
       regenerationStatus: r.regenerations[0]?.status ?? null,
       punctuationStatus: r.punctuations[0]?.status ?? null,
@@ -511,13 +519,20 @@ export async function getRunPreview(runId: string): Promise<StatsRunPreviewPaylo
         take: 1,
         select: { verdict: true, costs: true, stepErrors: true },
       },
+      depletionRuns: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { costs: true },
+      },
     },
   });
 
   if (!row) return null;
   const val = row.validations[0];
+  const dep = row.depletionRuns[0];
   const pBreak = sumStepCostBreakdown(normalizeStepCostsMap(row.costs, PIPELINE_COST_STEPS));
   const vBreak = sumStepCostBreakdown(normalizeStepCostsMap(val?.costs, VALIDATION_COST_STEPS));
+  const dBreak = sumStepCostBreakdown(normalizeStepCostsMap(dep?.costs, DEPLETION_COST_STEPS));
 
   return {
     id: row.id,
@@ -533,9 +548,9 @@ export async function getRunPreview(runId: string): Promise<StatsRunPreviewPaylo
     finalTitle: row.finalTitle,
     finalBody: row.finalBody,
     verdict: val?.verdict ?? null,
-    totalCost: roundUsd(pBreak.cost + vBreak.cost),
-    goodCost: roundUsd(pBreak.goodCost + vBreak.goodCost),
-    wastedCost: roundUsd(pBreak.wastedCost + vBreak.wastedCost),
+    totalCost: roundUsd(pBreak.cost + vBreak.cost + dBreak.cost),
+    goodCost: roundUsd(pBreak.goodCost + vBreak.goodCost + dBreak.goodCost),
+    wastedCost: roundUsd(pBreak.wastedCost + vBreak.wastedCost + dBreak.wastedCost),
     pipelineErrors: normalizeStepErrors(row.stepErrors).map((e) => ({
       step: e.step,
       code: e.code,
@@ -608,6 +623,11 @@ export async function listPipelineRuns(opts: DevListPipelineRunsOptions = {}) {
           take: 1,
           select: { costs: true },
         },
+        depletionRuns: {
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { costs: true },
+        },
       },
     }),
     prisma.pipelineRun.count({ where }),
@@ -634,7 +654,7 @@ export async function listPipelineRuns(opts: DevListPipelineRunsOptions = {}) {
       status: r.status,
       finalTitle: r.finalTitle ?? null,
       durationMs: r.durationMs ?? null,
-      costs: mergePipelineAndValidationCosts(r.costs, r.validations[0]?.costs),
+      costs: mergePipelineAndValidationCosts(r.costs, r.validations[0]?.costs, r.depletionRuns[0]?.costs),
       createdAt: r.createdAt.toISOString(),
       anchor: r.anchorId ? (anchorById.get(r.anchorId) ?? null) : null,
     })),

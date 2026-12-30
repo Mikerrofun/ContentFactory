@@ -140,18 +140,24 @@ export async function GET(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return Response.json({ error: "id обязателен" }, { status: 400 });
   try {
-    const [run, validation] = await Promise.all([
+    const [run, validation, depletion] = await Promise.all([
       prisma.pipelineRun.findUnique({ where: { id }, select: { costs: true } }),
       prisma.validationRun.findFirst({
         where: { pipelineRunId: id, targetKind: "generated" },
         orderBy: { createdAt: "desc" },
         select: { costs: true },
       }),
+      prisma.depletionRun.findFirst({
+        where: { pipelineRunId: id },
+        orderBy: { createdAt: "desc" },
+        select: { costs: true },
+      }),
     ]);
     return Response.json({
-      costs: mergePipelineAndValidationCosts(run?.costs, validation?.costs),
+      costs: mergePipelineAndValidationCosts(run?.costs, validation?.costs, depletion?.costs),
       detailedCosts: run?.costs ?? null,
       validationCosts: validation?.costs ?? null,
+      depletionCosts: depletion?.costs ?? null,
     });
   } catch {
     return Response.json({ costs: {} });

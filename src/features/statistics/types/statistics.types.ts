@@ -3,6 +3,7 @@ import type { PostType, RunSource, RunStatus, Verdict } from "@/generated/prisma
 import type { ErrorCode } from "@/shared/lib/error-codes";
 import type { PipelineCostStep, ValidationCostStep } from "@/shared/lib/costs";
 import type { PromptSwitchEvent } from "@/features/prompts/types/prompt-revision.types";
+import type { WeeklyAnchorCapacity } from "@/features/depletion/lib/capacity";
 import type {
   CHUNK_TYPE_ORDER,
   STATS_MODES,
@@ -28,7 +29,7 @@ export interface StepRollupBucket {
 }
 
 export interface StepsRollupJson {
-  pipeline: Partial<Record<PipelineCostStep, StepRollupBucket>>;
+  pipeline: Partial<Record<PipelineCostStep | "depletion", StepRollupBucket>>;
   validation: Partial<Record<ValidationCostStep, StepRollupBucket>>;
 }
 
@@ -211,6 +212,12 @@ export interface RawRollupRunInput {
     score: number | null;
     durationMs: number | null;
   } | null;
+  depletion?: {
+    status: string;
+    costs: unknown;
+    stepErrors: unknown;
+    durationMs: number | null;
+  } | null;
 }
 
 export interface BuiltDailyRollup {
@@ -273,8 +280,9 @@ export interface ChunkTypeInventoryItem {
   type: ChunkTypeId;
   label: string;
   total: number;
-  avgDepletion: number;
+  avgDepletion: number | null;
   availableCount: number;
+  cooldownCount: number;
   humanFinalCount: number | null;
   baseCount: number | null;
 }
@@ -297,6 +305,8 @@ export interface TopDepletedChunkItem {
 export interface InventorySnapshot {
   capturedAt: string;
   totalChunks: number;
+  activeCooldownTotal: number;
+  weeklyAnchorCapacity: WeeklyAnchorCapacity;
   byType: ChunkTypeInventoryItem[];
   runway: PillarRunwayItem[];
   minRunwayWeeks: number;

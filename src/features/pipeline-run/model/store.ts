@@ -10,6 +10,7 @@ import {
   normalizeSubSteps,
 } from "./validation-steps";
 import type {
+  DepletionData,
   ExpandedState,
   PunctuationData,
   RegenerationData,
@@ -37,6 +38,7 @@ const emptyStatuses = (): Record<StepId, StepStatus> => ({
   punctuation: "pending",
   title: "pending",
   final: "pending",
+  depletion: "pending",
 });
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -328,6 +330,30 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
         stepStatus: nextStatuses,
       };
     }
+    case "depletion": {
+      const prev = run.steps.depletion;
+      const data: DepletionData = {
+        depletionRunId: evt.depletionRunId ?? prev?.depletionRunId ?? null,
+        target: prev?.target ?? null,
+        status: evt.status,
+        durationMs: prev?.durationMs ?? null,
+        entriesCount: evt.entriesCount,
+        postFacts: prev?.postFacts ?? [],
+        costs: prev?.costs ?? {},
+        ledgerEntries: prev?.ledgerEntries ?? [],
+        error: evt.error,
+        fetchState: "loading",
+        fetchError: null,
+      };
+      return {
+        ...run,
+        steps: { ...run.steps, depletion: data },
+        stepStatus: {
+          ...run.stepStatus,
+          depletion: evt.status === "failed" ? "error" : "done",
+        },
+      };
+    }
     case "title": {
       const base = { ...run.stepStatus };
       // Редкий случай: валидация без error, но без summary → regeneration не стартовала.
@@ -340,12 +366,15 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
       return { ...run, steps: { ...run.steps, title: evt }, stepStatus: advance(base, "title") };
     }
     case "done": {
-      const statuses = advance(run.stepStatus, "final");
+      const statuses = { ...run.stepStatus, final: "done" as StepStatus };
       if (statuses.regeneration === "active") {
         statuses.regeneration = run.steps.regeneration ? "done" : "pending";
       }
       if (statuses.punctuation === "active") {
         statuses.punctuation = run.steps.punctuation ? "done" : "pending";
+      }
+      if (statuses.depletion === "active") {
+        statuses.depletion = run.steps.depletion ? "done" : "pending";
       }
       return {
         ...run,
@@ -484,6 +513,31 @@ export function setPunctuationData(
         fetchError,
       };
   commit({ ...state, runs: { ...state.runs, [runId]: { ...run, steps: { ...run.steps, punctuation: next } } } });
+}
+
+export function setDepletionData(
+  runId: string,
+  data: DepletionData | null,
+  fetchState: "loaded" | "error",
+  fetchError: string | null = null,
+): void {
+  const run = state.runs[runId];
+  if (!run) return;
+  const prev = run.steps.depletion;
+  if (!data && !prev) return;
+  const next: DepletionData = data
+    ? {
+        ...data,
+        error: prev?.error ?? data.error,
+        fetchState,
+        fetchError,
+      }
+    : {
+        ...prev!,
+        fetchState,
+        fetchError,
+      };
+  commit({ ...state, runs: { ...state.runs, [runId]: { ...run, steps: { ...run.steps, depletion: next } } } });
 }
 
 export function setRunCosts(runId: string, costs: StepCosts): void {

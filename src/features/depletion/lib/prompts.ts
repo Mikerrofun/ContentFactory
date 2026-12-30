@@ -1,22 +1,22 @@
-// На этой итерации промпты Depletion читаются напрямую с диска без обращения к ValidationFiles в БД.
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import { DEPLETION_PROMPT_PATHS } from "../config/depletion.config";
+// Чтение промптов Depletion из ValidationFiles (БД) через run-scoped кэш AsyncLocalStorage.
+// Без тихого fallback на диск: отсутствие или пустота записи в БД — явная ошибка.
+import { getValidationFilesMap } from "@/shared/lib/prompt-cache";
+import { DEPLETION_PROMPT_NAMES } from "../config/depletion.config";
 
-async function readPromptFile(relativePath: string): Promise<string> {
-  const fullPath = resolve(process.cwd(), relativePath);
-  const content = await readFile(fullPath, "utf8");
-  const trimmed = content.trim();
+async function readValidationPrompt(name: string): Promise<string> {
+  const map = await getValidationFilesMap();
+  const row = map.get(name);
+  const trimmed = row?.text?.trim() ?? "";
   if (!trimmed) {
-    throw new Error(`Файл промпта Depletion пуст: ${relativePath}`);
+    throw new Error(`Промпт Depletion "${name}" отсутствует или пуст в таблице ValidationFiles`);
   }
   return trimmed;
 }
 
 export function loadPostFactsPrompt(): Promise<string> {
-  return readPromptFile(DEPLETION_PROMPT_PATHS.postFacts);
+  return readValidationPrompt(DEPLETION_PROMPT_NAMES.postFacts);
 }
 
 export function loadFactCheckerPrompt(): Promise<string> {
-  return readPromptFile(DEPLETION_PROMPT_PATHS.factChecker);
+  return readValidationPrompt(DEPLETION_PROMPT_NAMES.factChecker);
 }

@@ -12,6 +12,7 @@ import {
   buildCaseEntityPassport,
   buildCoreDepletionPlan,
   buildSpiceDepletionPlan,
+  parseFactLevels,
   scoreCoreFactCandidates,
 } from "./lib/math";
 import { saveDepletionFailure, saveDepletionSuccess } from "./lib/persist-depletion";
@@ -35,6 +36,7 @@ interface ChunkDbRow {
   type: string;
   text: string | null;
   facts: unknown;
+  factsUsed: unknown;
   factEmbeddings: unknown;
   chunkEmbeddingText: string | null;
   bundleHits: number;
@@ -105,6 +107,7 @@ async function loadBundleChunksFromDb(ids: readonly string[]): Promise<ChunkDbRo
            type::text AS type,
            CASE WHEN type = 'case' THEN text ELSE NULL END AS text,
            facts,
+           "factsUsed",
            "factEmbeddings"::text AS "factEmbeddings",
            "chunkEmbedding"::text AS "chunkEmbeddingText",
            "bundleHits",
@@ -112,6 +115,24 @@ async function loadBundleChunksFromDb(ids: readonly string[]): Promise<ChunkDbRo
     FROM "Chunk"
     WHERE id IN (${Prisma.join(ids)})
   `;
+}
+
+async function loadCommittedDonorHits(coreIds: readonly string[]): Promise<Map<string, number>> {
+  const hitsById = new Map<string, number>();
+  if (coreIds.length === 0) return hitsById;
+  const rows = await prisma.$queryRaw<Array<{ chunkId: string; hits: number }>>(Prisma.sql`
+    SELECT "chunkId", COUNT(*)::int AS hits
+    FROM "ChunkDepletionLedger"
+    WHERE status = 'committed'
+      AND role = 'donor'
+      AND "plannedBundleHit" = true
+      AND "chunkId" = ANY(${coreIds}::text[])
+    GROUP BY "chunkId"
+  `);
+  for (const row of rows) {
+    hitsById.set(row.chunkId, Number(row.hits) || 0);
+  }
+  return hitsById;
 }
 
 export async function runDepletionAnalysis(
@@ -128,6 +149,11 @@ export async function runDepletionAnalysis(
   const roleById = extractUniqueBundleRoles(bundleChunks);
   const chunkRows = await loadBundleChunksFromDb([...roleById.keys()]);
 
+  const coreIds = chunkRows
+    .filter((row) => row.type === "case" || row.type === "knowledge")
+    .map((row) => row.id);
+  const donorHitsById = await loadCommittedDonorHits(coreIds);
+
   const coreChunks: CoreChunkForDepletion[] = [];
   const spiceChunks: SpiceChunkForDepletion[] = [];
 
@@ -141,9 +167,11 @@ export async function runDepletionAnalysis(
         type: row.type,
         role: bundleRole === "anchor" ? "anchor" : "donor",
         facts,
+        factsUsed: parseFactLevels(row.factsUsed, facts.length),
         factEmbeddings: parseFactEmbeddings(row.factEmbeddings),
         chunkEmbedding: parseVector(row.chunkEmbeddingText),
         bundleHits: row.bundleHits,
+        donorHits: donorHitsById.get(row.id) ?? 0,
         depletion: row.depletion,
         entityPassport: row.type === "case" ? buildCaseEntityPassport(row.text, facts) : null,
       });
@@ -316,5 +344,33 @@ export async function runDepletionAnalysis(
 }
 
 export { clearExpiredCooldowns, maybeClearExpiredCooldowns } from "./lib/persist-depletion";
+export {
+  buildDepletionOverlayFromRows,
+  getPendingDepletionOverlay,
+  type GetPendingOverlayOptions,
+  type OverlayLedgerRow,
+} from "./lib/overlay";
+export {
+  WEEKLY_PILLARS,
+  WEEKLY_REPEATS_NEEDED,
+  WEEKLY_REQUIRED_POSTS,
+  evaluateWeeklyAnchorCapacity,
+  checkWeeklyAnchorCapacity,
+  type WeeklyAnchorCapacity,
+  type WeeklyPillar,
+} from "./lib/capacity";
+export {
+  commitPendingDepletion,
+  revertPendingDepletion,
+  recomputeChunkDepletion,
+  reconcileChunkDepletion,
+  type CommitDepletionResult,
+  type RevertDepletionResult,
+  type RecomputeChunkSummary,
+  type RecomputeDepletionResult,
+  type ReconcileMismatch,
+  type ReconcileDepletionResult,
+} from "./lib/commit-depletion";
+export type { DepletionOverlay } from "@/shared/types/depletion-overlay";
 export * from "./types/depletion.types";
 export * from "./config/depletion.config";

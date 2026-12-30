@@ -12,9 +12,14 @@ import {
 import {
   buildCaseEntityPassport,
   buildCoreDepletionPlan,
+  computeChunkDepletionBalance,
   factVerdictKey,
+  mergeFactLevels,
+  parseFactLevels,
   scoreCoreFactCandidates,
 } from "@/features/depletion/lib/math";
+import { buildDepletionOverlayFromRows } from "@/features/depletion/lib/overlay";
+import { evaluateWeeklyAnchorCapacity } from "@/features/depletion/lib/capacity";
 import type { CoreChunkForDepletion, FactUsageLevel } from "@/features/depletion/types/depletion.types";
 
 function unitVecWithSim(sim: number): number[] {
@@ -234,6 +239,115 @@ test("buildCoreDepletionPlan enforces BODY_HIGH_TAU_BY_TYPE (knowledge 0.78 / ca
     now,
   );
   assert.equal(planHigh.plannedDelta, 0.53);
+  assert.equal(planHigh.plannedBodyBonus, BODY_HIGH_BONUS);
   assert.equal(planHigh.plannedCooldownTier, "high");
   assert.equal(planHigh.plannedCooldownDays, 12);
+});
+
+test("buildCoreDepletionPlan avoids double counting donorHits, caps donor presence at 0.35, and skips closed facts >= 1.0", () => {
+  const now = new Date("2026-12-30T12:00:00.000Z");
+
+  // Прогон 1 vs Прогон 2 для донора с 5 фактами: singleRunPresence всегда ровно 0.03 (до потолка 0.35),
+  // а при 11 прошлых donorHits остаток до потолка = 0.02, при 12+ = 0.
+  const donor1 = makeCoreChunk({ id: "KNOW-D1", role: "donor", donorHits: 1, bundleHits: 1 });
+  const donor11 = makeCoreChunk({ id: "KNOW-D11", role: "donor", donorHits: 11, bundleHits: 11 });
+  const donor12 = makeCoreChunk({ id: "KNOW-D12", role: "donor", donorHits: 12, bundleHits: 12 });
+  const anchor20 = makeCoreChunk({ id: "KNOW-A20", role: "anchor", donorHits: 0, bundleHits: 20 });
+
+  assert.equal(buildCoreDepletionPlan(donor1, undefined, new Map(), now).plannedDelta, 0.03);
+  assert.equal(buildCoreDepletionPlan(donor11, undefined, new Map(), now).plannedDelta, 0.02);
+  assert.equal(buildCoreDepletionPlan(donor12, undefined, new Map(), now).plannedDelta, 0);
+  // Для якоря потолок 0.35 не действует: всегда +0.03.
+  assert.equal(buildCoreDepletionPlan(anchor20, undefined, new Map(), now).plannedDelta, 0.03);
+
+  // scoreCoreFactCandidates пропускает уже закрытые факты (factsUsed[i] >= 1.0), но проверяет partial (0.5).
+  const chunkWithUsed = makeCoreChunk({
+    id: "KNOW-USED",
+    facts: ["Закрытый факт", "Частичный факт", "Свежий факт"],
+    factsUsed: [1, 0.5, 0],
+    chunkEmbedding: unitVecWithSim(0.9),
+    factEmbeddings: [unitVecWithSim(0.95), unitVecWithSim(0.9), unitVecWithSim(0.85)],
+  });
+  const scoring = scoreCoreFactCandidates([chunkWithUsed], [1, 0], ["Пост факт"], [[1, 0]]);
+  assert.equal(scoring.factsChecked, 2);
+  assert.deepEqual(
+    scoring.candidates.map((c) => c.factIndex),
+    [1, 2],
+  );
+});
+
+test("parseFactLevels, mergeFactLevels (0.5+0.5->1.0) and computeChunkDepletionBalance match KNOW-0005 invariant", () => {
+  assert.deepEqual(parseFactLevels(null, 5), [0, 0, 0, 0, 0]);
+  const afterL1 = mergeFactLevels(null, { "0": 0.5 }, 5);
+  assert.deepEqual(afterL1, [0.5, 0, 0, 0, 0]);
+
+  const afterL3 = mergeFactLevels(afterL1, { "0": 0.5, "2": 1 }, 5);
+  assert.deepEqual(afterL3, [1, 0, 1, 0, 0]);
+
+  // Контрольный пример: L1 + L3 (5 фактов, 2 donorHits, bodyBonusTotal 0.10) -> 0.40 + 0.06 + 0.10 = 0.56
+  assert.equal(
+    computeChunkDepletionBalance({
+      factsCount: 5,
+      factsUsedLevels: afterL3,
+      anchorHits: 0,
+      donorHits: 2,
+      bodyBonusTotal: 0.1,
+    }),
+    0.56,
+  );
+
+  // После отката L1 остаётся только L3: [0.5, 0, 1, 0, 0] -> 0.30 + 0.03 + 0 = 0.33
+  const onlyL3 = mergeFactLevels(null, { "0": 0.5, "2": 1 }, 5);
+  assert.equal(
+    computeChunkDepletionBalance({
+      factsCount: 5,
+      factsUsedLevels: onlyL3,
+      anchorHits: 0,
+      donorHits: 1,
+      bodyBonusTotal: 0,
+    }),
+    0.33,
+  );
+});
+
+test("buildDepletionOverlayFromRows aggregates pending/reverted anchors, donorPenalty/divisor, and spice cooldowns", () => {
+  const now = new Date("2026-12-30T12:00:00.000Z");
+  const future = new Date("2027-01-05T12:00:00.000Z");
+  const past = new Date("2026-12-28T12:00:00.000Z");
+
+  const overlay = buildDepletionOverlayFromRows(
+    [
+      { chunkId: "A1", role: "anchor", status: "pending", plannedDelta: 0.2, plannedCooldownTier: "soft", plannedCooldownUntil: future },
+      { chunkId: "A2", role: "anchor", status: "pending", plannedDelta: 0.55, plannedCooldownTier: "high", plannedCooldownUntil: future },
+      // Reject All soft-cooldown anchor (status = reverted): блокирует только как якорь, пускает как донора.
+      { chunkId: "A3", role: "anchor", status: "reverted", plannedDelta: 0.1, plannedCooldownTier: "soft", plannedCooldownUntil: future },
+      { chunkId: "D1", role: "donor", status: "pending", plannedDelta: 0.3, plannedCooldownTier: "none", plannedCooldownUntil: null },
+      { chunkId: "D1", role: "donor", status: "pending", plannedDelta: 0.15, plannedCooldownTier: "soft", plannedCooldownUntil: future },
+      { chunkId: "S1", role: "spice", status: "pending", plannedDelta: 0, plannedCooldownTier: "soft", plannedCooldownUntil: future },
+      { chunkId: "S2", role: "spice", status: "pending", plannedDelta: 0, plannedCooldownTier: "soft", plannedCooldownUntil: past },
+    ],
+    now,
+    3,
+  );
+
+  assert.deepEqual([...overlay.lockedAnchorIds].sort(), ["A1", "A2"]);
+  assert.deepEqual([...overlay.softCooldownAnchorIds].sort(), ["A1", "A3"]);
+  assert.deepEqual([...overlay.cooldownCoreIds].sort(), ["A2", "D1"]);
+  assert.deepEqual([...overlay.cooldownSpiceIds], ["S1"]);
+  assert.equal(overlay.donorPenalty.get("D1"), 0.15);
+  assert.equal(overlay.cooldownCoreIds.has("A3"), false);
+});
+
+test("evaluateWeeklyAnchorCapacity validates 4 distinct pillars + 3 repeats = 7 posts", () => {
+  assert.equal(
+    evaluateWeeklyAnchorCapacity({ PROOF: 2, METHOD: 2, TRUST: 2, HUMAN: 1 }).ok,
+    true,
+  );
+  assert.equal(
+    evaluateWeeklyAnchorCapacity({ PROOF: 1, METHOD: 1, TRUST: 1, HUMAN: 1 }).ok,
+    false,
+  );
+  const missing = evaluateWeeklyAnchorCapacity({ PROOF: 10, METHOD: 0, TRUST: 5, HUMAN: 5 });
+  assert.equal(missing.ok, false);
+  assert.deepEqual(missing.missingPillars, ["METHOD"]);
 });
