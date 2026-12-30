@@ -96,6 +96,7 @@ export async function saveDepletionSuccess(params: SaveDepletionSuccessParams): 
               target: params.target,
               role: p.role,
               plannedDelta: p.plannedDelta,
+              plannedBodyBonus: p.plannedBodyBonus,
               plannedFactsUsed:
                 p.plannedFactsUsed !== null
                   ? (p.plannedFactsUsed as unknown as Prisma.InputJsonValue)
@@ -146,7 +147,11 @@ export async function saveDepletionFailure(params: SaveDepletionFailureParams): 
   return run.id;
 }
 
-export async function clearExpiredCooldowns(): Promise<{ clearedCooldowns: number; expiredPending: number }> {
+export async function clearExpiredCooldowns(): Promise<{
+  clearedCooldowns: number;
+  expiredPending: number;
+  clearedChunkCooldowns: number;
+}> {
   return withDbRetry(
     async () => {
       const clearedCooldowns = Number(
@@ -154,7 +159,7 @@ export async function clearExpiredCooldowns(): Promise<{ clearedCooldowns: numbe
           Prisma.sql`
             UPDATE "ChunkDepletionLedger"
             SET "plannedCooldownUntil" = NULL
-            WHERE status = 'pending'
+            WHERE status IN ('pending', 'reverted')
               AND "plannedCooldownUntil" IS NOT NULL
               AND "plannedCooldownUntil" <= NOW()
           `,
@@ -165,13 +170,24 @@ export async function clearExpiredCooldowns(): Promise<{ clearedCooldowns: numbe
           Prisma.sql`
             UPDATE "ChunkDepletionLedger"
             SET status = 'reverted',
-                "resolvedAt" = NOW()
+                "resolvedAt" = NOW(),
+                "plannedCooldownUntil" = NULL
             WHERE status = 'pending'
               AND "expiresAt" <= NOW()
           `,
         ),
       );
-      return { clearedCooldowns, expiredPending };
+      const clearedChunkCooldowns = Number(
+        await prisma.$executeRaw(
+          Prisma.sql`
+            UPDATE "Chunk"
+            SET "cooldownUntil" = NULL
+            WHERE "cooldownUntil" IS NOT NULL
+              AND "cooldownUntil" <= NOW()
+          `,
+        ),
+      );
+      return { clearedCooldowns, expiredPending, clearedChunkCooldowns };
     },
     { label: "depletion.clearExpiredCooldowns" },
   );

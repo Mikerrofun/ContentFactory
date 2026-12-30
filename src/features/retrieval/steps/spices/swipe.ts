@@ -1,4 +1,5 @@
 // Специя swipe (морф-шаблон): recall → chunkSim → единый score (без sem-гейта/капа/rerank).
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "../../lib/prisma";
 import type { AnchorProfile, ScoredChunk } from "../../types/retrieval.types";
 import { asStringArray, parseVector, strArray } from "@/shared/lib/parse";
@@ -15,14 +16,21 @@ interface SwipeRow {
   embedding: string | null;
 }
 
-export async function selectSwipe(profile: AnchorProfile): Promise<ScoredChunk[]> {
-  const rows = await prisma.$queryRaw<SwipeRow[]>`
+export async function selectSwipe(
+  profile: AnchorProfile,
+  opts?: { excludeIds?: readonly string[] },
+): Promise<ScoredChunk[]> {
+  const excludeIds = opts?.excludeIds ?? [];
+  const excludeSql =
+    excludeIds.length > 0 ? Prisma.sql`AND id != ALL(${excludeIds}::text[])` : Prisma.empty;
+  const rows = await prisma.$queryRaw<SwipeRow[]>(Prisma.sql`
     SELECT id, text, pillar, "whyItWorks", structure, "patternsToBorrow", "doNotCopy", "chunkEmbedding"::text AS embedding
     FROM "Chunk"
     WHERE type = 'swipe'
       AND "chunkEmbedding" IS NOT NULL
       AND ("cooldownUntil" IS NULL OR "cooldownUntil" <= NOW())
-  `;
+      ${excludeSql}
+  `);
   return rows
     .map((r) =>
       makeChunk({

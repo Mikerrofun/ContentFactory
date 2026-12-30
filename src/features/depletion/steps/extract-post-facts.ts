@@ -26,6 +26,7 @@ export interface ExtractPostFactsResult {
 export interface ExtractPostFactsDeps {
   signal?: AbortSignal;
   chat?: ChatFn;
+  loadPrompt?: () => Promise<string>;
 }
 
 function normalizeUniqueFacts(raw: readonly string[]): string[] {
@@ -53,7 +54,7 @@ export async function extractPostFacts(
   deps: ExtractPostFactsDeps = {},
 ): Promise<ExtractPostFactsResult> {
   const startedAt = Date.now();
-  const systemPrompt = await loadPostFactsPrompt();
+  const systemPrompt = await (deps.loadPrompt ?? loadPostFactsPrompt)();
 
   let totalCost = 0;
   let attempts = 0;

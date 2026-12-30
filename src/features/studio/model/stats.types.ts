@@ -154,20 +154,20 @@ export interface ReservedMetric {
 
 export const RESERVED_LEARNING_SLOTS: ReadonlyArray<ReservedMetric> = [
   {
-    id: "editorial",
-    stage: "Этап 3",
-    title: "Редакционная эффективность",
+    id: "cron",
+    stage: "Этап 4",
+    title: "Ритм и SLA Cron (7×3)",
     description:
-      "Acceptance Rate недельных сетов, Human Edit Distance и карта зональных правок копирайтера.",
-    preview: "HED · принято из 7 · карта правок абзацев",
+      "Выполнение недельного плана 21 прогон, пре-аллокация якорей, нагрузка по DepletionOverlay и срабатывания cooldown.",
+    preview: "SLA 7×3 · повторы якорей · наложение pending",
   },
   {
-    id: "depletion-cron",
-    stage: "Этапы 4–5",
-    title: "Изнашиваемость и ритм Cron",
+    id: "editorial",
+    stage: "Этап 5",
+    title: "Редакционная эффективность",
     description:
-      "Фактическое списание ресурса чанков ядра, просадки по cooldown и выполнение недельного плана 21 прогон.",
-    preview: "Runway по пилларам · SLA расписания · повторы якорей",
+      "Acceptance Rate недельных сетов, Human Edit Distance, ранжирование 1-2-3 / Reject All и карта зональных правок копирайтера.",
+    preview: "HED · принято из 7 · карта правок абзацев",
   },
   {
     id: "self-learning",

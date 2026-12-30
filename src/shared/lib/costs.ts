@@ -61,7 +61,7 @@ export const DEPLETION_COST_STEPS = [
   "fact_judge",
 ] as const;
 
-// Сводный список строго для UI/API ответа (7 шагов PipelineRun.costs + вычисляемый validation из ValidationRun.costs).
+// Сводный список строго для UI/API ответа (7 шагов PipelineRun.costs + validation + depletion).
 export const MERGED_COST_STEPS = [
   "eval",
   "cleaned",
@@ -71,6 +71,7 @@ export const MERGED_COST_STEPS = [
   "regeneration",
   "punctuation",
   "title",
+  "depletion",
 ] as const;
 
 export type PipelineCostStep = (typeof PIPELINE_COST_STEPS)[number];
@@ -205,16 +206,21 @@ export function sumStepCosts(raw: unknown): number {
   return sumStepCostBreakdown(raw).cost;
 }
 
-// Совмещает PipelineRun.costs (строго 7 шагов) + ValidationRun.costs (7 подэтапов → суммой в ключ validation).
-// Fallback на старый PipelineRun.costs.validation удалён: validation берётся исключительно из ValidationRun.costs.
+// Совмещает PipelineRun.costs (строго 7 шагов) + ValidationRun.costs + DepletionRun.costs.
+// Автономные таблицы ValidationRun и DepletionRun не дублируются в PipelineRun.costs.
 export function mergePipelineAndValidationCosts(
   pipelineCosts: unknown,
   validationCosts?: unknown,
+  depletionCosts?: unknown,
 ): FlatStepCosts<MergedCostStep> {
   const flat: FlatStepCosts<MergedCostStep> = flattenStepCosts(pipelineCosts, PIPELINE_COST_STEPS);
   const valMap = normalizeStepCostsMap(validationCosts, VALIDATION_COST_STEPS);
   if (Object.keys(valMap).length > 0) {
     flat.validation = sumStepCosts(valMap);
+  }
+  const depMap = normalizeStepCostsMap(depletionCosts, DEPLETION_COST_STEPS);
+  if (Object.keys(depMap).length > 0) {
+    flat.depletion = sumStepCosts(depMap);
   }
   return flat;
 }

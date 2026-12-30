@@ -1,9 +1,10 @@
 // Константы, пороги, регулярки и справочники подписей подэтапа statistics.
 import type { PipelineCostStep, ValidationCostStep } from "@/shared/lib/costs";
 import type { PostType } from "@/generated/prisma/client";
+import { DEPLETION_TAU } from "@/features/retrieval/config/retrieval.config";
 
 // Инкремент форсирует автоматический полный rebuild всех StatsDailyRollup.
-export const ROLLUP_SCHEMA_VERSION = 3;
+export const ROLLUP_SCHEMA_VERSION = 4;
 
 export const STATS_SYNC_GLOBAL_ID = "global";
 
@@ -16,7 +17,7 @@ export const STATS_PERIODS = ["7d", "30d", "90d", "all", "custom"] as const;
 
 export const WEEKLY_CRON_TARGET_RUNS = 21;
 export const MONTHLY_CRON_TARGET_RUNS = 90;
-export const FRESH_DEPLETION_THRESHOLD = 0.7;
+export const FRESH_DEPLETION_THRESHOLD = DEPLETION_TAU;
 export const WEEKLY_APPROVED_POSTS = 7;
 
 export const PILLAR_ORDER: readonly PostType[] = ["proof", "method", "trust", "human"];
@@ -71,7 +72,7 @@ export const CHECKER_LABELS: Record<ValidationCheckerId, string> = {
   structure: "Структура",
 };
 
-export const PIPELINE_STEP_LABELS: Record<PipelineCostStep | "validation", string> = {
+export const PIPELINE_STEP_LABELS: Record<PipelineCostStep | "validation" | "depletion", string> = {
   eval: "Eval · Оценка бандла",
   cleaned: "Cleaner · Чистка контекста",
   drafts: "Drafts · 3 черновика",
@@ -80,6 +81,7 @@ export const PIPELINE_STEP_LABELS: Record<PipelineCostStep | "validation", strin
   regeneration: "Regeneration · Редактура",
   punctuation: "Punctuation · Пунктуация",
   title: "Title · Заголовок",
+  depletion: "Depletion · Износ чанков",
 };
 
 export const VALIDATION_SUBSTEP_LABELS: Record<ValidationCostStep, string> = {
@@ -110,6 +112,9 @@ export const ERROR_STEP_LABELS: Record<string, string> = {
   ai_tells: "AI-маркеры",
   structure: "Структура",
   synthesizer: "Синтезатор",
+  post_facts: "Depletion · Факты поста",
+  embeddings: "Depletion · Эмбеддинги",
+  fact_judge: "Depletion · Чекер фактов",
 };
 
 export const MODEL_PROFILE_LABELS: Record<string, string> = {

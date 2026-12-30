@@ -1,7 +1,10 @@
 // Контракты retrieval (v6). Чистые структуры — без БД/сети.
 
 import type { StepCostEntry } from "@/shared/lib/costs";
+import type { DepletionOverlay } from "@/shared/types/depletion-overlay";
 import type { Trace } from "../eval/types";
+
+export type { DepletionOverlay };
 
 export type ChunkType = "knowledge" | "case" | "fact" | "best" | "swipe" | "audience";
 export type CoreType = "knowledge" | "case";
@@ -109,6 +112,7 @@ export interface BundleInput {
   anchorId: string;
   trace?: boolean;
   signal?: AbortSignal;
+  depletionOverlay?: DepletionOverlay;
 }
 
 export interface BundleResult {

@@ -96,7 +96,10 @@ test("checkFactCandidates groups into S1..Sk with sequential promptIds P1..Pn, h
     };
   };
 
-  const res = await checkFactCandidates("Финальный текст поста.", makeCandidates(), { chat: mockChat });
+  const res = await checkFactCandidates("Финальный текст поста.", makeCandidates(), {
+    chat: mockChat,
+    loadPrompt: async () => "mock fact checker prompt",
+  });
 
   assert.equal(seenCalls.length, 1);
   assert.equal(res.costEntry.attempts, 1);
@@ -183,7 +186,10 @@ test("checkFactCandidates retries with assistant+user dialog on invalid level or
     return { text: responses[idx], model: "mock-model", fallback: false, cost: 0.0005 };
   };
 
-  const res = await checkFactCandidates("Пост.", makeCandidates(), { chat: mockChat });
+  const res = await checkFactCandidates("Пост.", makeCandidates(), {
+    chat: mockChat,
+    loadPrompt: async () => "mock fact checker prompt",
+  });
   assert.equal(seenCalls.length, 3);
   assert.equal(res.costEntry.attempts, 3);
 
@@ -219,7 +225,10 @@ test("checkFactCandidates retries with clean baseMessages after transport throw 
     };
   };
 
-  const res = await checkFactCandidates("Пост.", makeCandidates(), { chat: mockChat });
+  const res = await checkFactCandidates("Пост.", makeCandidates(), {
+    chat: mockChat,
+    loadPrompt: async () => "mock fact checker prompt",
+  });
   assert.equal(seenCalls.length, 2);
   assert.equal(res.costEntry.attempts, 2);
   assert.deepEqual(seenCalls[0].map((m) => m.role), ["system", "user"]);
@@ -252,7 +261,10 @@ test("extractPostFacts retries with assistant+user on validation error, uses cle
   };
 
   try {
-    const res = await extractPostFacts("Длинный текст поста.", { chat: mockChat });
+    const res = await extractPostFacts("Длинный текст поста.", {
+      chat: mockChat,
+      loadPrompt: async () => "mock post facts prompt",
+    });
     assert.equal(seenCalls.length, 2);
     assert.deepEqual(seenCalls[1].map((m) => m.role), ["system", "user", "assistant", "user"]);
     assert.equal(seenCalls[1][2].content, badResponse);
@@ -274,7 +286,10 @@ test("extractPostFacts retries with assistant+user on validation error, uses cle
     return { text: JSON.stringify({ facts: validFacts }), model: "mock-model", fallback: false, cost: 0.0002 };
   };
 
-  const res2 = await extractPostFacts("Текст поста.", { chat: mockThrowChat });
+  const res2 = await extractPostFacts("Текст поста.", {
+    chat: mockThrowChat,
+    loadPrompt: async () => "mock post facts prompt",
+  });
   assert.equal(throwCalls.length, 2);
   assert.deepEqual(throwCalls[1].map((m) => m.role), ["system", "user"]);
   assert.equal(res2.facts.length, 6);

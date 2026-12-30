@@ -1,5 +1,6 @@
 // Специя fact (number-guard): recall → canPublish∈{yes,partial} → chunkSim → единый score.
 // Контент-фильтрацию (что можно/нельзя писать) НЕ делаем — это дело промпта/генерации.
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "../../lib/prisma";
 import type { AnchorProfile, CanPublish, ScoredChunk } from "../../types/retrieval.types";
 import { asStringArray, parseVector, strArray } from "@/shared/lib/parse";
@@ -16,14 +17,21 @@ interface FactRow {
   embedding: string | null;
 }
 
-export async function selectFact(profile: AnchorProfile): Promise<ScoredChunk[]> {
-  const rows = await prisma.$queryRaw<FactRow[]>`
+export async function selectFact(
+  profile: AnchorProfile,
+  opts?: { excludeIds?: readonly string[] },
+): Promise<ScoredChunk[]> {
+  const excludeIds = opts?.excludeIds ?? [];
+  const excludeSql =
+    excludeIds.length > 0 ? Prisma.sql`AND id != ALL(${excludeIds}::text[])` : Prisma.empty;
+  const rows = await prisma.$queryRaw<FactRow[]>(Prisma.sql`
     SELECT id, text, pillar, topic, "allowedContext", forbidden, "canPublish", "chunkEmbedding"::text AS embedding
     FROM "Chunk"
     WHERE type = 'fact'
       AND "chunkEmbedding" IS NOT NULL
       AND ("cooldownUntil" IS NULL OR "cooldownUntil" <= NOW())
-  `;
+      ${excludeSql}
+  `);
   return rows
     .map((r) =>
       makeChunk({

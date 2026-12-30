@@ -1,12 +1,13 @@
 // Шаг 1. CORE recall (chunk ∪ fact). chunkVec — top-RECALL_K без гейта; factVec (JS) —
 // factSim к anchor.factEmbeddings; rel_core = (chunkSim+factSim)/2 с гардом; top-CORE_TOP_K.
 import { CORE_TOP_K, DEPLETION_TAU, RECALL_K } from "../../config/retrieval.config";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "../../lib/prisma";
 import { blendScore, fresh, prior } from "../../lib/rrf";
 import { cosine } from "../../lib/matching";
 import { asMarkers } from "../../lib/markers";
 import { asStringArray, numArray, parseFactEmbeddings, parseVector, strArray } from "@/shared/lib/parse";
-import type { AnchorProfile, CanPublish, ScoredChunk } from "../../types/retrieval.types";
+import type { AnchorProfile, CanPublish, DepletionOverlay, ScoredChunk } from "../../types/retrieval.types";
 
 interface RecallRow {
   id: string;
@@ -76,12 +77,20 @@ function factSim(candFacts: number[][], anchorFacts: number[][] | null): number 
   return sum / candFacts.length;
 }
 
-export async function recallCore(profile: AnchorProfile): Promise<ScoredChunk[]> {
+export async function recallCore(
+  profile: AnchorProfile,
+  opts?: { depletionOverlay?: DepletionOverlay },
+): Promise<ScoredChunk[]> {
   const anchorVec = profile.embedding;
   if (!anchorVec) throw new Error(`У якоря ${profile.id} нет chunkEmbedding — recall невозможен`);
 
+  const overlay = opts?.depletionOverlay;
+  const cooldownCoreIds = overlay ? [...overlay.cooldownCoreIds] : [];
+  const excludeSql =
+    cooldownCoreIds.length > 0 ? Prisma.sql`AND id != ALL(${cooldownCoreIds}::text[])` : Prisma.empty;
+
   const literal = `[${anchorVec.join(",")}]`;
-  const rows = await prisma.$queryRaw<RecallRow[]>`
+  const rows = await prisma.$queryRaw<RecallRow[]>(Prisma.sql`
     SELECT id, type, text, topic, pillar, "sScheme", "closingType",
            "fearClosed", markers, emotion, depletion,
            "canPublish", "allowedContext", forbidden, phrase, "fearType",
@@ -95,21 +104,26 @@ export async function recallCore(profile: AnchorProfile): Promise<ScoredChunk[]>
       AND "chunkEmbedding" IS NOT NULL
       AND depletion <= ${DEPLETION_TAU}
       AND ("cooldownUntil" IS NULL OR "cooldownUntil" <= NOW())
+      ${excludeSql}
     ORDER BY score DESC
     LIMIT ${RECALL_K}
-  `;
+  `);
 
-  const scored = rows.map((row) => {
+  const scored: ScoredChunk[] = [];
+  for (const row of rows) {
     const chunk = toChunk(row);
+    const effectiveDepletion = Math.min(1, chunk.depletion + (overlay?.donorPenalty.get(chunk.id) ?? 0));
+    if (effectiveDepletion > DEPLETION_TAU) continue;
+    chunk.depletion = effectiveDepletion;
     const chunkSim = Number(row.score); // 0..1 (косинус из SQL)
     chunk.chunkSim = chunkSim;
     const fs = factSim(chunk.factEmbeddings ?? [], profile.factEmbeddings);
     if (fs !== null) chunk.factSim = fs;
     // ГАРД: anchor.factEmbeddings пуст → rel = chunkSim (не усредняем с нулём).
     const relCore = fs !== null ? (chunkSim + fs) / 2 : chunkSim;
-    chunk.score = blendScore(relCore, prior(profile, chunk), fresh(chunk));
-    return chunk;
-  });
+    chunk.score = blendScore(relCore, prior(profile, chunk), fresh({ ...chunk, depletion: effectiveDepletion }));
+    scored.push(chunk);
+  }
 
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, CORE_TOP_K);

@@ -124,6 +124,73 @@ export function factVerdictKey(chunkId: string, factIndex: number): string {
   return `${chunkId}:${factIndex}`;
 }
 
+// Нормализует Chunk.factsUsed (number[] | null) в фиксированный массив длины factsLength со значениями [0..1].
+export function parseFactLevels(rawFactsUsed: unknown, factsLength: number): number[] {
+  const len = Math.max(0, Math.floor(factsLength));
+  if (len === 0) return [];
+  const levels = new Array<number>(len).fill(0);
+  if (!Array.isArray(rawFactsUsed)) return levels;
+  const limit = Math.min(len, rawFactsUsed.length);
+  for (let i = 0; i < limit; i += 1) {
+    const raw = rawFactsUsed[i];
+    if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+      levels[i] = Math.min(1, round4(raw));
+    }
+  }
+  return levels;
+}
+
+// Накопительное слияние уровней фактов: 0.5 + 0.5 -> 1.0, 0.5 + 1.0 -> 1.0, потолок 1.0.
+export function mergeFactLevels(
+  existing: readonly number[] | null | undefined,
+  plannedFactsUsed: Readonly<Record<string, number>> | null | undefined,
+  factsLength: number,
+): number[] {
+  const next = parseFactLevels(existing, factsLength);
+  if (!plannedFactsUsed || typeof plannedFactsUsed !== "object" || Array.isArray(plannedFactsUsed)) {
+    return next;
+  }
+  for (const [key, rawVal] of Object.entries(plannedFactsUsed)) {
+    const idx = Number.parseInt(key, 10);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= next.length || String(idx) !== key) {
+      continue;
+    }
+    if (typeof rawVal === "number" && Number.isFinite(rawVal) && rawVal > 0) {
+      next[idx] = Math.min(1, round4(next[idx] + rawVal));
+    }
+  }
+  return next;
+}
+
+export interface ChunkDepletionBalanceInput {
+  factsCount: number;
+  factsUsedLevels: readonly number[];
+  anchorHits: number;
+  donorHits: number;
+  bodyBonusTotal: number;
+}
+
+// Единая чистая формула итогового баланса Chunk.depletion по committed-истории.
+// Потолок DONOR_PRESENCE_PENALTY_CAP (0.35) применяется строго к donorHits; anchorHits без потолка.
+export function computeChunkDepletionBalance(input: ChunkDepletionBalanceInput): number {
+  let weightSum = 0;
+  for (const v of input.factsUsedLevels) {
+    if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+      weightSum += Math.min(1, v);
+    }
+  }
+  const factsRatio = input.factsCount > 0 ? weightSum / input.factsCount : 0;
+  const anchorHits = Math.max(0, input.anchorHits);
+  const donorHits = Math.max(0, input.donorHits);
+  const presencePenalty =
+    anchorHits * PRESENCE_PENALTY_STEP +
+    Math.min(DONOR_PRESENCE_PENALTY_CAP, donorHits * PRESENCE_PENALTY_STEP);
+  const bodyBonusTotal =
+    Number.isFinite(input.bodyBonusTotal) && input.bodyBonusTotal > 0 ? input.bodyBonusTotal : 0;
+
+  return Math.min(1, round4(factsRatio + presencePenalty + bodyBonusTotal));
+}
+
 export interface ChunkFactScoring {
   bodySim: number | null;
   avgFactSim: number | null;
@@ -164,11 +231,14 @@ export function scoreCoreFactCandidates(
   for (const chunk of coreChunks) {
     const bodySim = chunk.chunkEmbedding ? round4(cosine(postVec, chunk.chunkEmbedding)) : null;
     const entityPassport = chunk.type === "case" ? (chunk.entityPassport ?? null) : null;
+    const existingLevels = parseFactLevels(chunk.factsUsed, chunk.facts.length);
     const factsDiag: FactMatchDiagnostic[] = [];
     let simSum = 0;
     let simCount = 0;
 
     for (let i = 0; i < chunk.facts.length; i += 1) {
+      // Уже закрытые факты (existingLevels[i] >= 1.0) пропускаются: не считаются и не идут в LLM-чекер.
+      if ((existingLevels[i] ?? 0) >= 1) continue;
       const chunkFact = chunk.facts[i]?.trim();
       if (!chunkFact) continue;
       factsChecked += 1;
@@ -299,6 +369,7 @@ export function buildCoreDepletionPlan(
   verdicts: ReadonlyMap<string, FactUsageLevel>,
   now: Date,
 ): ChunkDepletionPlan {
+  const existingLevels = parseFactLevels(chunk.factsUsed, chunk.facts.length);
   const factsDiag = (scoring?.facts ?? []).map((f) => {
     const level = verdicts.get(factVerdictKey(chunk.id, f.index)) ?? "none";
     return { ...f, level };
@@ -307,6 +378,7 @@ export function buildCoreDepletionPlan(
   let weightSum = 0;
   const plannedFactsUsed: Record<string, 0.5 | 1> = {};
   for (const f of factsDiag) {
+    if ((existingLevels[f.index] ?? 0) >= 1) continue;
     const weight = FACT_LEVEL_WEIGHTS[f.level];
     if (weight > 0) {
       weightSum += weight;
@@ -315,21 +387,32 @@ export function buildCoreDepletionPlan(
   }
 
   const factsRatio = chunk.facts.length > 0 ? weightSum / chunk.facts.length : 0;
-  const presencePenalty =
+  // Чистый вклад одного прогона: anchor всегда +0.03 без потолка, donor — только остаток до потолка 0.35.
+  const priorDonorHits = Math.max(0, chunk.donorHits ?? chunk.bundleHits);
+  const singleRunPresence =
     chunk.role === "anchor"
       ? PRESENCE_PENALTY_STEP
-      : Math.min(DONOR_PRESENCE_PENALTY_CAP, (chunk.bundleHits + 1) * PRESENCE_PENALTY_STEP);
+      : Math.max(
+          0,
+          round4(
+            Math.min(
+              PRESENCE_PENALTY_STEP,
+              DONOR_PRESENCE_PENALTY_CAP - priorDonorHits * PRESENCE_PENALTY_STEP,
+            ),
+          ),
+        );
   const bodySim = scoring?.bodySim ?? null;
   // bodyBonus начисляется даже при 0 подтверждённых фактов и не ограничивается потолком bundleHits.
   const bodyBonus = bodySim !== null && bodySim >= getBodyHighTau(chunk.type) ? BODY_HIGH_BONUS : 0;
 
-  const plannedDelta = Math.min(1, round4(factsRatio + presencePenalty + bodyBonus));
+  const plannedDelta = Math.min(1, round4(factsRatio + singleRunPresence + bodyBonus));
   const { tier, days } = resolveCooldownTier(plannedDelta);
 
   return {
     chunkId: chunk.id,
     role: chunk.role,
     plannedDelta,
+    plannedBodyBonus: bodyBonus,
     plannedFactsUsed,
     plannedBundleHit: true,
     plannedCooldownTier: tier,
@@ -349,6 +432,7 @@ export function buildSpiceDepletionPlan(chunk: SpiceChunkForDepletion, now: Date
     chunkId: chunk.id,
     role: "spice",
     plannedDelta: 0,
+    plannedBodyBonus: 0,
     plannedFactsUsed: null,
     plannedBundleHit: true,
     plannedCooldownTier: SPICE_COOLDOWN_TIER,

@@ -19,6 +19,7 @@ import { ValidationBlock } from "../blocks/ValidationBlock";
 import { RegenerationBlock } from "../blocks/RegenerationBlock";
 import { PunctuationBlock } from "../blocks/PunctuationBlock";
 import { FinalBlock } from "../blocks/FinalBlock";
+import { DepletionBlock } from "../blocks/DepletionBlock";
 import { CleanedFromDbBlock } from "./CleanedFromDbBlock";
 import { dbStatusMeta, formatRunDate } from "./db-status";
 import { cn } from "@/shared/lib/utils";
@@ -54,6 +55,10 @@ function renderBody(run: CompareRun, stepId: StepId) {
       ) : null;
     case "final":
       return state.steps.final ? <FinalBlock data={state.steps.final} /> : null;
+    case "depletion":
+      return state.steps.depletion ? (
+        <DepletionBlock data={state.steps.depletion} totalCost={state.costs?.depletion} />
+      ) : null;
     default:
       return null;
   }

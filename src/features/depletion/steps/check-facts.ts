@@ -118,6 +118,7 @@ export interface CheckFactsResult {
 export interface CheckFactsDeps {
   signal?: AbortSignal;
   chat?: ChatFn;
+  loadPrompt?: () => Promise<string>;
 }
 
 function attachStepFailureInfo(err: unknown, info: StepRunFailureInfo): Error {
@@ -144,7 +145,7 @@ export async function checkFactCandidates(
   }
 
   const startedAt = Date.now();
-  const systemPrompt = await loadFactCheckerPrompt();
+  const systemPrompt = await (deps.loadPrompt ?? loadFactCheckerPrompt)();
 
   const { sources, expectedIds, expectedIdByLower, candidateByPromptId } =
     buildGroupedSources(candidates);

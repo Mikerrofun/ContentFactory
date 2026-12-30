@@ -1,5 +1,6 @@
 // Чистый сборщик дневных бакетов StatsDailyRollup из завершённых PipelineRun (без зависимостей от БД).
 import {
+  DEPLETION_COST_STEPS,
   normalizeStepCostsMap,
   PIPELINE_COST_STEPS,
   roundUsd,
@@ -464,13 +465,15 @@ export function buildDailyRollups(runs: readonly RawRollupRunInput[]): BuiltDail
     // 2. Деньги, шаги и модели (строго без legacy-адаптеров)
     const pMap = normalizeStepCostsMap(run.costs, PIPELINE_COST_STEPS);
     const vMap = normalizeStepCostsMap(run.validation?.costs, VALIDATION_COST_STEPS);
+    const dMap = normalizeStepCostsMap(run.depletion?.costs, DEPLETION_COST_STEPS);
 
     const pBreakdown = sumStepCostBreakdown(pMap);
     const vBreakdown = sumStepCostBreakdown(vMap);
+    const dBreakdown = sumStepCostBreakdown(dMap);
 
-    const runTotalCost = roundUsd(pBreakdown.cost + vBreakdown.cost);
-    const runGoodCost = roundUsd(pBreakdown.goodCost + vBreakdown.goodCost);
-    const runWastedCost = roundUsd(pBreakdown.wastedCost + vBreakdown.wastedCost);
+    const runTotalCost = roundUsd(pBreakdown.cost + vBreakdown.cost + dBreakdown.cost);
+    const runGoodCost = roundUsd(pBreakdown.goodCost + vBreakdown.goodCost + dBreakdown.goodCost);
+    const runWastedCost = roundUsd(pBreakdown.wastedCost + vBreakdown.wastedCost + dBreakdown.wastedCost);
     const runReworkCost = roundUsd(vBreakdown.cost + (pMap.regeneration?.cost ?? 0));
 
     bucket.totalCost = roundUsd(bucket.totalCost + runTotalCost);
@@ -525,10 +528,51 @@ export function buildDailyRollups(runs: readonly RawRollupRunInput[]): BuiltDail
       addValidationModelEntry(bucket.modelsJson, entry);
     }
 
-    // 3. Раздельные ошибки Pipeline vs Validation
+    const dEntries = DEPLETION_COST_STEPS.map((k) => dMap[k]).filter(
+      (e): e is StepCostEntry => e !== undefined,
+    );
+    if (dEntries.length > 0) {
+      const depBucket =
+        bucket.stepsJson.pipeline.depletion ??
+        (bucket.stepsJson.pipeline.depletion = createEmptyStepBucket());
+      const depAttempts = dEntries.reduce((acc, e) => acc + (e.attempts ?? 1), 0);
+      const depFallback = dEntries.some((e) => Boolean(e.fallback));
+      const depDurationMs =
+        typeof run.depletion?.durationMs === "number" &&
+        Number.isFinite(run.depletion.durationMs) &&
+        run.depletion.durationMs >= 0
+          ? run.depletion.durationMs
+          : dEntries.reduce((acc, e) => acc + (e.durationMs ?? 0), 0);
+      addStepEntry(depBucket, {
+        cost: dBreakdown.cost,
+        goodCost: dBreakdown.goodCost,
+        wastedCost: dBreakdown.wastedCost,
+        attempts: depAttempts,
+        fallback: depFallback,
+        durationMs: depDurationMs,
+      });
+
+      for (const entry of dEntries) {
+        if (!entry.model) continue;
+        addModelCall(bucket.modelsJson, entry.model, {
+          cost: entry.cost,
+          goodCost: entry.goodCost,
+          wastedCost: entry.wastedCost,
+          attempts: entry.attempts ?? 1,
+          fallback: Boolean(entry.fallback),
+          durationMs: entry.durationMs,
+        });
+      }
+    }
+
+    // 3. Раздельные ошибки Pipeline (+ Depletion) vs Validation
     const pErrors = normalizeStepErrors(run.stepErrors);
+    const dErrors = normalizeStepErrors(run.depletion?.stepErrors);
     const vErrors = normalizeStepErrors(run.validation?.stepErrors);
     accumulateErrors(bucket.pipelineErrorsJson, bucket.modelsJson, pErrors);
+    if (dErrors.length > 0) {
+      accumulateErrors(bucket.pipelineErrorsJson, bucket.modelsJson, dErrors);
+    }
     accumulateErrors(bucket.validationErrorsJson, bucket.modelsJson, vErrors);
     if (pErrors.some((e) => e.code === "timeout_zombie")) {
       bucket.zombieRuns += 1;

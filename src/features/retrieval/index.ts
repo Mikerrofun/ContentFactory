@@ -36,9 +36,12 @@ export async function retrieveBundle(input: BundleInput, deps: RetrieveDeps = {}
   const profile = await (deps.buildProfile ?? buildProfile)(input.anchorId);
 
   // CORE и SPICES независимы (только profile) — параллельно.
+  const overlayOpts = input.depletionOverlay ? { depletionOverlay: input.depletionOverlay } : undefined;
   const [core, spices] = await Promise.all([
-    (deps.recallCore ?? recallCore)(profile),
-    (deps.collectSpices ?? collectSpices)(profile),
+    overlayOpts ? (deps.recallCore ?? recallCore)(profile, overlayOpts) : (deps.recallCore ?? recallCore)(profile),
+    overlayOpts
+      ? (deps.collectSpices ?? collectSpices)(profile, overlayOpts)
+      : (deps.collectSpices ?? collectSpices)(profile),
   ]);
 
   // 3. UNION — один список.
@@ -107,6 +110,7 @@ export type {
   Composition,
   ContextChunk,
   Counters,
+  DepletionOverlay,
   ProxyMetrics,
   RerankErrorMeta,
   Role,

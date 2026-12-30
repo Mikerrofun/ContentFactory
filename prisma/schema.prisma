@@ -710,6 +710,7 @@ model ChunkDepletionLedger {
   target               DepletionTarget
   role                 DepletionChunkRole
   plannedDelta         Float
+  plannedBodyBonus     Float                 @default(0)
   plannedFactsUsed     Json?
   plannedBundleHit     Boolean
   plannedCooldownTier  CooldownTier

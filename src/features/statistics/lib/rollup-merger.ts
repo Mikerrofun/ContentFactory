@@ -684,6 +684,7 @@ export function mergeDetailedRollups(
     ...PIPELINE_COST_STEPS.slice(0, 4).map((s) => ({ key: s, bucket: pipelineStepsMap.get(s) })),
     { key: "validation", bucket: validationTotalBucket.runs > 0 ? validationTotalBucket : undefined },
     ...PIPELINE_COST_STEPS.slice(4).map((s) => ({ key: s, bucket: pipelineStepsMap.get(s) })),
+    { key: "depletion", bucket: pipelineStepsMap.get("depletion") },
   ];
 
   for (const { key, bucket } of orderedMainSteps) {
