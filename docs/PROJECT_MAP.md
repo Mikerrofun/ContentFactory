@@ -8,7 +8,7 @@
 Служебные авто-отчёты (`System/Retrieval/eval/report/*`, `System/Generation/runs/*`) построчно
 не описаны — см. §10 «Артефакты».
 
-Покрытие (пересчёт 30.12.2026): 230 `.md` в `docs/` (1 `PROJECT_MAP.md` + 39 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 188 индивидуальных файлов, перечисленных по точным путям в §2–§11, + 2 служебных/вне карты).
+Покрытие (пересчёт 31.12.2026): 231 `.md` в `docs/` (1 `PROJECT_MAP.md` + 39 автоотчётов `System/Retrieval/eval/report/*.md`, сгруппированных одной строкой в §10, + 189 индивидуальных файлов, перечисленных по точным путям в §2–§11, + 2 служебных/вне карты).
 
 ## 0. Легенда типов
 
@@ -44,9 +44,9 @@
 | 🗄 **Архив** | Superseded (`_archive/`) или исторический снапшот прогона; не норматив. |
 | 📦 **Сырьё/промпт в коде** | Файл фактически читается чанкером или сидится в `PromptGenerationsFiles` (указан читатель/сид в строке). |
 
-Сводка аудита по строкам таблиц §2–§11 (189 строк, без служебного `.gitkeep`):
+Сводка аудита по строкам таблиц §2–§11 (190 строк, без служебного `.gitkeep`):
 ✅ Актуально 21 · ✅ Реализован 30 · ⚠️ Частично устарело 45 · ⚠️ Частично реализован 16 ·
-❌ Устарело 7 · 📋 Не реализован 8 · 🗄 Архив 18 · 📦 44.
+❌ Устарело 7 · 📋 Не реализован 9 · 🗄 Архив 18 · 📦 44.
 
 ### Как устроена карта и как сюда добавлять новое (инструкция агентам)
 
@@ -298,6 +298,7 @@ docs/
 | `System/Calibration/CalibrationV4/ValidationCalibrationPlanV4.md` | ✅ Реализован | — (код, промпты и пересид `ValidationFiles` выполнены; контрольный живой прогон подтверждён в `ValidationAudit4.md`) | План калибровки этапа валидации V4 (18.12.2026): условный `suspicious[]` (без `groundedness`), внутрислотовый дедуп в `dedup.ts` без `[Модель B]: `, фикс P1-привязки цитат/абзацев, `content`-детектор циклов + единый TTFT `45s`, витринный средний `score` в UI. |
 | `System/Calibration/CalibrationV4/CalibrationSystemV4Feature.md` | ✅ Актуально | — | Актуальная техническая заметка калибровки валидации V4 (18.12.2026): условный `suspicious[]`, внутрислотовый `dedupWithinSlot` и нейтральный разделитель `"\n\n---\n\n"`, фикс P1 привязки цитат и фактических абзацев, `content`-детектор циклов и `contentStarted` в `openrouter.ts`, единый TTFT `45s`, `computeAverageCheckerScore` в `ValidationBlock.tsx`, пересиженные версии `ValidationFiles`. |
 | `System/Calibration/CalibrationV4/ValidationAudit4.md` | ✅ Актуально | — | Контрольный аудит V4 + первый живой прогон с `synthesizer` и `computeFinalVerdict` (18.12.2026) на 5 `BEST` и 4 `SLOP` (19/19 = 100% Recall, 0 ERR, 0 деградаций, −48% шума, фиксация 404 на `relace/fp4`). |
+| `System/Calibration/CalibrationAfterDepletionPlan.md` | 📋 План не реализован | — (финальная спецификация зафиксирована 31.12.2026; реализация не начата) | Финальная спецификация калибровки после `Depletion` по кейсу `CASE_0065`: диагностическая двойная валидация прямо в `runPipeline` (`ValidationTargetKind.regenerated`, без 2-го прохода `Regeneration`), проброс `claimId`/`type`/`text`, новая колонка `RegenerationRun.fixes`, мягкий `Quote-Survival Guard` (жёсткий блок только на дословный `high`), точечный `Number-Lock`, ретраи `assistant + user`, правки `Regeneration_Prompt.md` / `Body_Base_Prompt.md` / `PILLARS.md` (разбор мысли, правило по `REPEATABLE STEP`, без выдумки). |
 | `System/Peregeneration/plan/PeregenerationPlan.md` | ✅ Реализован | — (код `src/features/regeneration/`, миграция `20261219224500_add_regeneration_run`, `agreedByBoth`, встройка в пайплайн/API/UI/`/compare`, промпт `Regeneration_Prompt` v1 и unit-тесты реализованы; актуальный порядок шагов с `title` после `Regeneration` — `PipelineStepsFeature.md`) | План реализации отдельного этапа перегенерации (`src/features/regeneration/`, 19.12.2026): таблица `RegenerationRun`, удаление `editorText`/`editorDiff`/`decision` из `ValidationRun`, `agreedByBoth`, кейс `regenerator` (с поддержкой `Gemini`), `Regeneration_Prompt`, 3 `BEST`, режим `surgical`/`deep`, XML `<regenerated_post>`, 4 Pre-Flight Guards, поабзацный LCS-diff, `GET /api/regeneration`, `RegenerationBlock` и `/compare`. |
 | `System/Peregeneration/feature/PeregenerationFeature.md` | ⚠️ Частично устарело | в §4.9/§5 `regeneration` стоит сразу перед `final` и событие `regenerated` активирует `final` — с 20.12 между ними вставлен шаг `title` (`STEP_ORDER: … → regeneration → title → final`, `PipelineStepsFeature.md`) | Техническая заметка реализованного этапа перегенерации (`src/features/regeneration/`, 19.12.2026): контракты и DI, проброс `agreedByBoth`, загрузчики (`Regeneration_Prompt` v1 + `GUARDRAILS` + 3 `BEST`), `surgical`/`deep` и условная подача бандла/якоря, 128k лимит и профиль `Gemini`, парсер `<regenerated_post>`, 4 Pre-Flight гварда (`Number-Lock`), LCS-diff + дельта `antiCount`, таблица `RegenerationRun`, API `GET /api/regeneration`, `RegenerationBlock` и `/compare`. |
 | `System/Punctuation/feature/PunctuationFeature.md` | ✅ Актуально | — | Техническая заметка самостоятельного подстраховочного этапа орфографии, пунктуации и типографики (`src/features/punctuation/`, 20.12.2026): идемпотентный микро-проход пробелов, stateful-ретраи Span-Edit JSON (порог 30%), гварды (`dash-guard`, `word-guard`, `Number-Lock`, локальность Левенштейна), скоринг `clean`/`done`/`failed`, `PunctuationRun` без дублирования текста, `GET /api/punctuation`, SSE `punctuated`, `PunctuationBlock` и реконструкция в `/compare`. |
