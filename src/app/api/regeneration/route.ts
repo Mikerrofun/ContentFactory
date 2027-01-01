@@ -21,6 +21,7 @@ export async function GET(req: Request) {
         regeneratedText: true,
         diff: true,
         inputIssues: true,
+        fixes: true,
         bestExampleIds: true,
         model: true,
         promptVersion: true,

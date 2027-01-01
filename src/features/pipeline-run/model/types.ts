@@ -13,6 +13,7 @@ export type StepId =
   | "judge"
   | "validation"
   | "regeneration"
+  | "validation_after"
   | "punctuation"
   | "title"
   | "final"
@@ -335,6 +336,20 @@ export interface ValidationData {
 export type RegenerationStatus = "done" | "skipped" | "failed";
 export type RegenerationMode = "surgical" | "deep";
 export type RegenerationFetchState = "idle" | "loading" | "loaded" | "error";
+export type RegenerationFixActionView =
+  | "removed"
+  | "rewritten"
+  | "corrected_from_bundle"
+  | "kept_low";
+
+export interface RegenerationFixView {
+  id: string;
+  claimId?: string;
+  paragraph: string;
+  severity: CheckerIssueSeverity;
+  action: RegenerationFixActionView;
+  note: string;
+}
 
 export interface RegenerationParagraphDiffView {
   index: number;
@@ -363,6 +378,7 @@ export interface RegenerationData {
   oldText: string | null;
   regeneratedText: string | null;
   diff: RegenerationDiffView | null;
+  fixes: RegenerationFixView[] | null;
   bestExampleIds: string[];
   model: string | null;
   promptVersion: string | null;
@@ -488,6 +504,7 @@ export type StepDataMap = {
   judge: JudgeData;
   validation: ValidationData;
   regeneration: RegenerationData;
+  validation_after: ValidationData;
   punctuation: PunctuationData;
   title: TitleData;
   final: FinalData;
@@ -562,6 +579,18 @@ export type SSEEvent =
       hasText: boolean;
       error: string | null;
     }
+  | {
+      type: "validation_after";
+      runId: string;
+      status: "started" | "done" | "error";
+      model: string | null;
+      verdict: ValidationVerdict | null;
+      passport: unknown;
+      checks: unknown;
+      summary: unknown;
+      costs: unknown;
+      error: string | null;
+    }
   | ({ type: "punctuated"; runId: string } & PunctuationData)
   | {
       type: "depletion";
@@ -593,4 +622,5 @@ export interface StartRunsInput {
   anchorIds?: string[];
   count?: number;
   modelProfile?: ModelProfile;
+  doubleValidate?: boolean;
 }

@@ -59,6 +59,7 @@ export interface ValidationDeps {
   loadSynthesizerPrompt?: () => Promise<{ text: string; version: string }>;
   persistValidationRun?: (
     report: {
+      validationRunId?: string | null;
       generatedPostId: string | null;
       pipelineRunId: string | null;
       postId?: string | null;

@@ -1,6 +1,7 @@
 // Подготовка входа перегенерации: выбор режима (surgical/deep) и условная подача бандла/якоря.
 import { splitAnchorFromBundle } from "@/shared/lib/prompt-sections";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
+import type { ClaimRecord } from "@/features/validation/Validation/steps/analyst/types";
 import type { ValidationVerdict } from "@/features/validation/Validation/steps/checkers/verdict";
 import type { SynthesizedIssue } from "@/features/validation/Validation/steps/synthesizer/types";
 import {
@@ -10,6 +11,7 @@ import {
 import type {
   BestExample,
   PreparedRegenerationInput,
+  PreparedRegenerationIssue,
   RegenerationContextKind,
   RegenerationMode,
 } from "../types/regeneration.types";
@@ -60,12 +62,30 @@ export function prepareRegenerationInput(params: {
   oldText: string;
   verdict: ValidationVerdict | null;
   issues: SynthesizedIssue[];
+  claims?: ClaimRecord[];
   bundleContext?: string | null;
   bestExamples: BestExample[];
 }): PreparedRegenerationInput {
-  // Сохраняем исходный список замечаний синтезатора как есть (сверху вниз P1 -> Pn),
-  // без искусственной переклассификации.
-  const issues = [...params.issues];
+  const claimById = new Map<string, ClaimRecord>();
+  for (const claim of params.claims ?? []) {
+    const key = claim.id.trim();
+    if (key) claimById.set(key, claim);
+  }
+
+  // Сохраняем исходный список замечаний синтезатора сверху вниз (P1 -> Pn),
+  // присваивая локальный детерминированный ID F1..Fn (не конфликтует с P1, C1 и слитыми sourceIds).
+  const issues: PreparedRegenerationIssue[] = params.issues.map((issue, idx) => {
+    const claim = issue.claimId ? claimById.get(issue.claimId.trim()) : undefined;
+    const enriched: PreparedRegenerationIssue = {
+      ...issue,
+      id: `F${idx + 1}`,
+    };
+    if (claim) {
+      enriched.claimType = claim.type;
+      enriched.claimText = claim.text;
+    }
+    return enriched;
+  });
   const groundedness = hasGroundednessIssues(issues);
   const mode = selectRegenerationMode(params.verdict, issues);
   const needsFullBundle = groundedness || mode === "deep";

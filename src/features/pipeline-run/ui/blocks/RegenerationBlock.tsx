@@ -1,6 +1,12 @@
 // Блок этапа Regeneration: файлы/версии и мета слева, цена и статус справа,
 // исходный и перегенерированный тексты в центре, кодовый поабзацный diff внизу.
-import type { RegenerationData, RegenerationParagraphDiffView, RegenerationStatus } from "../../model/types";
+import type {
+  CheckerIssueSeverity,
+  RegenerationData,
+  RegenerationFixActionView,
+  RegenerationParagraphDiffView,
+  RegenerationStatus,
+} from "../../model/types";
 import { formatCost, formatPercent } from "../../config";
 import { Badge } from "../common/Badge";
 
@@ -8,6 +14,19 @@ const STATUS_TONE: Record<RegenerationStatus, "green" | "neutral" | "red"> = {
   done: "green",
   skipped: "neutral",
   failed: "red",
+};
+
+const SEVERITY_TONE: Record<CheckerIssueSeverity, "red" | "amber" | "neutral"> = {
+  high: "red",
+  medium: "amber",
+  low: "neutral",
+};
+
+const ACTION_TONE: Record<RegenerationFixActionView, "red" | "blue" | "green" | "neutral"> = {
+  removed: "red",
+  rewritten: "blue",
+  corrected_from_bundle: "green",
+  kept_low: "neutral",
 };
 
 function ParagraphDiffRow({ item }: { item: RegenerationParagraphDiffView }) {
@@ -148,6 +167,37 @@ export function RegenerationBlock({
             <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words bg-primary-softer/25 px-3 py-2.5 font-display text-[13px] leading-relaxed text-ink">
               {data.regeneratedText ?? (data.status === "failed" ? "Перегенерация завершилась с ошибкой — прогон остановлен" : "—")}
             </pre>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Разбор правок (<fixes>) */}
+      {data.fixes && data.fixes.length > 0 ? (
+        <div className="space-y-2 border-t border-line px-4 pt-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-3">
+              Разбор правок (&lt;fixes&gt;)
+            </span>
+            <span className="rounded-md bg-surface-2 px-2 py-0.5 text-[11px] tabular-nums text-ink-2">
+              {data.fixes.length}
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {data.fixes.map((fix) => (
+              <div
+                key={fix.id}
+                className="flex flex-wrap items-start gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-xs leading-relaxed"
+              >
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[11px] font-semibold text-ink-2">{fix.id}</span>
+                  <span className="font-mono text-[11px] text-ink-3">{fix.paragraph}</span>
+                  <Badge tone={SEVERITY_TONE[fix.severity]}>{fix.severity}</Badge>
+                  {fix.claimId ? <Badge tone="neutral">{fix.claimId}</Badge> : null}
+                  <Badge tone={ACTION_TONE[fix.action]}>{fix.action}</Badge>
+                </div>
+                <span className="min-w-0 flex-1 break-words text-ink-2">{fix.note || "—"}</span>
+              </div>
+            ))}
           </div>
         </div>
       ) : null}

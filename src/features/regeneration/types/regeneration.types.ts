@@ -1,13 +1,46 @@
 // Контракты этапа перегенерации (Regeneration). Чистые структуры — без БД/сети.
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
+import type { ClaimRecord } from "@/features/validation/Validation/steps/analyst/types";
 import type { ValidationVerdict } from "@/features/validation/Validation/steps/checkers/verdict";
 import type { SynthesizedIssue, ValidationSummary } from "@/features/validation/Validation/steps/synthesizer/types";
 import type { MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
+import type { REGENERATION_FIX_ACTIONS } from "../config/regeneration.config";
 
 export type RegenerationStatus = "done" | "skipped" | "failed";
 export type RegenerationMode = "surgical" | "deep";
 export type RegenerationContextKind = "full" | "anchor" | "none";
+export type RegenerationFixAction = (typeof REGENERATION_FIX_ACTIONS)[number];
+
+export interface RegenerationFixItem {
+  id: string;
+  claimId?: string;
+  paragraph: string;
+  severity: SynthesizedIssue["severity"];
+  action: RegenerationFixAction;
+  note: string;
+}
+
+export type RegenerationGuardWarningKind =
+  | "short_high_quote_survived"
+  | "medium_groundedness_quote_survived"
+  | "high_token_overlap";
+
+export interface RegenerationGuardWarning {
+  kind: RegenerationGuardWarningKind;
+  id: string;
+  paragraph: string;
+  severity: SynthesizedIssue["severity"];
+  quote: string;
+  message: string;
+  overlap?: number;
+}
+
+export interface PreparedRegenerationIssue extends SynthesizedIssue {
+  id: string;
+  claimType?: ClaimRecord["type"];
+  claimText?: string;
+}
 
 export interface BestExample {
   id: string;
@@ -49,7 +82,7 @@ export interface PreparedRegenerationInput {
   usedFullBundle: boolean;
   contextKind: RegenerationContextKind;
   contextText: string | null;
-  issues: SynthesizedIssue[];
+  issues: PreparedRegenerationIssue[];
   bestExamples: BestExample[];
 }
 
@@ -60,6 +93,7 @@ export interface RunRegenerationInput {
   oldText: string;
   verdict: ValidationVerdict | null;
   summary: ValidationSummary | null;
+  claims?: ClaimRecord[];
   bundleContext?: string | null;
   markerRules?: MarkerRule[];
 }
@@ -73,6 +107,9 @@ export interface RunRegenerationOutput {
   regeneratedText: string | null;
   diff: RegenerationDiff | null;
   inputIssues: SynthesizedIssue[];
+  fixes?: RegenerationFixItem[] | null;
+  parseWarnings?: string[];
+  guardWarnings?: RegenerationGuardWarning[];
   bestExampleIds: string[];
   model: string | null;
   fallback?: boolean;
@@ -95,6 +132,7 @@ export interface PersistRegenerationInput {
   regeneratedText: string | null;
   diff: RegenerationDiff | null;
   inputIssues: SynthesizedIssue[];
+  fixes?: RegenerationFixItem[] | null;
   bestExampleIds: string[];
   model: string | null;
   promptVersion: string | null;

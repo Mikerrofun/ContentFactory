@@ -49,6 +49,10 @@ function renderBody(run: CompareRun, stepId: StepId) {
       return state.steps.regeneration ? (
         <RegenerationBlock data={state.steps.regeneration} totalCost={state.costs?.regeneration} />
       ) : null;
+    case "validation_after":
+      return state.steps.validation_after ? (
+        <ValidationBlock data={state.steps.validation_after} />
+      ) : null;
     case "punctuation":
       return state.steps.punctuation ? (
         <PunctuationBlock data={state.steps.punctuation} totalCost={state.costs?.punctuation} />
@@ -152,18 +156,21 @@ export function CompareRunCard({
       ) : null}
 
       <div className="space-y-2 p-3">
-        {STEP_ORDER.map((stepId) => (
-          <StepBlock
-            key={stepId}
-            stepId={stepId}
-            status={state.stepStatus[stepId]}
-            cost={state.costs?.[stepId as keyof typeof state.costs]}
-            expanded={!!expanded[stepId]}
-            onToggle={() => setExpanded((prev) => ({ ...prev, [stepId]: !prev[stepId] }))}
-          >
-            {renderBody(run, stepId)}
-          </StepBlock>
-        ))}
+        {STEP_ORDER.map((stepId) => {
+          if (stepId === "validation_after" && !state.steps.validation_after) return null;
+          return (
+            <StepBlock
+              key={stepId}
+              stepId={stepId}
+              status={state.stepStatus[stepId]}
+              cost={state.costs?.[stepId as keyof typeof state.costs]}
+              expanded={!!expanded[stepId]}
+              onToggle={() => setExpanded((prev) => ({ ...prev, [stepId]: !prev[stepId] }))}
+            >
+              {renderBody(run, stepId)}
+            </StepBlock>
+          );
+        })}
       </div>
     </div>
   );

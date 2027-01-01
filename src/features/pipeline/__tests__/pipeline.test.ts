@@ -9,6 +9,7 @@ import { buildStepCostEntry, extractEntryCost, roundUsd, type StepCostEntry } fr
 import { isValidErrorCode } from "@/shared/lib/error-codes";
 import type { PipelineStepError } from "@/shared/lib/step-errors";
 import type { PipelineDeps } from "../types";
+import type { PipelineEvent } from "../events";
 
 const okEval = (cost = 0): EvalResult => ({
   ok: true,
@@ -102,8 +103,8 @@ test("runPipeline: порядок pick → createRun → retrieve → saveBundle
     updateRun: async (id, patch) => { calls.push(`updateRun:${patch.status ?? "-"}:${id}`); },
     eval: async () => { calls.push("eval"); return okEval(); },
     runGeneration: async (input) => { calls.push(`generation:${input.pillar}`); return { ...genOut, generatedPostId: "post1" }; },
-    runValidation: async () => {
-      calls.push("validation");
+    runValidation: async (vInput) => {
+      calls.push(vInput.targetKind === "regenerated" ? "validation:regenerated" : "validation");
       return {
         validationRunId: "vr1",
         passport: null,
@@ -478,6 +479,254 @@ test("runPipeline: сбой generateTitle → частичная цена title 
   const errEvt = events.find((e) => e.type === "error");
   assert.ok(errEvt);
   assert.equal(errEvt.step, "title");
+});
+
+test("runPipeline: dev-only диагностическая двойная валидация после regeneration (без БД и без связи с PipelineRun)", async () => {
+  const validationCalls: Array<{
+    targetKind?: string;
+    generatedPostId: string | null;
+    pipelineRunId: string | null;
+    text: string;
+    hasOnEvent: boolean;
+    hasNoopPersist: boolean;
+    hasNoopCost: boolean;
+  }> = [];
+
+  const summaryWithIssue = {
+    round: 1,
+    inputCount: 1,
+    issues: [],
+    dropped: [],
+    degraded: false,
+    error: null,
+    model: "synth-m",
+    cost: 0,
+    promptVersion: "1",
+    attempts: 1,
+  };
+
+  // 1. source="dev" + regeneration.status === "done" -> Round 2 вызывается in-memory (pipelineRunId=null, no-op persist/cost),
+  //    события validation_after едут в SSE; сбой Round 2 не роняет прогон.
+  const events: PipelineEvent[] = [];
+  const out = await runPipeline("PROOF", {
+    ...deps(),
+    source: "dev",
+    doubleValidate: true,
+    onEvent: (e) => events.push(e),
+    runValidation: async (input, vdeps) => {
+      validationCalls.push({
+        targetKind: input.targetKind,
+        generatedPostId: input.generatedPostId,
+        pipelineRunId: input.pipelineRunId,
+        text: input.text,
+        hasOnEvent: typeof vdeps?.onEvent === "function",
+        hasNoopPersist: typeof vdeps?.persistValidationRun === "function",
+        hasNoopCost: typeof vdeps?.recordSubStepCost === "function",
+      });
+      if (input.targetKind === "regenerated") {
+        throw new Error("diagnostic boom");
+      }
+      return {
+        validationRunId: "vr-1",
+        passport: null,
+        metrics: null,
+        model: "m",
+        cost: 0,
+        error: null,
+        checks: [],
+        verdict: "warn",
+        summary: summaryWithIssue,
+      };
+    },
+    runRegeneration: async () => ({
+      regenerationRunId: "reg-1",
+      status: "done",
+      mode: "surgical",
+      usedFullBundle: false,
+      oldText: "Тело поста",
+      regeneratedText: "Новый текст после редактуры",
+      diff: null,
+      inputIssues: [],
+      fixes: null,
+      bestExampleIds: [],
+      model: "regen-m",
+      promptVersion: "1",
+      cost: 0.01,
+      attempts: 1,
+      error: null,
+    }),
+  });
+  assert.equal(out.result.title, "T");
+  assert.equal(validationCalls.length, 2);
+  assert.equal(validationCalls[1].targetKind, "regenerated");
+  assert.equal(validationCalls[1].generatedPostId, null);
+  assert.equal(validationCalls[1].pipelineRunId, null);
+  assert.equal(validationCalls[1].text, "Новый текст после редактуры");
+  assert.equal(validationCalls[1].hasOnEvent, false);
+  assert.equal(validationCalls[1].hasNoopPersist, true);
+  assert.equal(validationCalls[1].hasNoopCost, true);
+  const valAfterEvents = events.filter((e) => e.type === "validation_after");
+  assert.equal(valAfterEvents.length, 2);
+  assert.equal(valAfterEvents[0].status, "started");
+  assert.equal(valAfterEvents[1].status, "error");
+
+  // 1b. source="dev" без doubleValidate (дефолт false) -> Round 2 НЕ вызывается.
+  const offCalls: string[] = [];
+  await runPipeline("PROOF", {
+    ...deps(),
+    source: "dev",
+    runValidation: async (input) => {
+      offCalls.push(input.targetKind ?? "generated");
+      return {
+        validationRunId: "vr-off",
+        passport: null,
+        metrics: null,
+        model: "m",
+        cost: 0,
+        error: null,
+        checks: [],
+        verdict: "warn",
+        summary: summaryWithIssue,
+      };
+    },
+    runRegeneration: async () => ({
+      regenerationRunId: "reg-off",
+      status: "done",
+      mode: "surgical",
+      usedFullBundle: false,
+      oldText: "Тело поста",
+      regeneratedText: "Новый текст",
+      diff: null,
+      inputIssues: [],
+      fixes: null,
+      bestExampleIds: [],
+      model: "regen-m",
+      promptVersion: "1",
+      cost: 0.01,
+      attempts: 1,
+      error: null,
+    }),
+  });
+  assert.deepEqual(offCalls, ["generated"]);
+
+  // 1c. source="cron" даже с doubleValidate=true -> Round 2 НЕ вызывается.
+  const cronCalls: string[] = [];
+  await runPipeline("PROOF", {
+    ...deps(),
+    source: "cron",
+    doubleValidate: true,
+    runValidation: async (input) => {
+      cronCalls.push(input.targetKind ?? "generated");
+      return {
+        validationRunId: "vr-cron",
+        passport: null,
+        metrics: null,
+        model: "m",
+        cost: 0,
+        error: null,
+        checks: [],
+        verdict: "warn",
+        summary: summaryWithIssue,
+      };
+    },
+    runRegeneration: async () => ({
+      regenerationRunId: "reg-cron",
+      status: "done",
+      mode: "surgical",
+      usedFullBundle: false,
+      oldText: "Тело поста",
+      regeneratedText: "Новый текст",
+      diff: null,
+      inputIssues: [],
+      fixes: null,
+      bestExampleIds: [],
+      model: "regen-m",
+      promptVersion: "1",
+      cost: 0.01,
+      attempts: 1,
+      error: null,
+    }),
+  });
+  assert.deepEqual(cronCalls, ["generated"]);
+
+  // 2. regeneration.status === "skipped" -> Round 2 НЕ вызывается.
+  const skippedCalls: string[] = [];
+  await runPipeline("PROOF", {
+    ...deps(),
+    runValidation: async (input) => {
+      skippedCalls.push(input.targetKind ?? "generated");
+      return {
+        validationRunId: "vr-2",
+        passport: null,
+        metrics: null,
+        model: "m",
+        cost: 0,
+        error: null,
+        checks: [],
+        verdict: "pass",
+        summary: summaryWithIssue,
+      };
+    },
+    runRegeneration: async () => ({
+      regenerationRunId: "reg-skip",
+      status: "skipped",
+      mode: null,
+      usedFullBundle: false,
+      oldText: "Тело поста",
+      regeneratedText: null,
+      diff: null,
+      inputIssues: [],
+      fixes: null,
+      bestExampleIds: [],
+      model: null,
+      promptVersion: null,
+      cost: 0,
+      attempts: 0,
+      error: null,
+    }),
+  });
+  assert.deepEqual(skippedCalls, ["generated"]);
+
+  // 3. regeneration.status === "failed" -> Round 2 НЕ вызывается.
+  const failedCalls: string[] = [];
+  await assert.rejects(
+    runPipeline("PROOF", {
+      ...deps(),
+      runValidation: async (input) => {
+        failedCalls.push(input.targetKind ?? "generated");
+        return {
+          validationRunId: "vr-3",
+          passport: null,
+          metrics: null,
+          model: "m",
+          cost: 0,
+          error: null,
+          checks: [],
+          verdict: "fail",
+          summary: summaryWithIssue,
+        };
+      },
+      runRegeneration: async () => ({
+        regenerationRunId: "reg-fail",
+        status: "failed",
+        mode: "deep",
+        usedFullBundle: true,
+        oldText: "Тело поста",
+        regeneratedText: null,
+        diff: null,
+        inputIssues: [],
+        fixes: null,
+        bestExampleIds: [],
+        model: "regen-m",
+        promptVersion: "1",
+        cost: 0.01,
+        attempts: 3,
+        error: "failed regen",
+      }),
+    }),
+    /failed regen/,
+  );
+  assert.deepEqual(failedCalls, ["generated"]);
 });
 
 test("runPipeline: eval.slots сохраняет rerank при сбое/null eval, объединяет rerank+judge при успехе и пишет rerankError в stepErrors", async () => {

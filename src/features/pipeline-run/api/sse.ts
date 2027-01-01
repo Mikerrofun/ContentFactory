@@ -3,7 +3,8 @@
 // по сигналу validation_step (status=done) — снимок analysis/checks из ValidationRun.
 import type { SSEEvent, StartRunsInput } from "../model/types";
 import { fetchRunCosts } from "./costs";
-import { fetchValidationPassport, fetchValidationSnapshot } from "./validation";
+import { fetchValidationPassport, fetchValidationSnapshot, normalizeEntry } from "./validation";
+import { setValidationAfterData } from "../model/store";
 import { fetchRegeneration } from "./regeneration";
 import { fetchPunctuation } from "./punctuation";
 import { fetchDepletion } from "./depletion";
@@ -76,9 +77,11 @@ export function startRuns(input: StartRunsInput, handlers: StartRunsHandlers): R
     if (evt.type === "done" || evt.type === "error") controllers.delete(evt.runId);
     handlers.onEvent(evt);
     // Подтягиваем совмещённые costs (PipelineRun + ValidationRun) после шагов и завершённых подэтапов валидации.
+    // validation_after живёт только в памяти (без записи в БД), поэтому refetch цен не нужен.
     if (
       evt.runId &&
       evt.runId !== "run" &&
+      evt.type !== "validation_after" &&
       (evt.type !== "validation_step" || evt.status === "done" || evt.status === "error")
     ) {
       void fetchRunCosts(evt.runId);
@@ -93,6 +96,16 @@ export function startRuns(input: StartRunsInput, handlers: StartRunsHandlers): R
     }
     if (evt.type === "regenerated" && evt.runId && evt.runId !== "run") {
       void fetchRegeneration(evt.runId);
+    }
+    if (evt.type === "validation_after" && evt.status !== "started" && evt.runId && evt.runId !== "run") {
+      const entry = normalizeEntry(
+        { round: 2, model: evt.model, promptVersion: null, passport: evt.passport },
+        evt.checks,
+        evt.verdict,
+        evt.summary,
+        evt.costs,
+      );
+      if (entry) setValidationAfterData(evt.runId, entry);
     }
     if (evt.type === "punctuated" && evt.runId && evt.runId !== "run") {
       void fetchPunctuation(evt.runId);

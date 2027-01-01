@@ -123,6 +123,7 @@ export interface RunFromDb {
     regeneratedText: string | null;
     diff: unknown;
     inputIssues: unknown;
+    fixes?: unknown;
     bestExampleIds: unknown;
     model: string | null;
     promptVersion: string | null;

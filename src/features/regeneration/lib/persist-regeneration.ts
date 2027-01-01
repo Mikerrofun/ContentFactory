@@ -24,6 +24,7 @@ export async function saveRegenerationRun(
         regeneratedText: record.regeneratedText,
         diff: record.diff ? (record.diff as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
         inputIssues: record.inputIssues as unknown as Prisma.InputJsonValue,
+        fixes: record.fixes != null ? (record.fixes as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
         bestExampleIds:
           record.bestExampleIds.length > 0
             ? (record.bestExampleIds as unknown as Prisma.InputJsonValue)

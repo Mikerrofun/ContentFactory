@@ -92,6 +92,7 @@ export interface RunFromDbPayload {
     regeneratedText: string | null;
     diff: unknown;
     inputIssues: unknown;
+    fixes: unknown;
     bestExampleIds: unknown;
     model: string | null;
     promptVersion: string | null;
@@ -305,6 +306,7 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
           regeneratedText: regeneration.regeneratedText,
           diff: regeneration.diff ?? null,
           inputIssues: regeneration.inputIssues,
+          fixes: regeneration.fixes ?? null,
           bestExampleIds: regeneration.bestExampleIds ?? null,
           model: regeneration.model,
           promptVersion: regeneration.promptVersion,
@@ -474,6 +476,7 @@ export function serializeRunForCompare(run: RunFromDbPayload): string {
       push(`Перегенерированный текст:\n${run.regeneration.regeneratedText}`);
     }
     if (run.regeneration.diff) push(`Diff: ${jsonBlock(run.regeneration.diff)}`);
+    if (run.regeneration.fixes) push(`Fixes: ${jsonBlock(run.regeneration.fixes)}`);
   } else {
     push("(нет данных)");
   }

@@ -28,3 +28,25 @@ export const REGENERATOR_DEEP_TOTAL_ISSUES_THRESHOLD = 5;
 
 // Максимально допустимое отклонение длины итогового текста от исходного (±35%).
 export const REGENERATOR_MAX_LEN_DELTA = 0.35;
+
+// Допустимые значения поля action в отчёте редактора <fixes>.
+export const REGENERATION_FIX_ACTIONS = [
+  "removed",
+  "rewritten",
+  "corrected_from_bundle",
+  "kept_low",
+] as const;
+
+// Чекеры, выносимые в верхнюю сводку обязательных замечаний (high / medium).
+export const REGENERATION_PRIORITY_CHECKERS = [
+  "groundedness",
+  "compliance",
+  "ai_tells",
+] as const;
+
+// Пороги мягкого Quote-Survival Guard:
+// короткие high-цитаты (< 3 слов и < 15 символов) не блокируют проход, а дают warning.
+export const QUOTE_SURVIVAL_MIN_WORDS = 3;
+export const QUOTE_SURVIVAL_MIN_CHARS = 15;
+export const QUOTE_SURVIVAL_OVERLAP_THRESHOLD = 0.75;
+export const QUOTE_SURVIVAL_MIN_CONTENT_TOKENS = 2;

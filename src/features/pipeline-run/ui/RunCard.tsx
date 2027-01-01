@@ -63,6 +63,13 @@ function renderBody(run: RunState, stepId: StepId) {
       return run.steps.regeneration ? (
         <RegenerationBlock data={run.steps.regeneration} totalCost={run.costs?.regeneration} />
       ) : null;
+    case "validation_after":
+      return run.steps.validation_after || run.stepStatus.validation_after === "active" ? (
+        <ValidationBlock
+          data={run.steps.validation_after ?? emptyValidationData()}
+          active={run.stepStatus.validation_after === "active"}
+        />
+      ) : null;
     case "punctuation":
       return run.steps.punctuation ? (
         <PunctuationBlock data={run.steps.punctuation} totalCost={run.costs?.punctuation} />
@@ -237,19 +244,24 @@ export function RunCard({
       {loaded?.stepErrors?.length ? <LoadedStepErrors errors={loaded.stepErrors} /> : null}
 
       <div className="space-y-2 p-3">
-        {STEP_ORDER.map((stepId) => (
-          <StepBlock
-            key={stepId}
-            stepId={stepId}
-            status={run.stepStatus[stepId]}
-            cost={stepCost(run, stepId)}
-            expanded={!!runExp[stepId]}
-            onToggle={() => onToggle(stepId)}
-            expandableWhileActive={stepId === "validation"}
-          >
-            {renderBody(run, stepId)}
-          </StepBlock>
-        ))}
+        {STEP_ORDER.map((stepId) => {
+          if (stepId === "validation_after" && !run.steps.validation_after && run.stepStatus.validation_after === "pending") {
+            return null;
+          }
+          return (
+            <StepBlock
+              key={stepId}
+              stepId={stepId}
+              status={run.stepStatus[stepId]}
+              cost={stepCost(run, stepId)}
+              expanded={!!runExp[stepId]}
+              onToggle={() => onToggle(stepId)}
+              expandableWhileActive={stepId === "validation" || stepId === "validation_after"}
+            >
+              {renderBody(run, stepId)}
+            </StepBlock>
+          );
+        })}
       </div>
     </div>
   );
