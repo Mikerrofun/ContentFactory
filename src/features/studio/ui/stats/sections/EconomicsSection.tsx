@@ -2,7 +2,7 @@
 // Секция #economics (подробные режимы Cron и Dev):
 // KPI-ряд + Donut и ранжированный рейтинг этапов в центах (8 этапов / Validation ×7) +
 // плотная структура потерь и переделки (Validation vs Regeneration) + тренд с маркерами ревизий.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   formatCents,
@@ -71,6 +71,23 @@ export function EconomicsSection({
   revisionMarkers: ReadonlyArray<PromptRevisionEventItem>;
 }) {
   const [stepScope, setStepScope] = useState<"pipeline" | "validation">("pipeline");
+  const stageContentRef = useRef<HTMLDivElement | null>(null);
+  const [stageHeight, setStageHeight] = useState<number | "auto">("auto");
+
+  useEffect(() => {
+    const el = stageContentRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const next = Math.ceil(entry.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight);
+      if (next > 0) {
+        setStageHeight((prev) => (prev === next ? prev : next));
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const rawSteps =
     stepScope === "pipeline" ? economics.pipelineSteps : economics.validationSubSteps;
@@ -269,46 +286,68 @@ export function EconomicsSection({
           <StudioCardHeader
             title="Доли расходов по этапам"
             subtitle={
-              stepScope === "pipeline"
-                ? "Рейтинг 8 этапов по убыванию стоимости (¢ и $)"
-                : "Рейтинг 7 подэтапов валидации по убыванию стоимости"
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={stepScope}
+                  initial={{ opacity: 0, y: 3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -3 }}
+                  transition={{ duration: 0.16, ease: "easeOut" }}
+                  className="inline-block"
+                >
+                  {stepScope === "pipeline"
+                    ? "Рейтинг 8 этапов по убыванию стоимости (¢ и $)"
+                    : "Рейтинг 7 подэтапов валидации по убыванию стоимости"}
+                </motion.span>
+              </AnimatePresence>
             }
             right={
               <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5 text-[11px]">
                 <button
                   type="button"
                   onClick={() => setStepScope("pipeline")}
-                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                    stepScope === "pipeline"
-                      ? "bg-surface text-ink shadow-xs"
-                      : "text-ink-3 hover:text-ink"
+                  className={`relative rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    stepScope === "pipeline" ? "text-ink" : "text-ink-3 hover:text-ink"
                   }`}
                 >
-                  8 этапов
+                  {stepScope === "pipeline" ? (
+                    <motion.span
+                      layoutId="economics-step-scope-pill"
+                      transition={{ type: "spring", stiffness: 520, damping: 36 }}
+                      className="absolute inset-0 rounded-md bg-surface shadow-xs"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <span className="relative z-10">8 этапов</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setStepScope("validation")}
-                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                    stepScope === "validation"
-                      ? "bg-surface text-ink shadow-xs"
-                      : "text-ink-3 hover:text-ink"
+                  className={`relative rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    stepScope === "validation" ? "text-ink" : "text-ink-3 hover:text-ink"
                   }`}
                 >
-                  Validation ×7
+                  {stepScope === "validation" ? (
+                    <motion.span
+                      layoutId="economics-step-scope-pill"
+                      transition={{ type: "spring", stiffness: 520, damping: 36 }}
+                      className="absolute inset-0 rounded-md bg-surface shadow-xs"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <span className="relative z-10">Validation ×7</span>
                 </button>
               </div>
             }
           />
-          <div className="flex-1 p-4">
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={stepScope}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: "easeOut" }}
-              >
+          <div className="flex flex-1 flex-col justify-center">
+            <motion.div
+              initial={false}
+              animate={{ height: stageHeight }}
+              transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+              className="overflow-hidden"
+            >
+              <div ref={stageContentRef} className="p-4">
                 <DonutBreakdownChart
                   slices={stageSlices}
                   centerLabel={stepScope === "pipeline" ? "Бюджет" : "Validation"}
@@ -318,70 +357,88 @@ export function EconomicsSection({
                       : formatUsd(activeStepTotal)
                   }
                   customLegend={
-                    <ol className="space-y-1.5">
-                      {rankedSteps.map((step, idx) => {
-                        const color = SERIES_PALETTE[idx % SERIES_PALETTE.length];
-                        const label = SHORT_STAGE_LABELS[step.step] ?? step.label;
-                        return (
-                          <li
-                            key={step.step}
-                            className="rounded-xl border border-line/70 bg-surface-2/40 px-2.5 py-1.5 transition-colors hover:bg-surface-2/80"
-                          >
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <div className="flex min-w-0 items-center gap-2">
-                                <span className="inline-flex h-4 w-5 shrink-0 items-center justify-center rounded bg-surface font-mono text-[10px] font-semibold text-ink-3 tabular-nums">
-                                  #{idx + 1}
-                                </span>
-                                <span
-                                  aria-hidden="true"
-                                  className="h-2.5 w-2.5 shrink-0 rounded-full"
-                                  style={{ backgroundColor: color }}
-                                />
-                                <span className="font-medium leading-snug text-ink">{label}</span>
-                              </div>
-                              <div className="flex shrink-0 items-baseline gap-1.5 tabular-nums">
-                                <span className="text-[11px] text-ink-3">
-                                  {formatPct(step.sharePct, 1)}
-                                </span>
-                                <span className="font-semibold text-ink">
-                                  {formatCents(step.cost)}
-                                </span>
-                                <span className="text-[11px] text-ink-3">
-                                  {formatUsd(step.cost)}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-7 text-[10px] text-ink-3 tabular-nums">
-                              {step.runs > 0 ? (
-                                <>
-                                  <span>ср. {formatCents(step.avgCost)} / прогон</span>
-                                  <span>·</span>
-                                  <span>{step.runs}×</span>
-                                  {step.avgDurationMs !== null ? (
-                                    <>
-                                      <span>·</span>
-                                      <span>{formatMs(step.avgDurationMs)}</span>
-                                    </>
-                                  ) : null}
-                                  {step.wastedCost > 0 ? (
-                                    <span className="rounded-full bg-warning-soft px-1.5 py-0.5 font-semibold text-warning">
-                                      потери {formatCents(step.wastedCost)}
+                    <div className="relative">
+                      <AnimatePresence mode="popLayout" initial={false}>
+                        <motion.ol
+                          key={stepScope}
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                          className="space-y-1.5"
+                        >
+                          {rankedSteps.map((step, idx) => {
+                            const color = SERIES_PALETTE[idx % SERIES_PALETTE.length];
+                            const label = SHORT_STAGE_LABELS[step.step] ?? step.label;
+                            return (
+                              <motion.li
+                                key={step.step}
+                                initial={{ opacity: 0, x: 8 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                transition={{
+                                  duration: 0.22,
+                                  delay: Math.min(idx * 0.025, 0.18),
+                                  ease: [0.22, 1, 0.36, 1],
+                                }}
+                                className="rounded-xl border border-line/70 bg-surface-2/40 px-2.5 py-1.5 transition-colors hover:bg-surface-2/80"
+                              >
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <span className="inline-flex h-4 w-5 shrink-0 items-center justify-center rounded bg-surface font-mono text-[10px] font-semibold text-ink-3 tabular-nums">
+                                      #{idx + 1}
                                     </span>
-                                  ) : null}
-                                </>
-                              ) : (
-                                <span>не запускался за период</span>
-                              )}
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ol>
+                                    <span
+                                      aria-hidden="true"
+                                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                      style={{ backgroundColor: color }}
+                                    />
+                                    <span className="font-medium leading-snug text-ink">{label}</span>
+                                  </div>
+                                  <div className="flex shrink-0 items-baseline gap-1.5 tabular-nums">
+                                    <span className="text-[11px] text-ink-3">
+                                      {formatPct(step.sharePct, 1)}
+                                    </span>
+                                    <span className="font-semibold text-ink">
+                                      {formatCents(step.cost)}
+                                    </span>
+                                    <span className="text-[11px] text-ink-3">
+                                      {formatUsd(step.cost)}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-7 text-[10px] text-ink-3 tabular-nums">
+                                  {step.runs > 0 ? (
+                                    <>
+                                      <span>ср. {formatCents(step.avgCost)} / прогон</span>
+                                      <span>·</span>
+                                      <span>{step.runs}×</span>
+                                      {step.avgDurationMs !== null ? (
+                                        <>
+                                          <span>·</span>
+                                          <span>{formatMs(step.avgDurationMs)}</span>
+                                        </>
+                                      ) : null}
+                                      {step.wastedCost > 0 ? (
+                                        <span className="rounded-full bg-warning-soft px-1.5 py-0.5 font-semibold text-warning">
+                                          потери {formatCents(step.wastedCost)}
+                                        </span>
+                                      ) : null}
+                                    </>
+                                  ) : (
+                                    <span>не запускался за период</span>
+                                  )}
+                                </div>
+                              </motion.li>
+                            );
+                          })}
+                        </motion.ol>
+                      </AnimatePresence>
+                    </div>
                   }
                 />
-              </motion.div>
-            </AnimatePresence>
+              </div>
+            </motion.div>
           </div>
         </StudioCard>
 
