@@ -63,7 +63,7 @@ function checkAborted(signal: AbortSignal | undefined, step: RunStep | "run"): v
 }
 
 function toPipelineErrorStep(step: RunStep | "run"): PipelineErrorStep | null {
-  if (step === "validation" || step === "depletion") return null;
+  if (step === "validation" || step === "validation_after" || step === "depletion") return null;
   if (step === "final" || step === "run") return "timeout";
   return step;
 }
@@ -311,6 +311,7 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
             oldText: gen.body,
             verdict: validation.verdict,
             summary: validation.summary,
+            claims: validation.passport?.claims,
             bundleContext: bundle.context,
           },
           { chat: deps.chat, signal: deps.signal },
@@ -370,6 +371,76 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
           }),
         );
         throw new Error(message);
+      }
+    }
+
+    // ── 8.5. Временная dev-диагностика: повторная валидация после перегенерации (in-memory, без БД) ──
+    // Не пишем в ValidationRun и не связываем с PipelineRun (pipelineRunId=null, no-op persist/recordSubStepCost),
+    // чтобы не засорять БД; результат уходит только в SSE (validation_after) для UI.
+    // onEvent внутрь не передаём, чтобы Round 2 не перезатирал прогресс Round 1.
+    if (
+      source === "dev" &&
+      deps.doubleValidate === true &&
+      regeneration?.status === "done" &&
+      regeneration.regeneratedText?.trim()
+    ) {
+      emit({
+        type: "validation_after",
+        runId,
+        status: "started",
+        model: null,
+        verdict: null,
+        passport: null,
+        checks: [],
+        summary: null,
+        costs: null,
+        error: null,
+      });
+      try {
+        const round2 = await doValidation(
+          {
+            text: regeneration.regeneratedText,
+            pillar,
+            topic: topic ?? null,
+            generatedPostId: null,
+            pipelineRunId: null,
+            targetKind: "regenerated",
+            bundleContext: bundle.context,
+          },
+          {
+            chat: deps.chat,
+            signal: deps.signal,
+            persistValidationRun: async () => null,
+            recordSubStepCost: async () => {},
+          },
+        );
+        emit({
+          type: "validation_after",
+          runId,
+          status: round2.error ? "error" : "done",
+          model: round2.model,
+          verdict: round2.verdict,
+          passport: round2.passport,
+          checks: round2.checks,
+          summary: round2.summary ?? null,
+          costs: round2.costs ?? null,
+          error: round2.error,
+        });
+      } catch (rve) {
+        const message = (rve as Error).message;
+        console.warn(`[pipeline] диагностическая валидация (validation_after) упала (не роняем прогон): ${message}`);
+        emit({
+          type: "validation_after",
+          runId,
+          status: "error",
+          model: null,
+          verdict: null,
+          passport: null,
+          checks: [],
+          summary: null,
+          costs: null,
+          error: message,
+        });
       }
     }
 

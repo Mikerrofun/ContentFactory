@@ -585,6 +585,7 @@ export async function runValidation(input: RunValidationInput, deps: ValidationD
   let savedId: string | null;
   try {
     savedId = await persist({
+      validationRunId,
       generatedPostId: input.generatedPostId,
       pipelineRunId: input.pipelineRunId,
       postId: input.postId,

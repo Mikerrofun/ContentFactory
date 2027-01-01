@@ -35,6 +35,7 @@ const emptyStatuses = (): Record<StepId, StepStatus> => ({
   judge: "pending",
   validation: "pending",
   regeneration: "pending",
+  validation_after: "pending",
   punctuation: "pending",
   title: "pending",
   final: "pending",
@@ -195,6 +196,8 @@ function advance(statuses: Record<StepId, StepStatus>, doneStep: StepId): Record
   const next = { ...statuses, [doneStep]: "done" as StepStatus };
   const idx = STEP_ORDER.indexOf(doneStep);
   for (let i = idx + 1; i < STEP_ORDER.length; i += 1) {
+    // Опциональный dev-чек validation_after активируется только своим SSE-событием (при включённом тумблере).
+    if (STEP_ORDER[i] === "validation_after") continue;
     if (next[STEP_ORDER[i]] === "pending") {
       next[STEP_ORDER[i]] = "active";
       break;
@@ -288,6 +291,7 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
         oldText: prev?.oldText ?? null,
         regeneratedText: prev?.regeneratedText ?? null,
         diff: prev?.diff ?? null,
+        fixes: prev?.fixes ?? null,
         bestExampleIds: prev?.bestExampleIds ?? [],
         model: evt.model ?? prev?.model ?? null,
         promptVersion: prev?.promptVersion ?? null,
@@ -301,6 +305,32 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
       return {
         ...run,
         steps: { ...run.steps, regeneration: data },
+        stepStatus: nextStatuses,
+      };
+    }
+    case "validation_after": {
+      const prev = run.steps.validation_after ?? emptyValidationData();
+      const data: ValidationData = {
+        ...prev,
+        model: evt.model ?? prev.model,
+        hasPassport: Boolean(evt.passport),
+        error: evt.error,
+        fetchState: evt.status === "started" ? "idle" : "loaded",
+        fetchError: null,
+      };
+      if (evt.status === "started") {
+        return {
+          ...run,
+          steps: { ...run.steps, validation_after: data },
+          stepStatus: { ...run.stepStatus, validation_after: "active" },
+        };
+      }
+      const nextStatuses = evt.status === "error"
+        ? { ...run.stepStatus, validation_after: "error" as StepStatus }
+        : advance(run.stepStatus, "validation_after");
+      return {
+        ...run,
+        steps: { ...run.steps, validation_after: data },
         stepStatus: nextStatuses,
       };
     }
@@ -321,6 +351,10 @@ function applyEvent(run: RunState, evt: SSEEvent): RunState {
       // Редкий случай: валидация без error и без summary → regeneration не стартовала, но punctuation отработала.
       if (base.regeneration === "active") {
         base.regeneration = run.steps.regeneration ? "done" : "pending";
+      }
+      // В режиме cron или при пропущенной перегенерации dev-чек validation_after не запускается.
+      if (base.validation_after === "active") {
+        base.validation_after = run.steps.validation_after ? "done" : "pending";
       }
       const nextStatuses = advance(base, "punctuation");
       if (evt.status === "failed") nextStatuses.punctuation = "error";
@@ -513,6 +547,27 @@ export function setPunctuationData(
         fetchError,
       };
   commit({ ...state, runs: { ...state.runs, [runId]: { ...run, steps: { ...run.steps, punctuation: next } } } });
+}
+
+export function setValidationAfterData(runId: string, entry: ValidationEntryView): void {
+  const run = state.runs[runId];
+  if (!run) return;
+  const prev = run.steps.validation_after ?? emptyValidationData();
+  const next: ValidationData = {
+    ...prev,
+    round: entry.round ?? prev.round,
+    model: entry.model ?? prev.model,
+    cost: entry.cost ?? prev.cost,
+    promptVersion: entry.promptVersion ?? prev.promptVersion,
+    passport: entry.passport ?? prev.passport,
+    checks: entry.checks,
+    summary: entry.summary,
+    verdict: entry.verdict ?? prev.verdict,
+    hasPassport: Boolean(entry.passport ?? prev.passport),
+    fetchState: "loaded",
+    fetchError: null,
+  };
+  commit({ ...state, runs: { ...state.runs, [runId]: { ...run, steps: { ...run.steps, validation_after: next } } } });
 }
 
 export function setDepletionData(

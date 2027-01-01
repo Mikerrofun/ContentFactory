@@ -21,6 +21,7 @@ interface RunRequest {
   count?: number;
   modelProfile?: ModelProfile;
   source?: RunSource;
+  doubleValidate?: boolean;
 }
 
 function clampCount(n: unknown): number {
@@ -107,6 +108,7 @@ export async function POST(req: Request) {
                   mode,
                   source,
                   modelProfile,
+                  doubleValidate: body.doubleValidate === true,
                   signal: runAbort.signal,
                   onEvent: forward,
                 },

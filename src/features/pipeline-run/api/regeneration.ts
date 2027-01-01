@@ -2,9 +2,12 @@
 import { REGEN_FETCH_ATTEMPTS, REGEN_FETCH_RETRY_MS } from "../config";
 import { setRegenerationData } from "../model/store";
 import type {
+  CheckerIssueSeverity,
   PromptFileRef,
   RegenerationData,
   RegenerationDiffView,
+  RegenerationFixActionView,
+  RegenerationFixView,
   RegenerationMode,
   RegenerationParagraphDiffView,
   RegenerationStatus,
@@ -76,6 +79,43 @@ export function normalizeRegenerationDiff(raw: unknown): RegenerationDiffView | 
   };
 }
 
+function normalizeSeverity(v: unknown): CheckerIssueSeverity | null {
+  return v === "high" || v === "medium" || v === "low" ? v : null;
+}
+
+function normalizeFixAction(v: unknown): RegenerationFixActionView | null {
+  return v === "removed" ||
+    v === "rewritten" ||
+    v === "corrected_from_bundle" ||
+    v === "kept_low"
+    ? v
+    : null;
+}
+
+export function normalizeFixes(raw: unknown): RegenerationFixView[] | null {
+  if (!Array.isArray(raw)) return null;
+  const items: RegenerationFixView[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const id = typeof entry.id === "string" ? entry.id.trim() : "";
+    const paragraph = typeof entry.paragraph === "string" ? entry.paragraph.trim() : "";
+    const severity = normalizeSeverity(typeof entry.severity === "string" ? entry.severity.trim().toLowerCase() : entry.severity);
+    const action = normalizeFixAction(typeof entry.action === "string" ? entry.action.trim().toLowerCase() : entry.action);
+    if (!id || !paragraph || !severity || !action) continue;
+    const claimId = typeof entry.claimId === "string" && entry.claimId.trim() ? entry.claimId.trim() : undefined;
+    const note = typeof entry.note === "string" ? entry.note.trim() : "";
+    items.push({
+      id,
+      ...(claimId ? { claimId } : {}),
+      paragraph,
+      severity,
+      action,
+      note,
+    });
+  }
+  return items.length > 0 ? items : null;
+}
+
 export function normalizeRegeneration(raw: unknown): RegenerationData | null {
   if (!isRecord(raw)) return null;
   const regeneratedText = typeof raw.regeneratedText === "string" ? raw.regeneratedText : null;
@@ -86,6 +126,7 @@ export function normalizeRegeneration(raw: unknown): RegenerationData | null {
     oldText: typeof raw.oldText === "string" ? raw.oldText : null,
     regeneratedText,
     diff: normalizeRegenerationDiff(raw.diff),
+    fixes: normalizeFixes(raw.fixes),
     bestExampleIds: asStringArray(raw.bestExampleIds),
     model: typeof raw.model === "string" ? raw.model : null,
     promptVersion: typeof raw.promptVersion === "string" ? raw.promptVersion : null,

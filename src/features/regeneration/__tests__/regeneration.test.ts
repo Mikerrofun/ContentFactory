@@ -16,6 +16,7 @@ import {
   checkRegenerationGuards,
   computeRegenerationDiff,
   parseRegeneratedPost,
+  parseRegenerationOutput,
   prepareRegenerationInput,
   runRegeneration,
   selectRegenerationMode,
@@ -237,10 +238,10 @@ test("selectRegenerationMode и prepareRegenerationInput: выбор surgical/de
   assert.equal(noBundleMsgs[1].content.includes("## Якорь поста"), false);
 });
 
-test("buildRegenerationMessages: сохранение порядка замечаний P1 -> Pn с реальными severity и agreedByBoth", () => {
+test("buildRegenerationMessages: сводка над постом, порядок P1 -> Pn и проброс claims[] / claimId", () => {
   const issues: SynthesizedIssue[] = [
-    makeIssue({ paragraph: "P1", quote: "кейс участника", claimId: "C1", severity: "low", agreedByBoth: false }),
-    makeIssue({ paragraph: "P2", quote: "масштабировании", severity: "medium", agreedByBoth: true }),
+    makeIssue({ paragraph: "P1", quote: "кейс участника", claimId: "C1", checkers: ["groundedness"], severity: "high", agreedByBoth: false }),
+    makeIssue({ paragraph: "P2", quote: "масштабировании", claimId: "C999", severity: "medium", agreedByBoth: true }),
     makeIssue({ paragraph: "P3", quote: "Спокойно двигаемся", severity: "low", agreedByBoth: true }),
   ];
 
@@ -250,6 +251,15 @@ test("buildRegenerationMessages: сохранение порядка замеч�
     oldText: SAMPLE_POST,
     verdict: "warn",
     issues,
+    claims: [
+      {
+        id: "C1",
+        type: "fact",
+        text: "Участник заработал 120 000 рублей на семинаре",
+        quote: "кейс участника",
+        paragraphIndex: 0,
+      },
+    ],
     bundleContext: null,
     bestExamples: BEST_EXAMPLES,
   });
@@ -259,15 +269,88 @@ test("buildRegenerationMessages: сохранение порядка замеч�
   assert.ok(msgs[0].content.includes("GUARDRAILS_TEXT"));
 
   const user = msgs[1].content;
+  const idxSummary = user.indexOf("## Сводка обязательных замечаний");
+  const idxPost = user.indexOf("## Исходный пост");
+  const idxIssues = user.indexOf("## Замечания валидации");
+  const idxBest = user.indexOf("## Примеры живости речи");
+  assert.ok(idxSummary > 0 && idxSummary < idxPost, "сводка обязательных замечаний должна идти выше исходного поста");
+  assert.ok(idxPost < idxIssues && idxIssues < idxBest, "порядок блоков user-сообщения должен соответствовать плану");
+
   const idxP1 = user.indexOf('"paragraph": "P1"');
   const idxP2 = user.indexOf('"paragraph": "P2"');
   const idxP3 = user.indexOf('"paragraph": "P3"');
   assert.ok(idxP1 > 0 && idxP2 > idxP1 && idxP3 > idxP2, "порядок P1 -> P2 -> P3 должен сохраняться");
+  assert.ok(user.includes('"id": "F1"'));
+  assert.ok(user.includes('"claimId": "C1"'));
+  assert.ok(user.includes('"claimType": "fact"'));
+  assert.ok(user.includes('"claimText": "Участник заработал 120 000 рублей на семинаре"'));
+  // Несуществующий claimId C999 не должен падать и не добавляет claimType/claimText
+  assert.equal(prepared.issues[1].claimType, undefined);
+  assert.equal(prepared.issues[1].claimText, undefined);
   assert.ok(user.includes('"agreedByBoth": true'));
   assert.ok(user.includes('"agreedByBoth": false'));
   assert.equal(user.includes("MUST"), false, "не должно быть искусственных ярлыков MUST");
   assert.equal(user.includes("OPTIONAL"), false, "не должно быть искусственных ярлыков OPTIONAL");
-  assert.equal(user.includes("claimId"), false, "claimId не должен попадать в user-сообщение перегенератора");
+});
+
+test("parseRegenerationOutput: контракт <fixes> + <regenerated_post>, нормализация и жёсткий retry только по high", () => {
+  const prepared = prepareRegenerationInput({
+    pillar: "PROOF",
+    topic: "тема",
+    oldText: SAMPLE_POST,
+    verdict: "warn",
+    issues: [
+      makeIssue({ paragraph: "P1", severity: "high", checkers: ["groundedness"] }),
+      makeIssue({ paragraph: "P2", severity: "medium", checkers: ["ai_tells"] }),
+      makeIssue({ paragraph: "P3", severity: "low", checkers: ["voice_tone"] }),
+    ],
+    bundleContext: SAMPLE_BUNDLE,
+    bestExamples: BEST_EXAMPLES,
+  });
+
+  // 1. Валидные <fixes> + <regenerated_post> с нормализацией регистра/пробелов и лишним полем
+  const validRaw = [
+    "<fixes>",
+    JSON.stringify([
+      { id: " f1 ", action: " REMOVED ", note: "  убрана выдумка  ", extraField: 123 },
+      { id: "F2", action: "rewritten", note: "переписано без контраста" },
+    ]),
+    "</fixes>",
+    "<regenerated_post>",
+    "Чистый текст поста.",
+    "</regenerated_post>",
+  ].join("\n");
+  const okWithMediumLow = parseRegenerationOutput(validRaw, prepared.issues);
+  assert.equal(okWithMediumLow.ok, true);
+  if (okWithMediumLow.ok) {
+    assert.equal(okWithMediumLow.text, "Чистый текст поста.");
+    assert.equal(okWithMediumLow.text.includes("<fixes>"), false);
+    assert.equal(okWithMediumLow.fixes.length, 2);
+    assert.equal(okWithMediumLow.fixes[0].id, "F1");
+    assert.equal(okWithMediumLow.fixes[0].action, "removed");
+    assert.equal(okWithMediumLow.fixes[0].note, "убрана выдумка");
+    assert.equal(okWithMediumLow.warnings.length, 1, "пропуск low даёт warning без retry");
+    assert.match(okWithMediumLow.warnings[0], /F3/);
+  }
+
+  // 2. Отсутствие <fixes> -> retry
+  assert.equal(parseRegenerationOutput("<regenerated_post>Текст</regenerated_post>", prepared.issues).ok, false);
+
+  // 3. Пропуск обязательного high-пункта F1 -> retry
+  const missingHighRaw = `<fixes>[{"id":"F2","action":"rewritten","note":"ок"}]</fixes><regenerated_post>Текст</regenerated_post>`;
+  const missingHigh = parseRegenerationOutput(missingHighRaw, prepared.issues);
+  assert.equal(missingHigh.ok, false);
+  if (!missingHigh.ok) assert.match(missingHigh.error, /F1/);
+
+  // 4. Пропуск medium/low при закрытом high -> ok: true с warning
+  const onlyHighRaw = `<fixes>[{"id":"F1","action":"corrected_from_bundle","note":"по бандлу"}]</fixes><regenerated_post>Текст</regenerated_post>`;
+  const onlyHigh = parseRegenerationOutput(onlyHighRaw, prepared.issues);
+  assert.equal(onlyHigh.ok, true);
+  if (onlyHigh.ok) assert.equal(onlyHigh.warnings.length, 2);
+
+  // 5. Утечка <fixes> внутрь <regenerated_post> отклоняется
+  const leaked = `<fixes>[]</fixes><regenerated_post>Текст <fixes>внутри</fixes></regenerated_post>`;
+  assert.equal(parseRegenerationOutput(leaked, prepared.issues).ok, false);
 });
 
 test("parseRegeneratedPost и checkRegenerationGuards: XML и Pre-Flight Guards", () => {
@@ -395,15 +478,139 @@ test("parseRegeneratedPost и checkRegenerationGuards: XML и Pre-Flight Guards"
   });
   assert.equal(gNumFromContext.ok, true);
 
-  // При hasGroundednessIssues === true Number-Lock не блокирует правку цифр
-  const gNumGrounded = checkRegenerationGuards({
+  // Точечный Number-Lock при groundedness + полном бандле:
+  // новое число вне bundle ∪ cleanOldText -> { ok: false }; число из бандла или чистого абзаца -> { ok: true }.
+  const groundedIssue = [
+    makeIssue({
+      paragraph: "P2",
+      quote: "масштабировании каждого шага",
+      checkers: ["groundedness"],
+      severity: "high",
+    }),
+  ];
+  const editedGroundedFake = SAMPLE_POST.replace(
+    "масштабировании каждого шага без розовых очков.",
+    "росте в 77 раз за неделю.",
+  );
+  const gNumGroundedFake = checkRegenerationGuards({
     oldText: SAMPLE_POST,
-    regeneratedText: editedWithFakeNum,
-    issues: [makeIssue({ checkers: ["groundedness"], severity: "high" })],
+    regeneratedText: editedGroundedFake,
+    issues: groundedIssue,
     hasGroundednessIssues: true,
     factContext: SAMPLE_BUNDLE,
+    contextKind: "full",
   });
-  assert.equal(gNumGrounded.ok, true);
+  assert.equal(gNumGroundedFake.ok, false);
+  if (!gNumGroundedFake.ok) assert.match(gNumGroundedFake.reason, /77/);
+
+  const editedGroundedValid = SAMPLE_POST.replace(
+    "масштабировании каждого шага без розовых очков.",
+    "работе по 15 минут с доходом 120 000 рублей.",
+  );
+  const gNumGroundedOk = checkRegenerationGuards({
+    oldText: SAMPLE_POST,
+    regeneratedText: editedGroundedValid,
+    issues: groundedIssue,
+    hasGroundednessIssues: true,
+    factContext: SAMPLE_BUNDLE,
+    contextKind: "full",
+  });
+  assert.equal(gNumGroundedOk.ok, true);
+
+  // При groundedness без полного бандла (contextKind !== "full") — fallback, не падает
+  const gNumGroundedNoBundle = checkRegenerationGuards({
+    oldText: SAMPLE_POST,
+    regeneratedText: editedGroundedFake,
+    issues: groundedIssue,
+    hasGroundednessIssues: true,
+    factContext: null,
+    contextKind: "none",
+  });
+  assert.equal(gNumGroundedNoBundle.ok, true);
+});
+
+test("checkRegenerationGuards: мягкий Quote-Survival Guard (жёсткий блок только на длинных high)", () => {
+  // 1. Дословное выживание длинной high-цитаты (>= 3 слов или >= 15 символов) -> { ok: false }
+  const longHigh = checkRegenerationGuards({
+    oldText: SAMPLE_POST,
+    regeneratedText: SAMPLE_POST.replace("Спокойно двигаемся", "Продолжаем двигаться"),
+    issues: [
+      makeIssue({
+        paragraph: "P2",
+        quote: "Не в удаче дело, а в системе",
+        checkers: ["groundedness"],
+        severity: "high",
+      }),
+    ],
+    hasGroundednessIssues: true,
+    factContext: SAMPLE_BUNDLE,
+    contextKind: "full",
+  });
+  assert.equal(longHigh.ok, false);
+  if (!longHigh.ok) assert.match(longHigh.reason, /Quote-Survival/);
+
+  // 2. Короткая high-цитата (< 3 слов и < 15 символов) -> { ok: true } с warning
+  const shortHigh = checkRegenerationGuards({
+    oldText: SAMPLE_POST,
+    regeneratedText: SAMPLE_POST.replace("Спокойно двигаемся", "Постепенно двигаемся"),
+    issues: [
+      makeIssue({
+        paragraph: "P2",
+        quote: "очков",
+        checkers: ["ai_tells"],
+        severity: "high",
+      }),
+    ],
+    hasGroundednessIssues: false,
+    factContext: SAMPLE_BUNDLE,
+    contextKind: "full",
+  });
+  assert.equal(shortHigh.ok, true);
+  if (shortHigh.ok) {
+    assert.ok(shortHigh.warnings.some((w) => w.kind === "short_high_quote_survived"));
+  }
+
+  // 3. Дословное выживание medium groundedness -> { ok: true } с warning
+  const mediumGrounded = checkRegenerationGuards({
+    oldText: SAMPLE_POST,
+    regeneratedText: SAMPLE_POST.replace("Спокойно двигаемся", "Постепенно двигаемся"),
+    issues: [
+      makeIssue({
+        paragraph: "P2",
+        quote: "масштабировании каждого шага",
+        checkers: ["groundedness"],
+        severity: "medium",
+      }),
+    ],
+    hasGroundednessIssues: true,
+    factContext: SAMPLE_BUNDLE,
+    contextKind: "full",
+  });
+  assert.equal(mediumGrounded.ok, true);
+  if (mediumGrounded.ok) {
+    assert.ok(mediumGrounded.warnings.some((w) => w.kind === "medium_groundedness_quote_survived"));
+  }
+
+  // 4. Уровень Б: косметическая правка с высоким token-overlap (как P5 C11) -> { ok: true } с warning
+  const overlapCase = checkRegenerationGuards({
+    oldText: "Вечером за час разобрал таблицу клиентов и подготовил короткий план работы.",
+    regeneratedText: "Разобрал таблицу клиентов и подготовил короткий план работы.",
+    issues: [
+      makeIssue({
+        paragraph: "P1",
+        quote: "Вечером разобрал таблицу клиентов и подготовил короткий план работы",
+        checkers: ["groundedness"],
+        severity: "high",
+      }),
+    ],
+    hasGroundednessIssues: true,
+    factContext: "Таблица клиентов и план работы.",
+    contextKind: "full",
+  });
+  assert.equal(overlapCase.ok, true);
+  if (overlapCase.ok) {
+    assert.ok(overlapCase.warnings.some((w) => w.kind === "high_token_overlap"));
+  }
 });
 
 test("computeRegenerationDiff: поабзацный diff, счётчики и дельта anti-маркеров", () => {
@@ -478,26 +685,30 @@ test("runRegeneration: 0 замечаний -> skipped без LLM; retry с пр
   assert.equal(persisted[0].status, "skipped");
   assert.equal("cost" in persisted[0], false);
 
-  // 2. Retry с пробросом ошибки гварда на 2-ю попытку -> done
-  const seenUsers: string[] = [];
+  // 2. Диалоговый retry (assistant + user) после ошибки гварда + сброс lastAssistantText при сетевом throw -> done
+  const seenMessageLists: ChatMessage[][] = [];
   let attempt = 0;
   const goodText = SAMPLE_POST.replace(
     "Не в удаче дело, а в системе и масштабировании каждого шага без розовых очков.",
     "Здесь работает спокойная система и понятные шаги без розовых очков.",
   );
+  const badAssistantText = `<fixes>[{"id":"F1","paragraph":"P2","severity":"medium","action":"rewritten","note":"проба"}]</fixes>\n<regenerated_post>[P1] ${goodText}</regenerated_post>`;
   const retryChat: ChatFn = async (messages: ChatMessage[]) => {
     attempt += 1;
-    seenUsers.push(messages[1].content);
+    seenMessageLists.push(messages);
     if (attempt === 1) {
       return {
-        text: `<regenerated_post>[P1] ${goodText}</regenerated_post>`,
+        text: badAssistantText,
         model: "gemini-helium",
         fallback: false,
         cost: 0.02,
       };
     }
+    if (attempt === 2) {
+      throw new Error("temporary network timeout");
+    }
     return {
-      text: `<regenerated_post>${goodText}</regenerated_post>`,
+      text: `<fixes>[{"id":"F1","paragraph":"P2","severity":"medium","action":"rewritten","note":"убрал контраст и [P1]"}]</fixes>\n<regenerated_post>${goodText}</regenerated_post>`,
       model: "gemini-helium",
       fallback: false,
       cost: 0.03,
@@ -517,13 +728,21 @@ test("runRegeneration: 0 замечаний -> skipped без LLM; retry с пр
     { ...baseDeps, chat: retryChat },
   );
   assert.equal(done.status, "done");
-  assert.equal(done.attempts, 2);
+  assert.equal(done.attempts, 3);
   assert.equal(done.regeneratedText, goodText);
   assert.equal(done.model, "gemini-helium");
   assert.equal(done.promptVersion, "3");
   assert.deepEqual(done.bestExampleIds, ["BEST-0003", "BEST-0022", "BEST-0010"]);
   assert.ok(Math.abs(done.cost - 0.05) < 1e-9);
-  assert.ok(seenUsers[1].includes("[P1]..[Pn]"), "ошибка гварда 1-й попытки должна попасть в user 2-й попытки");
+  assert.equal(seenMessageLists[0].length, 2, "попытка 1 получает чистые baseMessages");
+  assert.equal(seenMessageLists[1].length, 4, "попытка 2 после ошибки гварда получает base + assistant + user");
+  assert.equal(seenMessageLists[1][2].role, "assistant");
+  assert.equal(seenMessageLists[1][2].content, badAssistantText);
+  assert.equal(seenMessageLists[1][3].role, "user");
+  assert.ok(seenMessageLists[1][3].content.includes("[P1]..[Pn]"), "ошибка гварда 1-й попытки должна попасть в user 2-й попытки");
+  assert.equal(seenMessageLists[2].length, 2, "после сетевого throw попытка 3 должна сбрасывать lastAssistantText и идти с чистыми baseMessages");
+  assert.ok(done.fixes && done.fixes.length === 1 && done.fixes[0].action === "rewritten");
+  assert.ok(persisted[persisted.length - 1].fixes?.length === 1);
   assert.ok(done.diff);
   assert.equal(done.diff?.changedParagraphs, 1);
 

@@ -31,6 +31,7 @@ function summaryForDb(summary: ValidationSummary | null): Prisma.InputJsonValue 
 }
 
 export interface SaveValidationRunInput {
+  validationRunId?: string | null;
   generatedPostId: string | null;
   pipelineRunId: string | null;
   postId?: string | null;
@@ -206,6 +207,21 @@ export async function saveValidationRun(report: SaveValidationRunInput, deps: Pe
     ...metaData,
   };
   if (!report.generatedPostId) {
+    // Без generatedPostId (напр. targetKind="regenerated") дописываем в строку из startValidationRun,
+    // иначе финализация создаёт дубль и оставляет первую строку с verdict=null.
+    if (report.validationRunId) {
+      await client.validationRun.update({
+        where: { id: report.validationRunId },
+        data: {
+          analysis: report.analysis as unknown as Prisma.InputJsonValue,
+          checks: report.checks as unknown as Prisma.InputJsonValue,
+          verdict: report.verdict,
+          ...summaryData,
+          ...metaData,
+        },
+      });
+      return report.validationRunId;
+    }
     const row = await client.validationRun.create({ data: { ...base, generatedPostId: null }, select: { id: true } });
     return row.id;
   }

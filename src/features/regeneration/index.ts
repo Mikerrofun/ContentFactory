@@ -1,10 +1,9 @@
 // Оркестратор этапа перегенерации (Regeneration): 1 проход после валидации.
-// Сбой перегенерации (отсутствует промпт в БД, ошибка LLM или гвардов) никогда не роняет пайплайн:
-// пишется RegenerationRun со status="failed", а исходный текст G7 сохраняется.
+// Сбой перегенерации (отсутствует промпт в БД, ошибка LLM или гвардов) фиксируется в RegenerationRun со status="failed".
 // Стоимость этапа возвращается наружу в RunRegenerationOutput.cost для записи в PipelineRun.costs.
 import { chatWithFallback } from "@/shared/lib/llm";
 import { RETRY_DEFAULTS } from "@/shared/lib/net/with-retry";
-import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
+import type { ChatFn, ChatMessage } from "@/features/generation/BodyGeneration/lib/chat-types";
 import {
   GUARDRAILS_FILE,
   REGENERATION_PROMPT_FILE,
@@ -22,11 +21,13 @@ import {
 import { saveRegenerationRun } from "./lib/persist-regeneration";
 import { prepareRegenerationInput } from "./steps/input";
 import { buildRegenerationMessages } from "./steps/prompt";
-import { parseRegeneratedPost } from "./steps/parse";
+import { parseRegenerationOutput } from "./steps/parse";
 import { checkRegenerationGuards } from "./steps/guard";
 import { computeRegenerationDiff } from "./steps/diff";
 import type {
   RegenerationDeps,
+  RegenerationFixItem,
+  RegenerationGuardWarning,
   RegenerationMode,
   RunRegenerationInput,
   RunRegenerationOutput,
@@ -72,6 +73,7 @@ export async function runRegeneration(
       regeneratedText: null,
       diff: null,
       inputIssues: [],
+      fixes: null,
       bestExampleIds: [],
       model: null,
       promptVersion: null,
@@ -85,6 +87,7 @@ export async function runRegeneration(
       regeneratedText: null,
       diff: null,
       inputIssues: [],
+      fixes: null,
       bestExampleIds: [],
       model: null,
       promptVersion: null,
@@ -134,6 +137,7 @@ export async function runRegeneration(
       oldText: input.oldText,
       verdict: input.verdict,
       issues,
+      claims: input.claims,
       bundleContext: input.bundleContext,
       bestExamples,
     });
@@ -141,8 +145,18 @@ export async function runRegeneration(
     usedFullBundle = prepared.usedFullBundle;
 
     const temperature = REGENERATOR_TEMPERATURES[prepared.mode];
+    const baseMessages = buildRegenerationMessages(
+      prepared,
+      promptFile.text,
+      guardrailsFile.text,
+    );
 
-    const regeneratedText = await withStepDeadline(
+    const outcome = await withStepDeadline<{
+      text: string;
+      fixes: RegenerationFixItem[];
+      parseWarnings: string[];
+      guardWarnings: RegenerationGuardWarning[];
+    } | null>(
       REGENERATOR_STEP_TIMEOUT_MS,
       async (sig) => {
         const chat: ChatFn =
@@ -156,24 +170,51 @@ export async function runRegeneration(
               onCost: addCost,
             }));
 
+        let lastAssistantText: string | null = null;
+
         for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
           attempts = attempt;
-          const messages = buildRegenerationMessages(
-            prepared,
-            promptFile.text,
-            guardrailsFile.text,
-            lastError,
-          );
-          const llm = await chat(messages);
+          if (sig.aborted) {
+            throw new Error("regeneration: операция прервана по сигналу отмены");
+          }
+
+          // Диалоговый retry сохраняет прошлый ответ модели только после ошибок парсера/гварда;
+          // при сетевом/транспортном throw lastAssistantText сбрасывается, чтобы не тащить мусорный контекст.
+          const messages: ChatMessage[] =
+            attempt === 1 || lastAssistantText === null
+              ? baseMessages
+              : [
+                  ...baseMessages,
+                  { role: "assistant", content: lastAssistantText },
+                  {
+                    role: "user",
+                    content: `Прошлый ответ не прошёл проверку: ${lastError}. Исправь ошибку и верни строго два блока подряд: <fixes>...</fixes> и <regenerated_post>...</regenerated_post>.`,
+                  },
+                ];
+
+          let llm;
+          try {
+            llm = await chat(messages);
+          } catch (err) {
+            lastAssistantText = null;
+            lastError = (err as Error).message;
+            console.warn(`[regeneration] попытка ${attempt}: ошибка вызова LLM — ${lastError}`);
+            if (sig.aborted || attempt >= RETRY_DEFAULTS.validateAttempts) {
+              throw err;
+            }
+            continue;
+          }
+
           // Default chatWithFallback уже учёл стоимость через onCost — складываем r.cost только для DI-мока.
           if (deps.chat) addCost(llm.cost ?? 0);
           if (llm.model) model = llm.model;
           if (llm.fallback) usedFallback = true;
+          lastAssistantText = llm.text;
 
-          const parsed = parseRegeneratedPost(llm.text);
+          const parsed = parseRegenerationOutput(llm.text, prepared.issues);
           if (!parsed.ok) {
             lastError = parsed.error;
-            console.warn(`[regeneration] попытка ${attempt}: ошибка XML — ${parsed.error}`);
+            console.warn(`[regeneration] попытка ${attempt}: ошибка XML/<fixes> — ${parsed.error}`);
             continue;
           }
 
@@ -183,6 +224,7 @@ export async function runRegeneration(
             issues: prepared.issues,
             hasGroundednessIssues: prepared.hasGroundednessIssues,
             factContext: prepared.contextText,
+            contextKind: prepared.contextKind,
           });
           if (!guard.ok) {
             lastError = guard.reason;
@@ -190,8 +232,20 @@ export async function runRegeneration(
             continue;
           }
 
+          for (const w of parsed.warnings) {
+            console.warn(`[regeneration] warning (<fixes>): ${w}`);
+          }
+          for (const w of guard.warnings) {
+            console.warn(`[regeneration] warning (${w.kind}): ${w.message}`);
+          }
+
           winningCallCost = llm.cost ?? 0;
-          return parsed.text;
+          return {
+            text: parsed.text,
+            fixes: parsed.fixes,
+            parseWarnings: parsed.warnings,
+            guardWarnings: guard.warnings,
+          };
         }
 
         return null;
@@ -199,10 +253,10 @@ export async function runRegeneration(
       deps.signal,
     );
 
-    if (regeneratedText) {
+    if (outcome) {
       const diff = computeRegenerationDiff({
         oldText: input.oldText,
-        regeneratedText,
+        regeneratedText: outcome.text,
         markerRules,
         usedFiles: [
           { name: REGENERATION_PROMPT_FILE, version: promptFile.version },
@@ -217,9 +271,10 @@ export async function runRegeneration(
         mode,
         usedFullBundle,
         oldText: input.oldText,
-        regeneratedText,
+        regeneratedText: outcome.text,
         diff,
         inputIssues: prepared.issues,
+        fixes: outcome.fixes,
         bestExampleIds,
         model,
         promptVersion,
@@ -234,9 +289,12 @@ export async function runRegeneration(
         mode,
         usedFullBundle,
         oldText: input.oldText,
-        regeneratedText,
+        regeneratedText: outcome.text,
         diff,
         inputIssues: prepared.issues,
+        fixes: outcome.fixes,
+        parseWarnings: outcome.parseWarnings,
+        guardWarnings: outcome.guardWarnings,
         bestExampleIds,
         model,
         fallback: usedFallback,
@@ -268,6 +326,7 @@ export async function runRegeneration(
     regeneratedText: null,
     diff: null,
     inputIssues: issues,
+    fixes: null,
     bestExampleIds,
     model,
     promptVersion,
@@ -282,6 +341,7 @@ export async function runRegeneration(
     regeneratedText: null,
     diff: null,
     inputIssues: issues,
+    fixes: null,
     bestExampleIds,
     model,
     fallback: usedFallback,

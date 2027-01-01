@@ -207,3 +207,37 @@ test("saveValidationRun: тот же хеш + пустые checks -> update с �
   assert.equal(id, "vr1");
   assert.deepEqual(calls, ["update"]);
 });
+
+test("saveValidationRun: без generatedPostId + validationRunId -> update вместо дубля create", async () => {
+  const calls: string[] = [];
+  let updatedWhereId: string | null = null;
+  const client = {
+    validationRun: {
+      findUnique: async () => { calls.push("findUnique"); return null; },
+      update: async (args: { where: { id: string } }) => {
+        calls.push("update");
+        updatedWhereId = args.where.id;
+        return { id: args.where.id };
+      },
+      create: async () => { calls.push("create"); return { id: "vr-dup" }; },
+    },
+  } as never;
+  const id = await saveValidationRun(
+    {
+      validationRunId: "vr-regen-1",
+      generatedPostId: null,
+      pipelineRunId: "run1",
+      targetKind: "regenerated",
+      pillar: "PROOF",
+      inputText: golden.text,
+      analysis: [{ round: 1, model: "m", promptVersion: "1", passport: passport() }],
+      checks: [],
+      verdict: "pass",
+      durationMs: 1234,
+    },
+    { client },
+  );
+  assert.equal(id, "vr-regen-1");
+  assert.equal(updatedWhereId, "vr-regen-1");
+  assert.deepEqual(calls, ["update"]);
+});

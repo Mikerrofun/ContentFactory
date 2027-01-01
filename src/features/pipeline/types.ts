@@ -29,6 +29,7 @@ export interface PipelineDeps {
   mode?: RunMode;
   source?: RunSource;
   modelProfile?: string | null;
+  doubleValidate?: boolean;
   signal?: AbortSignal;
   depletionOverlay?: DepletionOverlay;
 

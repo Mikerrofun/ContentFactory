@@ -57,7 +57,28 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: (runIds: stri
   const [anchorsRetry, setAnchorsRetry] = useState(0);
   const [anchorId, setAnchorId] = useState<string>("");
   const [count, setCount] = useState(3);
+  const [doubleValidate, setDoubleValidate] = useState<boolean>(false);
   const anchorRingId = useId();
+
+  useEffect(() => {
+    try {
+      setDoubleValidate(window.localStorage.getItem("cf.pipeline-run.doubleValidate") === "1");
+    } catch {
+      /* ignore storage errors */
+    }
+  }, []);
+
+  const toggleDoubleValidate = () => {
+    setDoubleValidate((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("cf.pipeline-run.doubleValidate", next ? "1" : "0");
+      } catch {
+        /* ignore storage errors */
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -88,10 +109,10 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: (runIds: stri
   const start = () => {
     const input =
       mode === "batch"
-        ? { mode, pillar, count, modelProfile }
+        ? { mode, pillar, count, modelProfile, doubleValidate }
         : mode === "exact"
-          ? { mode, pillar, anchorIds: anchorId ? [anchorId] : undefined, modelProfile }
-          : { mode, pillar, modelProfile };
+          ? { mode, pillar, anchorIds: anchorId ? [anchorId] : undefined, modelProfile, doubleValidate }
+          : { mode, pillar, modelProfile, doubleValidate };
     // SSE-стрим живёт на уровне модулей (sse.ts + store.ts), поэтому переходы
     // /dev ↔ /studio ↔ /dev/compare не рвут активный прогон (отмена — только кнопкой ×).
     startRuns(input, {
@@ -409,6 +430,35 @@ export function RunLauncher({ onStreamClosed }: { onStreamClosed?: (runIds: stri
           <Play size={15} strokeWidth={2.2} fill="currentColor" aria-hidden="true" />
           Запустить прогон
         </motion.button>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={doubleValidate}
+          onClick={toggleDoubleValidate}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition-colors duration-200",
+            doubleValidate
+              ? "border-primary/50 bg-primary-soft text-primary-strong"
+              : "border-line bg-surface text-ink-2 hover:border-line-strong hover:text-ink",
+          )}
+          title="Временная dev-проверка качества после Regeneration (не пишется в БД и не роняет прогон)"
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors duration-200",
+              doubleValidate ? "bg-primary" : "bg-line-strong",
+            )}
+          >
+            <span
+              className={cn(
+                "inline-block h-3 w-3 transform rounded-full bg-white shadow-sm transition-transform duration-200",
+                doubleValidate ? "translate-x-3.5" : "translate-x-0.5",
+              )}
+            />
+          </span>
+          <span>Повторная валидация</span>
+        </button>
       </div>
       </>
       ) : null}

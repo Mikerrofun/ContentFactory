@@ -677,7 +677,7 @@ test("Regeneration, Punctuation и Title: точный расчёт goodCost / w
         regenTry += 1;
         if (regenTry === 1) return { text: "без xml тега", model: "m-reg", fallback: false, cost: 0.004 };
         return {
-          text: "<regenerated_post>Обновлённый живой текст поста про 10 сайтов.</regenerated_post>",
+          text: '<fixes>[{"id":"F1","paragraph":"P1","severity":"medium","action":"rewritten","note":"поправил тон"}]</fixes>\n<regenerated_post>Обновлённый живой текст поста про 10 сайтов.</regenerated_post>',
           model: "m-reg",
           fallback: false,
           cost: 0.006,

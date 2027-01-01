@@ -13,6 +13,11 @@ import type { Draft } from "@/features/generation/Generation/types/generation-fl
 import type { JudgeStepRecord } from "@/features/generation/Generation/steps/judge/types";
 import type { DiffBlock } from "@/features/generation/Generation/steps/cleaner/types";
 import type { PunctuationDiff, PunctuationStatus } from "@/features/punctuation/types/punctuation.types";
+import type { StepCostsMap } from "@/shared/lib/costs";
+import type { TextPassport } from "@/features/validation/Validation/steps/analyst/types";
+import type { CheckerEntry } from "@/features/validation/Validation/steps/checkers/types";
+import type { ValidationVerdict } from "@/features/validation/Validation/steps/checkers/verdict";
+import type { ValidationSummary } from "@/features/validation/Validation/steps/synthesizer/types";
 
 export type RunMode = "exact" | "random" | "batch";
 
@@ -25,6 +30,7 @@ export type RunStep =
   | "judge"
   | "validation"
   | "regeneration"
+  | "validation_after"
   | "punctuation"
   | "title"
   | "final"
@@ -145,6 +151,21 @@ export interface RegeneratedEvent {
   error: string | null;
 }
 
+// Временный dev-чек повторной валидации после Regeneration: в БД не пишется и с PipelineRun не связывается,
+// поэтому все данные для живого ValidationBlock едут напрямую в SSE-событии (как в PunctuatedEvent).
+export interface ValidationAfterEvent {
+  type: "validation_after";
+  runId: string;
+  status: "started" | "done" | "error";
+  model: string | null;
+  verdict: ValidationVerdict | null;
+  passport: TextPassport | null;
+  checks: CheckerEntry[];
+  summary: ValidationSummary | null;
+  costs: StepCostsMap<ValidationStepId> | null;
+  error: string | null;
+}
+
 // Этап орфографии и пунктуации (без цены, по контракту SSE: costs читаются GET'ом).
 // Пока таблица PunctuationRun не подключена, diff и promptVersion едут напрямую в событии для живого UI.
 export interface PunctuatedEvent {
@@ -198,6 +219,7 @@ export type PipelineEvent =
   | ValidatedEvent
   | ValidationStepEvent
   | RegeneratedEvent
+  | ValidationAfterEvent
   | PunctuatedEvent
   | DepletionEvent
   | TitleEvent

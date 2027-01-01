@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runFromDbToCompare, runFromDbToLoaded, type RunFromDb } from "../model/from-db";
+import { normalizeRegeneration } from "../api/regeneration";
 import { STEP_ORDER } from "../config";
 
 function baseRun(overrides: Partial<RunFromDb> = {}): RunFromDb {
@@ -200,4 +201,46 @@ test("runFromDbToCompare: ошибки и метаданные судьи мап
   assert.equal(cmp.state.steps.judge?.winnerAngleId, "case-study");
   assert.equal(cmp.state.steps.judge?.winnerInstruction, "Показать кейс из практики");
   assert.equal(cmp.state.status, "error");
+});
+
+test("normalizeRegeneration: корректно читает fixes и возвращает null для старых записей без поля", () => {
+  const withFixes = normalizeRegeneration({
+    status: "done",
+    mode: "surgical",
+    usedFullBundle: true,
+    oldText: "старый текст",
+    regeneratedText: "новый текст",
+    diff: null,
+    fixes: [
+      { id: "F1", claimId: "C1", paragraph: "P1", severity: "HIGH", action: "REMOVED", note: "убрал выдумку" },
+      { id: "F2", paragraph: "P2", severity: "low", action: "invalid_action", note: "пропуск" },
+    ],
+    bestExampleIds: ["BEST-0003"],
+    model: "m",
+    promptVersion: "2",
+  });
+  assert.ok(withFixes);
+  assert.equal(withFixes.fixes?.length, 1);
+  assert.deepEqual(withFixes.fixes?.[0], {
+    id: "F1",
+    claimId: "C1",
+    paragraph: "P1",
+    severity: "high",
+    action: "removed",
+    note: "убрал выдумку",
+  });
+
+  const legacyWithoutFixes = normalizeRegeneration({
+    status: "done",
+    mode: "surgical",
+    usedFullBundle: false,
+    oldText: "старый текст",
+    regeneratedText: "новый текст",
+    diff: null,
+    bestExampleIds: [],
+    model: "m",
+    promptVersion: "1",
+  });
+  assert.ok(legacyWithoutFixes);
+  assert.equal(legacyWithoutFixes.fixes, null);
 });
