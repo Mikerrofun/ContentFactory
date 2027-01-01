@@ -130,14 +130,72 @@ export function QualitySection({
       </div>
 
       {/* 5 чекеров + синтезатор + Топ-10 маркеров */}
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <StudioCard className="flex h-full flex-col">
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
+        <StudioCard className="flex flex-col">
           <StudioCardHeader
             title="5 чекеров валидации: score и согласие ×2"
             subtitle="Средняя оценка и доля находок, подтверждённых обеими моделями ансамбля"
           />
-          <div className="flex flex-1 flex-col justify-between gap-4 p-4">
+          <div className="flex flex-col gap-4 p-4">
             <CheckersPairedChart checkers={quality.checkers} />
+
+            {quality.checkers.some((c) => c.scoreCount > 0 || c.issuesTotal > 0) ? (
+              <div className="overflow-x-auto rounded-xl border border-line bg-surface-2/35">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-line text-[10px] font-semibold uppercase tracking-[0.09em] text-ink-3">
+                      <th className="px-3 py-2">Чекер</th>
+                      <th className="px-2.5 py-2 text-right">Score</th>
+                      <th className="px-2.5 py-2 text-right">Согласие ×2</th>
+                      <th className="px-2.5 py-2 text-right">Находок</th>
+                      <th className="px-3 py-2 text-right">Отбр.</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line/70 tabular-nums">
+                    {quality.checkers.map((checker) => (
+                      <tr key={checker.id} className="transition-colors hover:bg-surface-2/70">
+                        <td className="px-3 py-2 font-medium text-ink">{checker.label}</td>
+                        <td className="px-2.5 py-2 text-right">
+                          <span
+                            className={`font-semibold ${
+                              checker.avgScore === null
+                                ? "text-ink-3"
+                                : checker.avgScore < 0.5
+                                  ? "text-error"
+                                  : checker.avgScore < 0.75
+                                    ? "text-warning"
+                                    : "text-success"
+                            }`}
+                          >
+                            {checker.avgScore !== null ? formatScore(checker.avgScore) : "—"}
+                          </span>
+                        </td>
+                        <td className="px-2.5 py-2 text-right text-ink-2">
+                          {checker.agreedByBothPct !== null ? (
+                            <>
+                              <span className="font-semibold text-ink">
+                                {formatPct(checker.agreedByBothPct, 0)}
+                              </span>
+                              <span className="ml-1 text-[10px] text-ink-3">
+                                ({checker.agreedByBothCount}/{checker.issuesTotal})
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-ink-3">—</span>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-2 text-right text-ink-2">
+                          {checker.issuesTotal}
+                        </td>
+                        <td className="px-3 py-2 text-right text-ink-3">
+                          {checker.droppedQuotes > 0 ? checker.droppedQuotes : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
 
             <div className="grid grid-cols-3 gap-2 border-t border-line pt-3 text-xs tabular-nums">
               <div className="rounded-xl bg-surface-2/60 p-2.5">
@@ -181,25 +239,25 @@ export function QualitySection({
           </div>
         </StudioCard>
 
-        <StudioCard className="flex h-full flex-col">
+        <StudioCard className="flex flex-col">
           <StudioCardHeader
             title="Топ-10 маркеров и проблем"
             subtitle="Точные коды M01–M22 / C01–C08 из checks (за вычетом dropped)"
           />
-          <div className="flex flex-1 flex-col justify-between gap-4 p-4">
+          <div className="flex flex-col gap-3 p-4">
             {describedIssues.length === 0 ? (
-              <div className="flex min-h-[200px] flex-1 items-center justify-center rounded-xl border border-dashed border-line bg-surface-2/40 text-xs text-ink-3">
+              <div className="flex min-h-[200px] items-center justify-center rounded-xl border border-dashed border-line bg-surface-2/40 text-xs text-ink-3">
                 Проблемных маркеров не зафиксировано
               </div>
             ) : (
-              <ol className="space-y-2.5">
+              <ol className="space-y-1.5">
                 {describedIssues.map((item) => {
                   const style = CATEGORY_BADGE_STYLES[item.meta.category];
                   const barWidthPct = Math.max(6, Math.round((item.count / maxIssueCount) * 100));
                   return (
                     <li
                       key={item.code}
-                      className="rounded-xl border border-line/70 bg-surface-2/35 px-3 py-2"
+                      className="rounded-xl border border-line/70 bg-surface-2/35 px-2.5 py-1.5"
                     >
                       <div className="flex items-start justify-between gap-2.5">
                         <div className="min-w-0 flex-1">
@@ -214,7 +272,7 @@ export function QualitySection({
                               {item.meta.severityLabel ? ` · ${item.meta.severityLabel}` : ""}
                             </span>
                           </div>
-                          <p className="mt-1 text-xs font-medium leading-snug text-ink">
+                          <p className="mt-0.5 text-xs font-medium leading-snug text-ink">
                             {item.meta.title}
                           </p>
                         </div>
@@ -225,7 +283,7 @@ export function QualitySection({
                         </div>
                       </div>
 
-                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface">
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface">
                         <motion.div
                           initial={{ width: 0 }}
                           animate={{ width: `${barWidthPct}%` }}
