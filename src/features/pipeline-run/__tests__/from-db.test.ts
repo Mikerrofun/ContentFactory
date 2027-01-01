@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runFromDbToCompare, runFromDbToLoaded, type RunFromDb } from "../model/from-db";
+import { serializeRunForCompare, type RunFromDbPayload } from "../server/run-from-db";
 import { normalizeRegeneration } from "../api/regeneration";
 import { STEP_ORDER } from "../config";
 
@@ -243,4 +244,51 @@ test("normalizeRegeneration: корректно читает fixes и возвр
   });
   assert.ok(legacyWithoutFixes);
   assert.equal(legacyWithoutFixes.fixes, null);
+});
+
+test("runFromDbToLoaded/Compare и serializeRunForCompare: 3 попарных шага и шаг 4 (тай-брейк ×3) с thirdLabel", () => {
+  const steps = [
+    { step: 3, leftLabel: "2", rightLabel: "3", thirdLabel: null, winnerLabel: "2", justification: "j3" },
+    { step: 1, leftLabel: "1", rightLabel: "2", thirdLabel: null, winnerLabel: "1", justification: "j1" },
+    { step: 4, leftLabel: "3", rightLabel: "1", thirdLabel: "2", winnerLabel: "2", justification: "j4" },
+    { step: 2, leftLabel: "1", rightLabel: "3", thirdLabel: null, winnerLabel: "3", justification: "j2" },
+  ];
+
+  const loaded = runFromDbToLoaded(
+    baseRun({
+      post: {
+        ...baseRun().post!,
+        draftJudge: {
+          ...baseRun().post!.draftJudge!,
+          winnerLabel: "2",
+          steps,
+        },
+      },
+    }),
+  );
+
+  assert.deepEqual(
+    loaded.steps.judge?.steps.map((s) => s.step),
+    [1, 2, 3, 4],
+  );
+  assert.equal(loaded.steps.judge?.steps[0].thirdLabel, null);
+  assert.equal(loaded.steps.judge?.steps[3].thirdLabel, "2");
+  assert.equal(loaded.steps.judge?.steps[3].winnerLabel, "2");
+
+  const payload = baseRun({
+    post: {
+      ...baseRun().post!,
+      draftJudge: {
+        ...baseRun().post!.draftJudge!,
+        winnerLabel: "2",
+        steps: [...steps].sort((a, b) => a.step - b.step),
+      },
+    },
+  }) as unknown as RunFromDbPayload;
+
+  const dump = serializeRunForCompare(payload);
+  assert.ok(dump.includes("Шаг 1: 1 vs 2 → победил 1"));
+  assert.ok(dump.includes("Шаг 2: 1 vs 3 → победил 3"));
+  assert.ok(dump.includes("Шаг 3: 2 vs 3 → победил 2"));
+  assert.ok(dump.includes("Шаг 4 (тай-брейк ×3): 3 vs 1 vs 2 → победил 2"));
 });

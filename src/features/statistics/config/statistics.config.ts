@@ -4,7 +4,7 @@ import type { PostType } from "@/generated/prisma/client";
 import { DEPLETION_TAU } from "@/features/retrieval/config/retrieval.config";
 
 // Инкремент форсирует автоматический полный rebuild всех StatsDailyRollup.
-export const ROLLUP_SCHEMA_VERSION = 4;
+export const ROLLUP_SCHEMA_VERSION = 5;
 
 export const STATS_SYNC_GLOBAL_ID = "global";
 

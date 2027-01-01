@@ -64,6 +64,7 @@ export interface RunFromDbPayload {
         step: number;
         leftLabel: string;
         rightLabel: string;
+        thirdLabel: string | null;
         winnerLabel: string;
         justification: string;
       }>;
@@ -276,6 +277,7 @@ export async function getRunFromDb(id: string): Promise<RunFromDbPayload | null>
                   step: s.step,
                   leftLabel: s.leftLabel,
                   rightLabel: s.rightLabel,
+                  thirdLabel: s.thirdLabel ?? null,
                   winnerLabel: s.winnerLabel,
                   justification: s.justification,
                 })),
@@ -450,7 +452,13 @@ export function serializeRunForCompare(run: RunFromDbPayload): string {
   if (run.post?.draftJudge) {
     push(`Победитель: драфт ${run.post.draftJudge.winnerLabel || "—"} · promptFileVersion=${run.post.draftJudge.promptFileVersion}`);
     for (const s of run.post.draftJudge.steps) {
-      push(`Шаг ${s.step}: ${s.leftLabel} vs ${s.rightLabel} → победил ${s.winnerLabel}`);
+      if (s.step === 4 || s.thirdLabel) {
+        push(
+          `Шаг ${s.step} (тай-брейк ×3): ${s.leftLabel} vs ${s.rightLabel}${s.thirdLabel ? ` vs ${s.thirdLabel}` : ""} → победил ${s.winnerLabel}`,
+        );
+      } else {
+        push(`Шаг ${s.step}: ${s.leftLabel} vs ${s.rightLabel} → победил ${s.winnerLabel}`);
+      }
       push(`Обоснование: ${s.justification}`);
     }
   } else {

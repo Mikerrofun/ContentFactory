@@ -1,11 +1,9 @@
-// G5. Один шаг сравнения двух драфтов: basePrompt + rules + left/right (+ t/инструкция) → justification+winner.
-// Порядок пары случайный (шафл в index.ts); шаг 2 = победитель шага 1 vs оставшийся.
+// G5. Попарный шаг судьи (шаги 1–3) и условный тай-брейк на троих (шаг 4 при цикле 1:1:1).
 // Прошлые ошибки (невалидный JSON) передаём в следующий user-message.
 import { RETRY_DEFAULTS } from "@/shared/lib/net/with-retry";
 import { extractJsonObject } from "@/shared/lib/extract-json";
-import type { ChatMessage } from "../../../BodyGeneration/lib/chat-types";
-import type { JudgeStepInput } from "./types";
-import type { JudgeStepRecord } from "./types";
+import type { ChatFn, ChatMessage } from "../../../BodyGeneration/lib/chat-types";
+import type { JudgeStepInput, JudgeStepRecord, JudgeTiebreakerInput } from "./types";
 
 interface RawVerdict {
   justification?: string;
@@ -55,11 +53,94 @@ function buildMessages(input: JudgeStepInput, error: string | null): ChatMessage
   ];
 }
 
-// Детерминированный порядок: победитель шага 1 сравнивается с оставшимся драфтом.
+// Строгая сверка winner с одной из трёх меток тай-брейка (ровно одна цифра).
+export function resolveWinner3(value: string, validLabels: readonly string[]): string | null {
+  const v = value.trim();
+  return validLabels.includes(v) ? v : null;
+}
+
+function shuffleArray<T>(arr: readonly T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function buildTiebreakerMessages(
+  input: JudgeTiebreakerInput,
+  shown: readonly [JudgeTiebreakerInput["drafts"][number], JudgeTiebreakerInput["drafts"][number], JudgeTiebreakerInput["drafts"][number]],
+  error: string | null,
+): ChatMessage[] {
+  const labelsHint = shown.map((d) => `"${d.label}"`).join(", ");
+  // Обоснования (justification) шагов 1–3 намеренно не передаются: шаг 4 оценивает тексты «на свежую голову».
+  const user = [
+    input.rules,
+    ...shown.map((d) => draftBlock(d.label, d.text)),
+    input.preferences ? `Предпочтения (самообучение):\n${input.preferences}` : "",
+    error
+      ? `Прошлая попытка невалидна: ${error}\nВерни строго JSON {"justification":"...","winner":${labelsHint}} — сначала разбор, в последнем поле winner укажи ровно одну цифру без слов и пояснений.`
+      : `Верни строго JSON {"justification":"обоснование","winner":${labelsHint}} — сначала разбор всех трёх драфтов, в последнем поле winner укажи ровно одну цифру (label победителя), без слова «Драфт» и пояснений.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return [
+    { role: "system", content: input.tiebreakerPrompt },
+    { role: "user", content: user },
+  ];
+}
+
+// Шаг 4 (тай-брейк при цикле 1:1:1): перемешиваем 3 драфта и сохраняем порядок показа в left/right/thirdLabel.
+export async function runJudgeTiebreakerStep(
+  input: JudgeTiebreakerInput,
+  chat: ChatFn,
+): Promise<JudgeStepRecord> {
+  const shown = shuffleArray(input.drafts) as [
+    JudgeTiebreakerInput["drafts"][number],
+    JudgeTiebreakerInput["drafts"][number],
+    JudgeTiebreakerInput["drafts"][number],
+  ];
+  const validLabels = shown.map((d) => d.label);
+
+  let lastError: string | null = null;
+  let totalCost = 0;
+  let usedFallback = false;
+  for (let attempt = 1; attempt <= RETRY_DEFAULTS.validateAttempts; attempt += 1) {
+    const messages = buildTiebreakerMessages(input, shown, lastError);
+    const llm = await chat(messages);
+    totalCost += llm.cost ?? 0;
+    if (llm.fallback) usedFallback = true;
+    const verdict = parseVerdict(llm.text);
+    const winner = verdict ? resolveWinner3(verdict.winner, validLabels) : null;
+    if (verdict && winner) {
+      return {
+        step: 4,
+        leftLabel: shown[0].label,
+        rightLabel: shown[1].label,
+        thirdLabel: shown[2].label,
+        winnerLabel: winner,
+        justification: verdict.justification,
+        cost: totalCost,
+        goodCost: llm.cost ?? 0,
+        model: llm.model,
+        fallback: usedFallback,
+        attempts: attempt,
+      };
+    }
+    lastError = `Ответ не содержит корректный JSON с justification и winner (строго одна цифра: ${validLabels.map((l) => `"${l}"`).join(", ")}).`;
+    console.warn(
+      `[judge] шаг 4 (тай-брейк), попытка ${attempt}: невалидный вердикт — ${llm.text.slice(0, 500)}`,
+    );
+  }
+  throw new Error("judge: не удалось получить валидный вердикт тай-брейка");
+}
+
+// Один попарный шаг сравнения двух драфтов (шаги 1–3 Round-Robin).
 export async function runJudgeStep(
   stepNumber: number,
   input: JudgeStepInput,
-  chat: import("../../../BodyGeneration/lib/chat-types").ChatFn,
+  chat: ChatFn,
 ): Promise<JudgeStepRecord> {
   const { left, right } = input;
 

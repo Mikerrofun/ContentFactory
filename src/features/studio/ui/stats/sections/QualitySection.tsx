@@ -442,6 +442,136 @@ export function QualitySection({
                     </ul>
                   </div>
                 ) : null}
+
+                {quality.draftJudgeStats &&
+                (quality.draftJudgeStats.pairwiseMatches > 0 ||
+                  quality.draftJudgeStats.tiebreakerCount > 0) ? (
+                  <div className="space-y-3 border-t border-line pt-3">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.11em] text-ink-3">
+                      3-й этап Round-Robin · тай-брейки и попарные винрейты
+                    </p>
+
+                    <div className="grid gap-2 sm:grid-cols-3 text-xs tabular-nums">
+                      <div className="rounded-xl bg-surface-2/60 p-2.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">
+                          Циклы 1:1:1 (шаг 4)
+                        </p>
+                        <p className="mt-1 font-sans text-lg font-semibold tracking-tight text-ink">
+                          {formatPct(quality.draftJudgeStats.cycleRatePct, 1)}
+                        </p>
+                        <p className="text-[10px] text-ink-3">
+                          {quality.draftJudgeStats.tiebreakerCount} из{" "}
+                          {quality.draftJudgeStats.totalJudges} прогонов
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl bg-surface-2/60 p-2.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">
+                          Позиция (left / right)
+                        </p>
+                        <p className="mt-1 font-sans text-lg font-semibold tracking-tight text-ink">
+                          {quality.draftJudgeStats.bias.leftWinPct !== null
+                            ? formatPct(quality.draftJudgeStats.bias.leftWinPct, 1)
+                            : "—"}
+                        </p>
+                        <p className="text-[10px] text-ink-3">
+                          L {quality.draftJudgeStats.bias.leftWins} : R{" "}
+                          {quality.draftJudgeStats.bias.rightWins}
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl bg-surface-2/60 p-2.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">
+                          Длина (longer / shorter)
+                        </p>
+                        <p className="mt-1 font-sans text-lg font-semibold tracking-tight text-ink">
+                          {quality.draftJudgeStats.bias.longerWinPct !== null
+                            ? formatPct(quality.draftJudgeStats.bias.longerWinPct, 1)
+                            : "—"}
+                        </p>
+                        <p className="text-[10px] text-ink-3">
+                          +{quality.draftJudgeStats.bias.longerWins} : −
+                          {quality.draftJudgeStats.bias.shorterWins}
+                        </p>
+                      </div>
+                    </div>
+
+                    {quality.draftJudgeStats.byAngle.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 text-[11px] tabular-nums">
+                        <span className="text-ink-3 self-center mr-1">углы (попарно):</span>
+                        {quality.draftJudgeStats.byAngle.map((item) => (
+                          <span
+                            key={item.key}
+                            className="rounded-full bg-surface px-2 py-0.5 ring-1 ring-line text-ink-2"
+                          >
+                            <span className="font-mono font-semibold text-ink">{item.key}</span>{" "}
+                            {formatPct(item.winRatePct, 0)} ({item.wins}/{item.matches})
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {quality.draftJudgeStats.byTemperature.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 text-[11px] tabular-nums">
+                        <span className="text-ink-3 self-center mr-1">t (попарно):</span>
+                        {quality.draftJudgeStats.byTemperature.map((item) => (
+                          <span
+                            key={item.key}
+                            className="rounded-full bg-surface px-2 py-0.5 ring-1 ring-line text-ink-2"
+                          >
+                            <span className="font-mono font-semibold text-ink">t={item.key}</span>{" "}
+                            {formatPct(item.winRatePct, 0)} ({item.wins}/{item.matches})
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {quality.draftJudgeStats.byModel.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 text-[11px] tabular-nums">
+                        <span className="text-ink-3 self-center mr-1">модели (попарно):</span>
+                        {quality.draftJudgeStats.byModel.map((item) => (
+                          <span
+                            key={item.key}
+                            className="rounded-full bg-surface px-2 py-0.5 ring-1 ring-line text-ink-2"
+                          >
+                            <span className="font-mono font-semibold text-ink">{item.key}</span>{" "}
+                            {formatPct(item.winRatePct, 0)} ({item.wins}/{item.matches})
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {quality.draftJudgeStats.headToHeadAngles.length > 0 ? (
+                      <div className="overflow-x-auto rounded-xl border border-line bg-surface-2/35">
+                        <table className="w-full text-left text-[11px] tabular-nums">
+                          <thead>
+                            <tr className="border-b border-line text-[10px] font-semibold uppercase tracking-[0.09em] text-ink-3">
+                              <th className="px-2.5 py-1.5">Head-to-head углы</th>
+                              <th className="px-2.5 py-1.5 text-right">Счёт</th>
+                              <th className="px-2.5 py-1.5 text-right">Win% (A)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-line/70">
+                            {quality.draftJudgeStats.headToHeadAngles.slice(0, 8).map((row) => (
+                              <tr key={`${row.angleA}-${row.angleB}`}>
+                                <td className="px-2.5 py-1.5 font-mono text-ink">
+                                  {row.angleA} <span className="text-ink-3">vs</span> {row.angleB}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right text-ink-2">
+                                  {row.winsA} : {row.winsB}{" "}
+                                  <span className="text-ink-3">({row.matches})</span>
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right font-semibold text-ink">
+                                  {formatPct(row.winRateAPct, 0)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </>
             )}
           </div>

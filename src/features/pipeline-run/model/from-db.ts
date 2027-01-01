@@ -95,6 +95,7 @@ export interface RunFromDb {
         step: number;
         leftLabel: string;
         rightLabel: string;
+        thirdLabel?: string | null;
         winnerLabel: string;
         justification: string;
       }>;
@@ -419,12 +420,15 @@ export function runFromDbToCompare(raw: RunFromDb): CompareRun {
   if (raw.post?.draftJudge) {
     const drafts = normalizeDrafts(raw.post.draftJudge.drafts);
     steps.drafts = { legend: deriveLegend(drafts), drafts } satisfies DraftsData;
+    const sortedJudgeSteps = [...raw.post.draftJudge.steps]
+      .map((s) => ({ ...s, thirdLabel: s.thirdLabel ?? null }))
+      .sort((a, b) => a.step - b.step);
     steps.judge = {
       winnerLabel: raw.post.draftJudge.winnerLabel,
       winnerAngleId: raw.post.draftJudge.winnerAngleId ?? null,
       winnerInstruction: raw.post.draftJudge.winnerInstruction ?? null,
       promptFileVersion: raw.post.draftJudge.promptFileVersion,
-      steps: raw.post.draftJudge.steps,
+      steps: sortedJudgeSteps,
     } satisfies JudgeData;
   }
   mark("drafts", !!steps.drafts);
@@ -563,12 +567,15 @@ export function runFromDbToLoaded(raw: RunFromDb): RunState {
   if (raw.post?.draftJudge) {
     const drafts = normalizeDrafts(raw.post.draftJudge.drafts);
     steps.drafts = { legend: deriveLegend(drafts), drafts } satisfies DraftsData;
+    const sortedJudgeSteps = [...raw.post.draftJudge.steps]
+      .map((s) => ({ ...s, thirdLabel: s.thirdLabel ?? null }))
+      .sort((a, b) => a.step - b.step);
     steps.judge = {
       winnerLabel: raw.post.draftJudge.winnerLabel,
       winnerAngleId: raw.post.draftJudge.winnerAngleId ?? null,
       winnerInstruction: raw.post.draftJudge.winnerInstruction ?? null,
       promptFileVersion: raw.post.draftJudge.promptFileVersion,
-      steps: raw.post.draftJudge.steps,
+      steps: sortedJudgeSteps,
     } satisfies JudgeData;
   }
   mark("drafts", !!steps.drafts);

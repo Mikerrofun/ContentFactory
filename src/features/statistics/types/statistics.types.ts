@@ -108,6 +108,35 @@ export interface DraftAngleRollupBucket {
   byTemperature?: Record<string, number>;
 }
 
+export interface WinMatchBucket {
+  wins: number;
+  matches: number;
+}
+
+export interface HeadToHeadRollupBucket {
+  winsA: number;
+  matches: number;
+}
+
+export interface DraftJudgeStatsRollupBucket {
+  totalJudges: number;
+  tiebreakerCount: number;
+  pairwiseMatches: number;
+  leftWins: number;
+  rightWins: number;
+  longerWins: number;
+  shorterWins: number;
+  angles: Record<string, WinMatchBucket>;
+  temperatures: Record<string, WinMatchBucket>;
+  models: Record<string, WinMatchBucket>;
+  modelByTemperature: Record<string, WinMatchBucket>;
+  modelByAngle: Record<string, WinMatchBucket>;
+  headToHeadAngles: Record<string, HeadToHeadRollupBucket>;
+  tiebreakerAngles: Record<string, number>;
+  tiebreakerTemperatures: Record<string, number>;
+  tiebreakerModels: Record<string, number>;
+}
+
 export interface RegenerationRollupBucket {
   done: number;
   skipped: number;
@@ -141,6 +170,7 @@ export interface QualityRollupJson {
   bundle: BundleRollupBucket;
   draftAngles: Record<string, DraftAngleRollupBucket>;
   draftTemperatures?: Record<string, number>;
+  draftJudge?: DraftJudgeStatsRollupBucket;
   regeneration: RegenerationRollupBucket;
   punctuation: PunctuationRollupBucket;
 }
@@ -191,6 +221,12 @@ export interface RawRollupRunInput {
     winnerAngleId: string | null;
     winnerInstruction: string | null;
     drafts?: unknown;
+    steps?: Array<{
+      step: number;
+      leftLabel: string;
+      rightLabel: string;
+      winnerLabel: string;
+    }>;
   } | null;
   validation: {
     verdict: Verdict | null;
@@ -556,6 +592,56 @@ export interface DraftAngleStatItem {
   byTemperature: Array<{ temperature: number; wins: number }>;
 }
 
+export interface DraftMatchRateItem {
+  key: string;
+  wins: number;
+  matches: number;
+  winRatePct: number;
+}
+
+export interface DraftIntersectionRateItem {
+  model: string;
+  dimension: string;
+  wins: number;
+  matches: number;
+  winRatePct: number;
+}
+
+export interface DraftAngleHeadToHeadItem {
+  angleA: string;
+  angleB: string;
+  winsA: number;
+  winsB: number;
+  matches: number;
+  winRateAPct: number;
+}
+
+export interface DraftJudgeStageStats {
+  totalJudges: number;
+  tiebreakerCount: number;
+  cycleRatePct: number;
+  pairwiseMatches: number;
+  bias: {
+    leftWins: number;
+    rightWins: number;
+    leftWinPct: number | null;
+    longerWins: number;
+    shorterWins: number;
+    longerWinPct: number | null;
+  };
+  byAngle: DraftMatchRateItem[];
+  byTemperature: DraftMatchRateItem[];
+  byModel: DraftMatchRateItem[];
+  modelByTemperature: DraftIntersectionRateItem[];
+  modelByAngle: DraftIntersectionRateItem[];
+  headToHeadAngles: DraftAngleHeadToHeadItem[];
+  tiebreaker: {
+    byAngle: Array<{ key: string; wins: number }>;
+    byTemperature: Array<{ key: string; wins: number }>;
+    byModel: Array<{ key: string; wins: number }>;
+  };
+}
+
 export interface EvalQualitySummary {
   count: number;
   errorCount: number;
@@ -628,6 +714,7 @@ export interface StatsQualityData {
     totalWins: number;
     items: DraftAngleStatItem[];
   };
+  draftJudgeStats: DraftJudgeStageStats;
   eval: EvalQualitySummary;
   bundle: {
     count: number;

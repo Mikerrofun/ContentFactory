@@ -7,6 +7,8 @@ export interface JudgeStepRecord {
   step: number;
   leftLabel: string;
   rightLabel: string;
+  // Заполняется только на шаге 4 (тай-брейк на троих): порядок показа драфтов модели.
+  thirdLabel?: string | null;
   winnerLabel: string;
   justification: string;
   // Стоимость LLM-вызова шага (USD; free → 0).
@@ -27,6 +29,14 @@ export interface JudgeStepInput {
   preferences?: string;
 }
 
+// Вход тай-брейка (шаг 4 при цикле 1 : 1 : 1). Прошлые justification не передаются.
+export interface JudgeTiebreakerInput {
+  tiebreakerPrompt: string;
+  rules: string;
+  drafts: readonly [Draft, Draft, Draft];
+  preferences?: string;
+}
+
 // Результат judge-шага (G4+G5): победитель + все шаги + версия правил + стоимость.
 export interface JudgeResult {
   winner: Draft;
@@ -43,6 +53,7 @@ export interface JudgeResult {
 export interface JudgeDeps {
   loadRules?: () => Promise<{ rules: string; version: string }>;
   loadBasePrompt?: () => Promise<string>;
+  loadTiebreakerPrompt?: () => Promise<string>;
   chat?: ChatFn;
   createDraftJudge?: (meta: {
     generatedPostId: string;

@@ -1,5 +1,5 @@
-// Блок 6: Judge (G4/G5). Разделён на 2 сравнения. Метки — только «draft N».
-// Победитель зелёный, проигравший красный. Justification: краткий summary (микро-модель) + чистимый полный текст.
+// Блок 6: Judge (G4/G5). Round-Robin (3 попарных сравнения) + опциональный шаг 4 (тай-брейк ×3).
+// Метки — только «draft N». Победитель зелёный, проигравший красный. Justification: краткий summary + полный текст.
 "use client";
 import { useEffect, useState } from "react";
 import { ChevronRight, Crown } from "lucide-react";
@@ -39,9 +39,18 @@ function Side({ label, winner }: { label: string; winner: boolean }) {
   );
 }
 
-function StepCard({ data, index }: { data: JudgeStepView; index: number }) {
+function StepCard({
+  data,
+  index,
+  allLabels,
+}: {
+  data: JudgeStepView;
+  index: number;
+  allLabels: readonly string[];
+}) {
   const [summary, setSummary] = useState<string>("");
   const full = clean(data.justification);
+  const isTiebreaker = data.step === 4 || Boolean(data.thirdLabel);
 
   useEffect(() => {
     let alive = true;
@@ -53,16 +62,26 @@ function StepCard({ data, index }: { data: JudgeStepView; index: number }) {
     };
   }, [full]);
 
+  // На шаге 4 сохраняем фактический порядок показа (left/right/thirdLabel); fallback — все метки прогона.
+  const sides = isTiebreaker
+    ? data.thirdLabel
+      ? [data.leftLabel, data.rightLabel, data.thirdLabel]
+      : allLabels
+    : [data.leftLabel, data.rightLabel];
+
   return (
     <div className="rounded-xl border border-line bg-surface p-3 shadow-sm">
       <div className="mb-2 flex items-center gap-2">
-        <Badge tone="blue">сравнение {index}</Badge>
+        <Badge tone={isTiebreaker ? "violet" : "blue"}>
+          {isTiebreaker ? "тай-брейк ×3" : `сравнение ${index}`}
+        </Badge>
         <span className="text-[11px] text-ink-3">шаг {data.step}</span>
       </div>
 
       <div className="flex items-stretch gap-2">
-        <Side label={data.leftLabel} winner={data.winnerLabel === data.leftLabel} />
-        <Side label={data.rightLabel} winner={data.winnerLabel === data.rightLabel} />
+        {sides.map((label) => (
+          <Side key={label} label={label} winner={data.winnerLabel === label} />
+        ))}
       </div>
 
       {summary ? (
@@ -84,12 +103,43 @@ function StepCard({ data, index }: { data: JudgeStepView; index: number }) {
   );
 }
 
+function formatPairwiseTally(steps: readonly JudgeStepView[]): string | null {
+  const pairwise = steps.filter((s) => s.step <= 3);
+  if (pairwise.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const s of pairwise) {
+    if (!counts.has(s.leftLabel)) counts.set(s.leftLabel, 0);
+    if (!counts.has(s.rightLabel)) counts.set(s.rightLabel, 0);
+    counts.set(s.winnerLabel, (counts.get(s.winnerLabel) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([label, wins]) => `draft ${label}: ${wins}`)
+    .join(" · ");
+}
+
+function deriveAllLabels(steps: readonly JudgeStepView[]): string[] {
+  const labels = new Set<string>();
+  for (const s of steps) {
+    labels.add(s.leftLabel);
+    labels.add(s.rightLabel);
+    labels.add(s.winnerLabel);
+  }
+  const sorted = [...labels].sort((a, b) => a.localeCompare(b));
+  return sorted.length > 0 ? sorted : ["1", "2", "3"];
+}
+
 export function JudgeBlock({ data }: { data: JudgeData }) {
+  const sortedSteps = [...data.steps].sort((a, b) => a.step - b.step);
+  const tally = formatPairwiseTally(sortedSteps);
+  const allLabels = deriveAllLabels(sortedSteps);
+
   return (
     <div className="space-y-3 py-3">
       <div className="flex flex-wrap items-center gap-1.5 px-4">
         <Badge tone="neutral">судья слепой (t/угол не видит)</Badge>
         <Badge tone="violet">правила v{data.promptFileVersion}</Badge>
+        {tally ? <Badge tone="blue">{tally}</Badge> : null}
         {data.winnerAngleId ? <Badge tone="green">угол победителя: {data.winnerAngleId}</Badge> : null}
       </div>
 
@@ -101,8 +151,8 @@ export function JudgeBlock({ data }: { data: JudgeData }) {
       ) : null}
 
       <div className="space-y-3 px-4">
-        {data.steps.map((s, i) => (
-          <StepCard key={s.step} data={s} index={i + 1} />
+        {sortedSteps.map((s, i) => (
+          <StepCard key={s.step} data={s} index={i + 1} allLabels={allLabels} />
         ))}
       </div>
     </div>

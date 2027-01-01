@@ -110,6 +110,8 @@ export interface JudgeStepView {
   step: number;
   leftLabel: string;
   rightLabel: string;
+  // Заполняется только на шаге 4 (тай-брейк на троих): порядок показа драфтов модели.
+  thirdLabel?: string | null;
   winnerLabel: string;
   justification: string;
   cost?: number;

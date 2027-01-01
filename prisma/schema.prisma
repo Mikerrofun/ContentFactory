@@ -452,13 +452,15 @@ model DraftJudge {
   @@index([winnerAngleId])
 }
 
-// Один шаг сравнения двух драфтов (label left/right) → победитель + обоснование.
+// Один шаг сравнения драфтов (шаги 1–3 попарно, шаг 4 — тай-брейк ×3) → победитель + обоснование.
+// thirdLabel заполняется только на шаге 4 (фактический порядок показа 3 драфтов модели).
 model DraftJudgeStep {
-  id            String @id @default(cuid())
+  id            String  @id @default(cuid())
   draftJudgeId  String
   step          Int
   leftLabel     String
   rightLabel    String
+  thirdLabel    String?
   winnerLabel   String
   justification String
 
