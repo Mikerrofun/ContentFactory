@@ -390,14 +390,16 @@ export function EconomicsSection({
             title="Структура потерь и переделки"
             subtitle="Разложение бюджета и стоимость переделки на 1 готовый пост"
           />
-          <div className="flex flex-1 flex-col justify-between gap-4 p-4">
-            <DonutBreakdownChart
-              slices={lossSlices}
-              centerLabel="Потери"
-              centerValue={formatPct(economics.retryWastePct + economics.failedRunPct, 1)}
-            />
+          <div className="flex flex-1 flex-col gap-4 p-4">
+            <div className="flex flex-1 flex-col justify-center">
+              <DonutBreakdownChart
+                slices={lossSlices}
+                centerLabel="Потери"
+                centerValue={formatPct(economics.retryWastePct + economics.failedRunPct, 1)}
+              />
+            </div>
 
-            <div className="space-y-3 rounded-xl border border-line bg-surface-2/55 p-3.5">
+            <div className="mt-auto space-y-3 rounded-xl border border-line bg-surface-2/55 p-3.5">
               <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
                 <span className="font-semibold text-ink">Переделка (Rework)</span>
                 <span className="font-semibold tabular-nums text-ink">

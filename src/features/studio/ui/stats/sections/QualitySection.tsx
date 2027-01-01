@@ -130,13 +130,13 @@ export function QualitySection({
       </div>
 
       {/* 5 чекеров + синтезатор + Топ-10 маркеров */}
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
-        <StudioCard className="flex flex-col">
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="5 чекеров валидации: score и согласие ×2"
             subtitle="Средняя оценка и доля находок, подтверждённых обеими моделями ансамбля"
           />
-          <div className="flex flex-col gap-4 p-4">
+          <div className="flex flex-1 flex-col gap-4 p-4">
             <CheckersPairedChart checkers={quality.checkers} />
 
             {quality.checkers.some((c) => c.scoreCount > 0 || c.issuesTotal > 0) ? (
@@ -197,7 +197,7 @@ export function QualitySection({
               </div>
             ) : null}
 
-            <div className="grid grid-cols-3 gap-2 border-t border-line pt-3 text-xs tabular-nums">
+            <div className="mt-auto grid grid-cols-3 gap-2 border-t border-line pt-3 text-xs tabular-nums">
               <div className="rounded-xl bg-surface-2/60 p-2.5">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-3">
                   Синтезатор · Degraded
@@ -239,70 +239,72 @@ export function QualitySection({
           </div>
         </StudioCard>
 
-        <StudioCard className="flex flex-col">
+        <StudioCard className="flex h-full flex-col">
           <StudioCardHeader
             title="Топ-10 маркеров и проблем"
             subtitle="Точные коды M01–M22 / C01–C08 из checks (за вычетом dropped)"
           />
-          <div className="flex flex-col gap-3 p-4">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
             {describedIssues.length === 0 ? (
-              <div className="flex min-h-[200px] items-center justify-center rounded-xl border border-dashed border-line bg-surface-2/40 text-xs text-ink-3">
+              <div className="flex min-h-[200px] flex-1 items-center justify-center rounded-xl border border-dashed border-line bg-surface-2/40 text-xs text-ink-3">
                 Проблемных маркеров не зафиксировано
               </div>
             ) : (
-              <ol className="space-y-1.5">
-                {describedIssues.map((item) => {
-                  const style = CATEGORY_BADGE_STYLES[item.meta.category];
-                  const barWidthPct = Math.max(6, Math.round((item.count / maxIssueCount) * 100));
-                  return (
-                    <li
-                      key={item.code}
-                      className="rounded-xl border border-line/70 bg-surface-2/35 px-2.5 py-1.5"
-                    >
-                      <div className="flex items-start justify-between gap-2.5">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold ${style.badge}`}
-                            >
-                              {formatShortCodeBadge(item.code)}
-                            </span>
-                            <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-3 ring-1 ring-line">
-                              {item.meta.checkerLabel}
-                              {item.meta.severityLabel ? ` · ${item.meta.severityLabel}` : ""}
-                            </span>
+              <div className="relative min-h-[260px] flex-1">
+                <ol className="space-y-1.5 lg:absolute lg:inset-0 lg:overflow-y-auto lg:pr-1.5">
+                  {describedIssues.map((item) => {
+                    const style = CATEGORY_BADGE_STYLES[item.meta.category];
+                    const barWidthPct = Math.max(6, Math.round((item.count / maxIssueCount) * 100));
+                    return (
+                      <li
+                        key={item.code}
+                        className="rounded-xl border border-line/70 bg-surface-2/35 px-2.5 py-1.5"
+                      >
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold ${style.badge}`}
+                              >
+                                {formatShortCodeBadge(item.code)}
+                              </span>
+                              <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-3 ring-1 ring-line">
+                                {item.meta.checkerLabel}
+                                {item.meta.severityLabel ? ` · ${item.meta.severityLabel}` : ""}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-xs font-medium leading-snug text-ink">
+                              {item.meta.title}
+                            </p>
                           </div>
-                          <p className="mt-0.5 text-xs font-medium leading-snug text-ink">
-                            {item.meta.title}
-                          </p>
+
+                          <div className="shrink-0 text-right text-xs tabular-nums">
+                            <span className="font-semibold text-ink">{item.count}×</span>
+                            <p className="text-[11px] text-ink-3">{formatPct(item.sharePct, 1)}</p>
+                          </div>
                         </div>
 
-                        <div className="shrink-0 text-right text-xs tabular-nums">
-                          <span className="font-semibold text-ink">{item.count}×</span>
-                          <p className="text-[11px] text-ink-3">{formatPct(item.sharePct, 1)}</p>
+                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface">
+                          <motion.div
+                            initial={{ width: 0 }}
+                            animate={{ width: `${barWidthPct}%` }}
+                            transition={{ duration: 0.4, ease: "easeOut" }}
+                            className={`h-full rounded-full ${style.bar}`}
+                          />
                         </div>
-                      </div>
-
-                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface">
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{ width: `${barWidthPct}%` }}
-                          transition={{ duration: 0.4, ease: "easeOut" }}
-                          className={`h-full rounded-full ${style.bar}`}
-                        />
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
             )}
 
             {/* Компактная сводка распределения по 5 категориям */}
-            <div className="border-t border-line pt-3">
+            <div className="mt-auto border-t border-line pt-3">
               <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.11em] text-ink-3">
                 Распределение по категориям
               </p>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+              <div className="flex flex-wrap gap-1.5">
                 {ISSUE_CATEGORY_ORDER.map((cat) => {
                   const cnt = categoryTotals[cat];
                   const share = totalShownIssues > 0 ? (cnt / totalShownIssues) * 100 : 0;
@@ -310,10 +312,10 @@ export function QualitySection({
                   return (
                     <div
                       key={cat}
-                      className="flex items-center justify-between gap-1.5 rounded-lg bg-surface-2/60 px-2.5 py-1.5 text-[11px] tabular-nums"
+                      className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-surface-2/60 px-2.5 py-1.5 text-[11px] tabular-nums"
                     >
                       <span className="inline-flex items-center gap-1.5 text-ink-2">
-                        <span className={`h-2 w-2 rounded-full ${style.bar}`} aria-hidden="true" />
+                        <span className={`h-2 w-2 shrink-0 rounded-full ${style.bar}`} aria-hidden="true" />
                         <span>{ISSUE_CATEGORY_LABELS[cat]}</span>
                       </span>
                       <span className={cnt > 0 ? "font-semibold text-ink" : "text-ink-3"}>
@@ -450,8 +452,8 @@ export function QualitySection({
             title="EvalRun (0–3) и полнота бандлов"
             subtitle={`Оценено ${quality.eval.scoredCount} из ${quality.eval.count} · ошибок eval: ${quality.eval.errorCount}`}
           />
-          <div className="flex flex-1 flex-col justify-between gap-4 p-4">
-            <div className="space-y-4">
+          <div className="flex flex-1 flex-col gap-4 p-4">
+            <div className="flex flex-1 flex-col justify-center gap-4">
               <div className="flex items-baseline justify-between rounded-xl bg-primary-softer/70 px-3.5 py-2.5">
                 <span className="text-xs font-semibold text-ink">Composite Eval Score</span>
                 <span className="font-sans text-2xl font-semibold tracking-tight text-primary tabular-nums">

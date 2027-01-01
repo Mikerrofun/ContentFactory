@@ -96,14 +96,14 @@ export function DonutBreakdownChart({
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
           {activeSlice ? (
-            <div className="flex max-w-[94px] flex-col items-center gap-0.5">
-              <span className="inline-flex max-w-full items-center gap-1 text-[9px] font-semibold uppercase leading-tight tracking-[0.06em] text-ink-2">
-                <span
-                  aria-hidden="true"
-                  className="h-1.5 w-1.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: activeSlice.color }}
-                />
-                <span className="line-clamp-2">{activeSlice.label}</span>
+            <div className="flex max-w-[96px] flex-col items-center gap-1">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ backgroundColor: activeSlice.color }}
+              />
+              <span className="line-clamp-2 text-[9px] font-semibold uppercase leading-tight tracking-[0.06em] text-ink-2">
+                {activeSlice.label}
               </span>
               <span className="font-sans text-[15px] font-semibold leading-tight tracking-tight text-ink tabular-nums">
                 {activeSlice.formattedValue}

@@ -230,35 +230,67 @@ export function ReliabilitySection({
             title="Пунктуация и орфография (Punctuation)"
             subtitle={`Всего ${reliability.punctuation.total} запусков`}
           />
-          <div className="flex flex-1 flex-col justify-between gap-4 p-4">
-            <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
-              <div className="rounded-xl border border-line bg-success-soft/50 p-3">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-success">
-                  Clean (без правок)
-                </p>
-                <p className="mt-1 font-sans text-2xl font-semibold tracking-tight text-ink">
-                  {reliability.punctuation.clean}
-                </p>
+          <div className="flex flex-1 flex-col gap-4 p-4">
+            <div className="flex flex-1 flex-col justify-center gap-3">
+              <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+                <div className="rounded-xl border border-line bg-success-soft/50 p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-success">
+                    Clean (без правок)
+                  </p>
+                  <p className="mt-1 font-sans text-2xl font-semibold tracking-tight text-ink">
+                    {reliability.punctuation.clean}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-line bg-primary-soft/60 p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-primary">
+                    Done (исправлено)
+                  </p>
+                  <p className="mt-1 font-sans text-2xl font-semibold tracking-tight text-ink">
+                    {reliability.punctuation.done}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-line bg-error-soft/60 p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-error">
+                    Failed
+                  </p>
+                  <p className="mt-1 font-sans text-2xl font-semibold tracking-tight text-ink">
+                    {reliability.punctuation.failed}
+                  </p>
+                </div>
               </div>
-              <div className="rounded-xl border border-line bg-primary-soft/60 p-3">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-primary">
-                  Done (исправлено)
-                </p>
-                <p className="mt-1 font-sans text-2xl font-semibold tracking-tight text-ink">
-                  {reliability.punctuation.done}
-                </p>
-              </div>
-              <div className="rounded-xl border border-line bg-error-soft/60 p-3">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-error">
-                  Failed
-                </p>
-                <p className="mt-1 font-sans text-2xl font-semibold tracking-tight text-ink">
-                  {reliability.punctuation.failed}
-                </p>
-              </div>
+
+              {reliability.punctuation.total > 0 ? (() => {
+                const total = reliability.punctuation.total;
+                const cleanPct = (reliability.punctuation.clean / total) * 100;
+                const donePct = (reliability.punctuation.done / total) * 100;
+                const failedPct = (reliability.punctuation.failed / total) * 100;
+                return (
+                  <div className="space-y-1.5 rounded-xl bg-surface-2/45 px-3 py-2.5 text-[11px] tabular-nums">
+                    <div className="flex items-center justify-between gap-2 text-ink-2">
+                      <span>Распределение исходов</span>
+                      <span className="font-semibold text-ink">
+                        {formatPct(cleanPct, 0)} без правок
+                        {donePct > 0 ? ` · ${formatPct(donePct, 0)} правки` : ""}
+                        {failedPct > 0 ? ` · ${formatPct(failedPct, 0)} сбой` : ""}
+                      </span>
+                    </div>
+                    <div className="flex h-2 overflow-hidden rounded-full bg-surface">
+                      {cleanPct > 0 ? (
+                        <div className="h-full bg-success transition-all" style={{ width: `${cleanPct}%` }} />
+                      ) : null}
+                      {donePct > 0 ? (
+                        <div className="h-full bg-primary transition-all" style={{ width: `${donePct}%` }} />
+                      ) : null}
+                      {failedPct > 0 ? (
+                        <div className="h-full bg-error transition-all" style={{ width: `${failedPct}%` }} />
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })() : null}
             </div>
 
-            <dl className="grid grid-cols-3 gap-2 border-t border-line pt-3 text-xs tabular-nums">
+            <dl className="mt-auto grid grid-cols-3 gap-2 border-t border-line pt-3 text-xs tabular-nums">
               <div className="rounded-xl bg-surface-2/60 p-2.5">
                 <dt className="text-[10px] uppercase tracking-[0.1em] text-ink-3">Средний score</dt>
                 <dd className="mt-1 font-sans text-lg font-semibold tracking-tight text-ink">
