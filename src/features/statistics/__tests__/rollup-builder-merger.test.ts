@@ -457,3 +457,79 @@ test("buildDailyRollups учитывает eval.slots (rerank + judge) разд�
   assert.equal(bucket.modelsJson["deepseek/r1"]?.cost, 0.01);
   assert.equal(bucket.modelsJson["deepseek/r1"]?.calls, 1);
 });
+
+test("buildDailyRollups & mergeDetailedRollups: Round-Robin DraftJudge (попарные, H2H, bias, тай-брейк step=4)", () => {
+  const runNoCycle = makeGeneratedRun({
+    id: "dj_no_cycle",
+    draftJudge: {
+      winnerLabel: "1",
+      winnerAngleId: "facts",
+      winnerInstruction: "Факты",
+      drafts: [
+        { label: "1", temperature: 0.7, angleId: "facts", model: "claude-opus-5", textLen: 1200 },
+        { label: "2", temperature: 0.85, angleId: "story", model: "gpt-6-astra", textLen: 900 },
+        { label: "3", temperature: 1.0, angleId: "contrast", model: "claude-sonnet-5-5", textLen: 1000 },
+      ],
+      steps: [
+        { step: 1, leftLabel: "1", rightLabel: "2", winnerLabel: "1" }, // longer, left
+        { step: 2, leftLabel: "3", rightLabel: "1", winnerLabel: "1" }, // longer, right
+        { step: 3, leftLabel: "2", rightLabel: "3", winnerLabel: "2" }, // shorter, left
+      ],
+    },
+  });
+
+  const runCycle = makeGeneratedRun({
+    id: "dj_cycle",
+    createdAt: new Date("2026-12-27T10:00:00.000Z"),
+    draftJudge: {
+      winnerLabel: "3",
+      winnerAngleId: "contrast",
+      winnerInstruction: "Контраст",
+      drafts: [
+        { label: "1", temperature: 0.7, angleId: "facts", model: "claude-opus-5", textLen: 800 },
+        { label: "2", temperature: 0.85, angleId: "story", model: "gpt-6-astra", textLen: 1000 },
+        { label: "3", temperature: 1.0, angleId: "contrast", model: "claude-sonnet-5-5", textLen: 1100 },
+      ],
+      steps: [
+        { step: 1, leftLabel: "1", rightLabel: "2", winnerLabel: "1" }, // shorter, left
+        { step: 2, leftLabel: "2", rightLabel: "3", winnerLabel: "2" }, // shorter, left
+        { step: 3, leftLabel: "3", rightLabel: "1", winnerLabel: "3" }, // longer, left
+        { step: 4, leftLabel: "2", rightLabel: "3", winnerLabel: "3" }, // tie-breaker
+      ],
+    },
+  });
+
+  const rows = buildDailyRollups([runNoCycle, runCycle]);
+  const detailed = mergeDetailedRollups(rows, "7d");
+  const s = detailed.quality.draftJudgeStats;
+
+  assert.equal(s.totalJudges, 2);
+  assert.equal(s.tiebreakerCount, 1);
+  assert.equal(s.cycleRatePct, 50);
+  assert.equal(s.pairwiseMatches, 6);
+  assert.equal(s.bias.leftWins, 5);
+  assert.equal(s.bias.rightWins, 1);
+  assert.equal(s.bias.longerWins, 3);
+  assert.equal(s.bias.shorterWins, 3);
+
+  const factsStat = s.byAngle.find((a) => a.key === "facts")!;
+  assert.equal(factsStat.wins, 3);
+  assert.equal(factsStat.matches, 4);
+  assert.equal(factsStat.winRatePct, 75);
+
+  const h2hContrastFacts = s.headToHeadAngles.find(
+    (h) => h.angleA === "contrast" && h.angleB === "facts",
+  )!;
+  assert.equal(h2hContrastFacts.winsA, 1);
+  assert.equal(h2hContrastFacts.winsB, 1);
+  assert.equal(h2hContrastFacts.matches, 2);
+  assert.equal(h2hContrastFacts.winRateAPct, 50);
+
+  assert.deepEqual(s.tiebreaker.byAngle, [{ key: "contrast", wins: 1 }]);
+  assert.deepEqual(s.tiebreaker.byModel, [{ key: "claude-sonnet-5-5", wins: 1 }]);
+  assert.deepEqual(s.tiebreaker.byTemperature, [{ key: "1", wins: 1 }]);
+
+  // Обратная совместимость старых полей финальных побед сохраняется.
+  assert.equal(detailed.quality.draftAngles.totalWins, 2);
+  assert.equal(detailed.quality.draftTemperatures.totalWins, 2);
+});

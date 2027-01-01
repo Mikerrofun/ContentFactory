@@ -52,6 +52,7 @@ const judgeWithMocks = (drafts: Draft[], c: ChatFn) =>
   judgeDrafts("post1", drafts, c, {
     loadRules: async () => ({ rules: "rules", version: "v1" }),
     loadBasePrompt: async () => "base",
+    loadTiebreakerPrompt: async () => "tiebreaker",
     createDraftJudge: async () => "dj1",
     saveStep: async () => {},
     setWinner: async () => {},
@@ -86,8 +87,9 @@ test("runGeneration: цена cleaned/drafts/judge по шагам, событи
     const all = messages.map((m) => m.content).join("\n");
     if (all.includes("<draft")) {
       if (all.includes("Прошлая попытка невалидна")) {
-        const firstLabel = all.match(/<draft label="(\d)">/)?.[1] ?? "1";
-        return { text: JSON.stringify({ winner: firstLabel, justification: "ок" }), model: "m", fallback: false, cost: 0.04 };
+        const labels = [...all.matchAll(/<draft label="(\d)">/g)].map((m) => m[1]);
+        const winner = labels.sort()[0] ?? "1";
+        return { text: JSON.stringify({ winner, justification: "ок" }), model: "m", fallback: false, cost: 0.04 };
       }
       return { text: "мусор без json", model: "m", fallback: false, cost: 0.01 };
     }
@@ -111,10 +113,11 @@ test("runGeneration: цена cleaned/drafts/judge по шагам, событи
     onEvent: (evt) => { events.push(evt as unknown as Record<string, unknown>); },
   });
 
+  // 3 попарных шага Round-Robin × (0.01 невалидная + 0.04 валидная) = 0.15
   assert.deepEqual(recorded, [
     ["cleaned", 0.03],
     ["drafts", 0.04],
-    ["judge", 0.1],
+    ["judge", 0.15],
   ]);
   assert.equal(events.some((e) => e.type === "title"), false);
   for (const e of events) {

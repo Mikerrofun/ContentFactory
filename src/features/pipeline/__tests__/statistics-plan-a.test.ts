@@ -347,20 +347,21 @@ test("Generation: cleaner rollback (goodCost=0 + guard_rejected), drafts с ре
 
   // 1) cleaner откатился (ok=false) → goodCost=0, wastedCost=cost, stepError с code="guard_rejected"
   // 2) drafts: слоты 1/2/3 с точными goodCost/wastedCost
-  // 3) judge: шаг 1 имел 1 невалидную попытку ($0.01) + 1 валидную ($0.02), шаг 2 сразу валидный ($0.03)
-  //    → goodCost = 0.02 + 0.03 = 0.05, wastedCost = 0.01, cost = 0.06
-  let judgeStep1FailedOnce = false;
+  // 3) judge: 3 попарных шага Round-Robin; один из них имел 1 невалидную попытку ($0.01) + 1 валидную ($0.02),
+  //    два других сразу валидные ($0.03 каждая) → goodCost = 0.02 + 0.03 + 0.03 = 0.08, wastedCost = 0.01, cost = 0.09
+  let judgeFailedOnce = false;
   const chatJudge: ChatFn = async (messages) => {
     const all = messages.map((m) => m.content).join("\n");
-    const firstLabel = all.match(/<draft label="(\d)">/)?.[1] ?? "1";
-    if (!judgeStep1FailedOnce) {
-      judgeStep1FailedOnce = true;
+    const labels = [...all.matchAll(/<draft label="(\d)">/g)].map((m) => m[1]);
+    const winner = labels.sort()[0] ?? "1";
+    if (!judgeFailedOnce) {
+      judgeFailedOnce = true;
       return { text: "не json", model: "judge-m", fallback: false, cost: 0.01 };
     }
     if (all.includes("Прошлая попытка невалидна")) {
-      return { text: JSON.stringify({ winner: firstLabel, justification: "шаг 1 ок" }), model: "judge-m", fallback: false, cost: 0.02 };
+      return { text: JSON.stringify({ winner, justification: "шаг retry ок" }), model: "judge-m", fallback: false, cost: 0.02 };
     }
-    return { text: JSON.stringify({ winner: firstLabel, justification: "шаг 2 ок" }), model: "judge-m", fallback: false, cost: 0.03 };
+    return { text: JSON.stringify({ winner, justification: "шаг ок" }), model: "judge-m", fallback: false, cost: 0.03 };
   };
 
   await runGeneration(
@@ -408,6 +409,7 @@ test("Generation: cleaner rollback (goodCost=0 + guard_rejected), drafts с ре
         judgeDrafts("gp-triple", drafts, c, {
           loadRules: async () => ({ rules: "rules", version: "1" }),
           loadBasePrompt: async () => "base",
+          loadTiebreakerPrompt: async () => "tiebreaker",
           createDraftJudge: async () => "dj-triple",
           saveStep: async () => {},
           setWinner: async () => {},
@@ -435,9 +437,9 @@ test("Generation: cleaner rollback (goodCost=0 + guard_rejected), drafts с ре
   assert.equal(recorded.drafts.slots?.["2"]?.goodCost, 0.02);
   assert.equal(recorded.drafts.slots?.["3"]?.goodCost, 0.03);
 
-  // judge: оба попарных успешных вызова (0.02 + 0.03 = 0.05) в goodCost, битая попытка (0.01) в wastedCost
-  assert.equal(recorded.judge.cost, 0.06);
-  assert.equal(recorded.judge.goodCost, 0.05);
+  // judge: 3 попарных успешных вызова (0.02 + 0.03 + 0.03 = 0.08) в goodCost, битая попытка (0.01) в wastedCost
+  assert.equal(recorded.judge.cost, 0.09);
+  assert.equal(recorded.judge.goodCost, 0.08);
   assert.equal(recorded.judge.wastedCost, 0.01);
 });
 

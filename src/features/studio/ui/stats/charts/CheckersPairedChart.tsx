@@ -23,11 +23,15 @@ export function CheckersPairedChart({ checkers }: { checkers: ReadonlyArray<Chec
     );
   }
 
+  // agreedByBothPct === null означает 0 находок (единогласно чисто), а не 0% согласия —
+  // нельзя сводить null к 0, иначе бар визуально выглядит как полное расхождение моделей.
   const data = checkers.map((c) => ({
     ...c,
     scorePct: c.avgScore !== null ? Math.round(c.avgScore * 100) : 0,
-    agreedVal: c.agreedByBothPct ?? 0,
+    agreedVal: c.agreedByBothPct,
   }));
+
+  const unanimouslyClean = checkers.filter((c) => c.scoreCount > 0 && c.agreedByBothPct === null);
 
   return (
     <div className="space-y-2.5">
@@ -40,6 +44,12 @@ export function CheckersPairedChart({ checkers }: { checkers: ReadonlyArray<Chec
           <span className="h-2.5 w-2.5 rounded-sm bg-info" />
           Согласие x2-ансамбля (agreedByBoth %)
         </span>
+        {unanimouslyClean.length > 0 ? (
+          <span className="inline-flex items-center gap-1.5 text-ink-3">
+            <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-success/60 bg-success-soft" />
+            Без бара согласия = нет находок (единогласно чисто)
+          </span>
+        ) : null}
       </div>
 
       <div className="h-[240px] w-full">
@@ -77,7 +87,7 @@ export function CheckersPairedChart({ checkers }: { checkers: ReadonlyArray<Chec
                       value={
                         row.agreedByBothPct !== null
                           ? `${formatPct(row.agreedByBothPct, 1)} (${row.agreedByBothCount}/${row.issuesTotal})`
-                          : "нет находок"
+                          : "нет находок · единогласно чисто"
                       }
                     />
                     <ChartTooltipRow label="Отброшено цитат" value={String(row.droppedQuotes)} />
@@ -106,6 +116,19 @@ export function CheckersPairedChart({ checkers }: { checkers: ReadonlyArray<Chec
           </BarChart>
         </ResponsiveContainer>
       </div>
+
+      {unanimouslyClean.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5 text-[11px] text-ink-3">
+          {unanimouslyClean.map((c) => (
+            <span
+              key={c.id}
+              className="rounded-md border border-dashed border-success/45 bg-success-soft/60 px-2 py-0.5 text-success"
+            >
+              {c.label}: нет находок · единогласно чисто
+            </span>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

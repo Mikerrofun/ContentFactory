@@ -151,6 +151,15 @@ async function fetchTerminalRunsForRollup(dirtyDateKeys: string[] | null): Promi
               winnerAngleId: true,
               winnerInstruction: true,
               drafts: true,
+              steps: {
+                orderBy: { step: "asc" },
+                select: {
+                  step: true,
+                  leftLabel: true,
+                  rightLabel: true,
+                  winnerLabel: true,
+                },
+              },
             },
           },
         },
@@ -219,7 +228,7 @@ async function fetchTerminalRunsForRollup(dirtyDateKeys: string[] | null): Promi
           winnerLabel: r.post.draftJudge.winnerLabel,
           winnerAngleId: r.post.draftJudge.winnerAngleId,
           winnerInstruction: r.post.draftJudge.winnerInstruction,
-          // Отбрасываем тяжёлые тексты черновиков — в роллапе нужны только метаданные (label/temperature/angleId).
+          // Отбрасываем тяжёлые тексты черновиков — сохраняем метаданные и длину текста для length bias.
           drafts: Array.isArray(r.post.draftJudge.drafts)
             ? r.post.draftJudge.drafts.map((d) => {
                 if (typeof d !== "object" || d === null || Array.isArray(d)) return null;
@@ -229,9 +238,17 @@ async function fetchTerminalRunsForRollup(dirtyDateKeys: string[] | null): Promi
                   temperature: typeof rec.temperature === "number" ? rec.temperature : null,
                   angleId: typeof rec.angleId === "string" ? rec.angleId : null,
                   instruction: typeof rec.instruction === "string" ? rec.instruction : null,
+                  model: typeof rec.model === "string" ? rec.model : null,
+                  textLen: typeof rec.text === "string" ? rec.text.length : null,
                 };
               })
             : null,
+          steps: r.post.draftJudge.steps.map((s) => ({
+            step: s.step,
+            leftLabel: s.leftLabel,
+            rightLabel: s.rightLabel,
+            winnerLabel: s.winnerLabel,
+          })),
         }
       : null,
     validation: r.validations[0] ?? null,

@@ -213,9 +213,11 @@ const GEMINI_CASES: Partial<Record<ModelCase, ProfileCaseChain>> = {
 export const CLAUDEHUB_MODEL_IDS = [
   "claude-opus-5",
   "gpt-6-astra",
+  "claude-sonnet-5-5",
   "kimi-k3.1-pro",
   "qwen-3.8-max",
   "qwen3-8-flash",
+  "deepseek-v4.1-flash-1017",
 ] as const;
 
 export type ClaudeHubModel = (typeof CLAUDEHUB_MODEL_IDS)[number];
@@ -223,34 +225,37 @@ export type ClaudeHubDraftSlot = DraftSlot;
 
 const OPUS = "claude-opus-5";
 const ASTRA = "gpt-6-astra";
+const SONNET_55 = "claude-sonnet-5-5";
 const KIMI = "kimi-k3.1-pro";
 const QWEN_MAX = "qwen-3.8-max";
-const QWEN_FLASH = "qwen3-8-flash";
+const DS_FLASH_1017 = "deepseek-v4.1-flash-1017";
 
 const CLAUDEHUB_MODELS_DEF: Record<string, ModelDefinition> = {
   [OPUS]: { maxOutputTokens: 128_000, pricing: { inputPricePerMTok: 0.4, outputPricePerMTok: 0.4 } },
   [ASTRA]: { maxOutputTokens: 128_000, pricing: { inputPricePerMTok: 0.4, outputPricePerMTok: 0.4 } },
+  [SONNET_55]: { maxOutputTokens: 128_000, pricing: { inputPricePerMTok: 0.4, outputPricePerMTok: 0.4 } },
   [KIMI]: { maxOutputTokens: 128_000, pricing: { inputPricePerMTok: 0.3, outputPricePerMTok: 0.3 } },
   [QWEN_MAX]: { maxOutputTokens: 64_000, pricing: { inputPricePerMTok: 0.06, outputPricePerMTok: 0.09 } },
-  [QWEN_FLASH]: { maxOutputTokens: 131_072, pricing: { inputPricePerMTok: 0.04, outputPricePerMTok: 0.1 } },
+  ["qwen3-8-flash"]: { maxOutputTokens: 131_072, pricing: { inputPricePerMTok: 0.04, outputPricePerMTok: 0.1 } },
+  [DS_FLASH_1017]: { maxOutputTokens: 393_216, pricing: { inputPricePerMTok: 0.03, outputPricePerMTok: 0.06 } },
 };
 
 // В профиле claudehub исключён только retrieve (EvalKit) — он остаётся на OpenRouter.
 const CLAUDEHUB_CASES: Partial<Record<ModelCase, ProfileCaseChain>> = {
   // chunking через профиль не запускается; цепочка как у основных этапов — для полноты карты.
   chunking: { models: [OPUS, ASTRA, KIMI] },
-  cleaner: { models: [QWEN_FLASH, QWEN_MAX, ASTRA] },
-  // Гетерогенный drafts: слоты 1 и 3 — Opus, слот 2 — Astra.
+  cleaner: { models: [DS_FLASH_1017, QWEN_MAX, ASTRA] },
+  // Гетерогенный drafts: 3 разные модели в слотах, fallback — две оставшиеся из тройки.
   drafts: {
-    models: [OPUS, ASTRA, KIMI],
+    models: [OPUS, ASTRA, SONNET_55],
     slots: {
-      "1": [OPUS, ASTRA, KIMI],
-      "2": [ASTRA, OPUS, KIMI],
-      "3": [OPUS, ASTRA, KIMI],
+      "1": [OPUS, ASTRA, SONNET_55],
+      "2": [ASTRA, SONNET_55, OPUS],
+      "3": [SONNET_55, OPUS, ASTRA],
     },
   },
   generation: { models: [KIMI, ASTRA, OPUS] },
-  title: { models: [ASTRA, QWEN_FLASH, OPUS] },
+  title: { models: [ASTRA, DS_FLASH_1017, OPUS] },
   analyst: { models: [ASTRA, OPUS, KIMI] },
   groundedness: { models: [ASTRA, OPUS, KIMI] },
   groundedness_ensemble_b: { models: [KIMI, OPUS, ASTRA] },
@@ -262,9 +267,9 @@ const CLAUDEHUB_CASES: Partial<Record<ModelCase, ProfileCaseChain>> = {
   ai_tells_ensemble_b: { models: [ASTRA, OPUS, KIMI] },
   structure: { models: [KIMI, OPUS, ASTRA] },
   structure_ensemble_b: { models: [ASTRA, OPUS, KIMI] },
-  synthesizer: { models: [QWEN_MAX, QWEN_FLASH, ASTRA] },
+  synthesizer: { models: [QWEN_MAX, DS_FLASH_1017, ASTRA] },
   regenerator: { models: [OPUS, ASTRA, KIMI] },
-  punctuation: { models: [QWEN_FLASH, QWEN_MAX, ASTRA] },
+  punctuation: { models: [DS_FLASH_1017, QWEN_MAX, ASTRA] },
   depletion_facts: { models: [OPUS, ASTRA, KIMI] },
 };
 

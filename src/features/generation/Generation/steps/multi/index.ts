@@ -32,6 +32,15 @@ function seededRandom(seed: string): () => number {
   };
 }
 
+function shuffleWith<T>(arr: readonly T[], rand: () => number): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 export async function loadDraftAngles(): Promise<DraftAngle[]> {
   const row = await getGenerationFile(DRAFT_ANGLES_FILE);
   if (!row) throw new Error(`Промпт-файл ${DRAFT_ANGLES_FILE} не найден в БД (PromptGenerationsFiles)`);
@@ -42,21 +51,17 @@ export async function loadDraftAngles(): Promise<DraftAngle[]> {
 function pickAngles(
   allAngles: readonly DraftAngle[],
   pillar: Pillar,
-  seed: string,
+  rand: () => number,
   count: number,
 ): readonly DraftAngle[] {
-  const rand = seededRandom(seed);
-  const shuffle = <T>(arr: readonly T[]): T[] => {
-    const a = [...arr];
-    for (let i = a.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(rand() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  };
-
-  const forPillar = shuffle(allAngles.filter((a) => (a.pillars as readonly string[]).includes(pillar)));
-  const rest = shuffle(allAngles.filter((a) => !(a.pillars as readonly string[]).includes(pillar)));
+  const forPillar = shuffleWith(
+    allAngles.filter((a) => (a.pillars as readonly string[]).includes(pillar)),
+    rand,
+  );
+  const rest = shuffleWith(
+    allAngles.filter((a) => !(a.pillars as readonly string[]).includes(pillar)),
+    rand,
+  );
   return [...forPillar, ...rest].slice(0, count);
 }
 
@@ -78,16 +83,23 @@ export async function generateDrafts(
   anglesPool?: readonly DraftAngle[],
 ): Promise<Draft[]> {
   const allAngles = anglesPool ?? (await loadDraftAngles());
-  const angles = pickAngles(allAngles, pillar, seed, DRAFT_SLOTS.length);
+  const rand = seededRandom(seed);
+  // Ротация треугольника modelSlot × temperature × angle: внутри одного прогона
+  // все три значения каждого измерения уникальны, а метка Draft.label остаётся 1/2/3.
+  const angles = shuffleWith(pickAngles(allAngles, pillar, rand, DRAFT_SLOTS.length), rand);
+  const temperatures = shuffleWith(DRAFT_SLOTS.map((s) => s.temperature), rand);
+  const modelSlots = shuffleWith(DRAFT_SLOTS.map((s) => s.label), rand);
 
   return Promise.all(
     DRAFT_SLOTS.map(async (slot, i) => {
       const angle = angles[i];
-      const llm = await chatTemp(messages(cleanPrompt, angle.instruction), slot.temperature, slot.label);
+      const temperature = temperatures[i];
+      const modelSlotLabel = modelSlots[i];
+      const llm = await chatTemp(messages(cleanPrompt, angle.instruction), temperature, modelSlotLabel);
       return {
         label: slot.label,
         text: llm.text.trim(),
-        temperature: slot.temperature,
+        temperature,
         instruction: angle.instruction,
         angleId: angle.id,
         pillars: [...angle.pillars],

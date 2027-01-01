@@ -25,6 +25,7 @@ const GENERATION_ENTRIES: ReadonlyArray<{ name: string; path: string }> = [
   { name: "Body_Base_Prompt", path: "docs/Info_ForGeneration/generation/body/Body_Base_Prompt.md" },
   { name: "Draft_Angles", path: "docs/Info_ForGeneration/generation/body/Draft_Angles.md" },
   { name: "Judge_Base_Prompt", path: "docs/Info_ForGeneration/generation/judge/Judge_Base_Prompt.md" },
+  { name: "Judge_Tiebreaker_Prompt", path: "docs/Info_ForGeneration/generation/judge/Judge_Tiebreaker_Prompt.md" },
   { name: "Title_Base_Prompt", path: "docs/Info_ForGeneration/generation/title/Title_Base_Prompt.md" },
 ];
 

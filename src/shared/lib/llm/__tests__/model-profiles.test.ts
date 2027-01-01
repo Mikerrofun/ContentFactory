@@ -97,6 +97,7 @@ test("манифест карточек выводится из конфига �
   assert.ok(allStages.includes("Punctuation"));
   assert.ok(allStages.some((s) => s.includes("слот 2")), "drafts-слоты отражены в карточке");
   const models = claudehub.chainGroups.flatMap((g) => g.chain);
-  assert.ok(!models.includes("claude-sonnet-5-5"), "старая ручная цепочка не возвращается");
+  assert.ok(models.includes("claude-sonnet-5-5"), "claude-sonnet-5-5 участвует в цепочках claudehub");
+  assert.ok(models.includes("deepseek-v4.1-flash-1017"), "deepseek-v4.1-flash-1017 участвует в цепочках claudehub");
   assert.ok(claudehub.tariffs.some((t) => t.model === "gpt-6-astra" && t.outputPricePerMTok === 0.4));
 });

@@ -29,8 +29,7 @@ function resolveProfileCost(
   usage: ChatResult["usage"],
 ): number | undefined {
   if (typeof rawCost === "number" && rawCost > 0) return rawCost;
-  if (!spec?.pricing) return rawCost;
-  if (!usage) return undefined;
+  if (!spec?.pricing || !usage) return undefined;
   const total = usage.promptTokens + usage.completionTokens;
   if (!Number.isFinite(total) || total <= 0) return undefined;
   const cost =

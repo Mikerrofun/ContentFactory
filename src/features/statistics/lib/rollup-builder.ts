@@ -13,6 +13,7 @@ import { VALIDATION_CHECKERS, type ValidationCheckerId } from "../config/statist
 import type {
   BuiltDailyRollup,
   CheckerRollupBucket,
+  DraftJudgeStatsRollupBucket,
   ErrorsRollupJson,
   ModelRollupBucket,
   ModelsRollupJson,
@@ -21,6 +22,7 @@ import type {
   RawRollupRunInput,
   StepRollupBucket,
   StepsRollupJson,
+  WinMatchBucket,
 } from "../types/statistics.types";
 import { extractNormalizedIssueCodes, parseUtcDateKey, roundNum, toUtcDateKey } from "./markers";
 
@@ -77,6 +79,150 @@ function createEmptyCheckerBucket(): CheckerRollupBucket {
   };
 }
 
+function createEmptyDraftJudgeStats(): DraftJudgeStatsRollupBucket {
+  return {
+    totalJudges: 0,
+    tiebreakerCount: 0,
+    pairwiseMatches: 0,
+    leftWins: 0,
+    rightWins: 0,
+    longerWins: 0,
+    shorterWins: 0,
+    angles: {},
+    temperatures: {},
+    models: {},
+    modelByTemperature: {},
+    modelByAngle: {},
+    headToHeadAngles: {},
+    tiebreakerAngles: {},
+    tiebreakerTemperatures: {},
+    tiebreakerModels: {},
+  };
+}
+
+function addWinMatch(map: Record<string, WinMatchBucket>, key: string, won: boolean): void {
+  const bucket = map[key] ?? (map[key] = { wins: 0, matches: 0 });
+  bucket.matches += 1;
+  if (won) bucket.wins += 1;
+}
+
+interface DraftMeta {
+  label: string;
+  angleId: string | null;
+  temperatureKey: string | null;
+  model: string | null;
+  textLen: number | null;
+}
+
+function parseDraftMetaMap(rawDrafts: unknown): Map<string, DraftMeta> {
+  const out = new Map<string, DraftMeta>();
+  if (!Array.isArray(rawDrafts)) return out;
+  for (const item of rawDrafts) {
+    if (!isRecord(item) || typeof item.label !== "string") continue;
+    const label = item.label.trim();
+    if (!label) continue;
+    const angleId = typeof item.angleId === "string" && item.angleId.trim() ? item.angleId.trim() : null;
+    const temp =
+      typeof item.temperature === "number" && Number.isFinite(item.temperature)
+        ? String(roundNum(item.temperature, 2))
+        : null;
+    const model = typeof item.model === "string" && item.model.trim() ? item.model.trim() : null;
+    const textLen =
+      typeof item.textLen === "number" && Number.isFinite(item.textLen) && item.textLen >= 0
+        ? Math.round(item.textLen)
+        : typeof item.text === "string"
+          ? item.text.length
+          : null;
+    out.set(label, { label, angleId, temperatureKey: temp, model, textLen });
+  }
+  return out;
+}
+
+function accumulateDraftJudgeSteps(
+  q: QualityRollupJson,
+  dj: NonNullable<RawRollupRunInput["draftJudge"]>,
+): void {
+  const stats = q.draftJudge ?? (q.draftJudge = createEmptyDraftJudgeStats());
+  stats.totalJudges += 1;
+  const steps = Array.isArray(dj.steps) ? dj.steps : [];
+  if (steps.length === 0) return;
+
+  const byLabel = parseDraftMetaMap(dj.drafts);
+
+  for (const step of steps) {
+    const winLabel = typeof step.winnerLabel === "string" ? step.winnerLabel.trim() : "";
+    const leftLabel = typeof step.leftLabel === "string" ? step.leftLabel.trim() : "";
+    const rightLabel = typeof step.rightLabel === "string" ? step.rightLabel.trim() : "";
+    const isTiebreaker = step.step === 4;
+
+    if (isTiebreaker) {
+      stats.tiebreakerCount += 1;
+      const winnerMeta = winLabel ? byLabel.get(winLabel) : undefined;
+      if (winnerMeta?.angleId) {
+        stats.tiebreakerAngles[winnerMeta.angleId] = (stats.tiebreakerAngles[winnerMeta.angleId] ?? 0) + 1;
+      }
+      if (winnerMeta?.temperatureKey) {
+        stats.tiebreakerTemperatures[winnerMeta.temperatureKey] =
+          (stats.tiebreakerTemperatures[winnerMeta.temperatureKey] ?? 0) + 1;
+      }
+      if (winnerMeta?.model) {
+        stats.tiebreakerModels[winnerMeta.model] = (stats.tiebreakerModels[winnerMeta.model] ?? 0) + 1;
+      }
+      continue;
+    }
+
+    stats.pairwiseMatches += 1;
+    if (winLabel && winLabel === leftLabel) stats.leftWins += 1;
+    else if (winLabel && winLabel === rightLabel) stats.rightWins += 1;
+
+    const left = leftLabel ? byLabel.get(leftLabel) : undefined;
+    const right = rightLabel ? byLabel.get(rightLabel) : undefined;
+
+    if (
+      left &&
+      right &&
+      left.textLen !== null &&
+      right.textLen !== null &&
+      left.textLen !== right.textLen &&
+      (winLabel === leftLabel || winLabel === rightLabel)
+    ) {
+      const winnerLen = winLabel === leftLabel ? left.textLen : right.textLen;
+      const loserLen = winLabel === leftLabel ? right.textLen : left.textLen;
+      if (winnerLen > loserLen) stats.longerWins += 1;
+      else stats.shorterWins += 1;
+    }
+
+    for (const side of [left, right]) {
+      if (!side) continue;
+      const won = side.label === winLabel;
+      if (side.angleId) addWinMatch(stats.angles, side.angleId, won);
+      if (side.temperatureKey) addWinMatch(stats.temperatures, side.temperatureKey, won);
+      if (side.model) addWinMatch(stats.models, side.model, won);
+      if (side.model && side.temperatureKey) {
+        addWinMatch(stats.modelByTemperature, `${side.model}::${side.temperatureKey}`, won);
+      }
+      if (side.model && side.angleId) {
+        addWinMatch(stats.modelByAngle, `${side.model}::${side.angleId}`, won);
+      }
+    }
+
+    if (
+      left?.angleId &&
+      right?.angleId &&
+      left.angleId !== right.angleId &&
+      (winLabel === leftLabel || winLabel === rightLabel)
+    ) {
+      const [angleA, angleB] =
+        left.angleId < right.angleId ? [left.angleId, right.angleId] : [right.angleId, left.angleId];
+      const h2hKey = `${angleA}::${angleB}`;
+      const h2h = stats.headToHeadAngles[h2hKey] ?? (stats.headToHeadAngles[h2hKey] = { winsA: 0, matches: 0 });
+      h2h.matches += 1;
+      const winnerAngle = winLabel === leftLabel ? left.angleId : right.angleId;
+      if (winnerAngle === angleA) h2h.winsA += 1;
+    }
+  }
+}
+
 function createEmptyQualityJson(): QualityRollupJson {
   const checkers = {} as Record<ValidationCheckerId, CheckerRollupBucket>;
   for (const id of VALIDATION_CHECKERS) {
@@ -100,6 +246,7 @@ function createEmptyQualityJson(): QualityRollupJson {
     bundle: { count: 0, truncatedCount: 0 },
     draftAngles: {},
     draftTemperatures: {},
+    draftJudge: createEmptyDraftJudgeStats(),
     regeneration: {
       done: 0,
       skipped: 0,
@@ -664,6 +811,7 @@ export function buildDailyRollups(runs: readonly RawRollupRunInput[]): BuiltDail
     }
 
     if (run.draftJudge) {
+      accumulateDraftJudgeSteps(q, run.draftJudge);
       const { angleId, instruction, temperatureKey } = resolveWinningDraftMeta(run.draftJudge);
       if (temperatureKey) {
         const tempBucket = q.draftTemperatures ?? (q.draftTemperatures = {});

@@ -40,6 +40,7 @@ export async function saveJudgeStep(
           step: step.step,
           leftLabel: step.leftLabel,
           rightLabel: step.rightLabel,
+          thirdLabel: step.thirdLabel ?? null,
           winnerLabel: step.winnerLabel,
           justification: step.justification,
         },

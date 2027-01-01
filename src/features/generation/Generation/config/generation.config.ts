@@ -4,9 +4,9 @@
 // DRAFT_ANGLES по seed от run — чтобы разные заходы попадались чаще и ни один слот не был
 // «заточен» под судью. Порядок температур фиксирован (label 1/2/3).
 export const DRAFT_SLOTS = [
-  { label: "1", temperature: 0.75 },
-  { label: "2", temperature: 0.9 },
-  { label: "3", temperature: 1.05 },
+  { label: "1", temperature: 0.7 },
+  { label: "2", temperature: 0.85 },
+  { label: "3", temperature: 1.0 },
 ] as const;
 
 // Запас токенов вывода для мультигенерации драфтов (G3) с учётом длинного reasoning.
@@ -17,6 +17,7 @@ export const DRAFTS_MAX_TOKENS = 164_000;
 // Имена промптов генерации в БД (PromptGenerationsFiles).
 export const DRAFT_ANGLES_FILE = "Draft_Angles";
 export const JUDGE_BASE_PROMPT_FILE = "Judge_Base_Prompt";
+export const JUDGE_TIEBREAKER_PROMPT_FILE = "Judge_Tiebreaker_Prompt";
 
 // Имя файла правил судьи в PromptGenerationsFiles (G5, rules).
 export const JUDGE_RULES_FILE = "Generation_Judge_Rules";
@@ -25,7 +26,7 @@ export const JUDGE_RULES_FILE = "Generation_Judge_Rules";
 export const CLEANER_PROMPT_FILE = "Generation_Cleaner_Prompt";
 
 // Вывод cleaner под SEARCH/REPLACE диффы только по секции 01 (G2 v3).
-export const CLEANER_MAX_TOKENS = 64_000;
+export const CLEANER_MAX_TOKENS = 82_000;
 
 // Доля потери длины при чистке (0..1), округлённая ВНИЗ до целого процента (G2 v3).
 // Floor — здесь, чтобы UI-formatPercent (round) не двоил округление.
