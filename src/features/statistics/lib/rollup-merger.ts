@@ -21,11 +21,10 @@ import type {
   CheckerRollupBucket,
   ContourComparisonItem,
   DraftAngleHeadToHeadItem,
-  DraftAngleStatItem,
-  DraftIntersectionRateItem,
+  DraftDimensionRollupBucket,
   DraftJudgeStageStats,
-  DraftMatchRateItem,
-  DraftTemperatureStatItem,
+  DraftPairScoreItem,
+  DraftScoreStatItem,
   ErrorCodeBreakdownItem,
   ErrorsRollupJson,
   ErrorStepMatrixItem,
@@ -41,6 +40,7 @@ import type {
   QualityRollupJson,
   RecentErrorItem,
   StatsDailyRollupRow,
+  StatsDraftJudgeData,
   StatsEconomicsData,
   StatsModelRadarData,
   StatsPeriod,
@@ -53,7 +53,6 @@ import type {
   TopIssueItem,
   TrendPointItem,
   VerdictsRollupBucket,
-  WinMatchBucket,
 } from "../types/statistics.types";
 import {
   formatShortDateLabel,
@@ -325,13 +324,46 @@ function buildTrend(
   return { trend, granularity: useWeekly ? "week" : "day" };
 }
 
-function mergeWinMatchMap(target: Map<string, WinMatchBucket>, raw: unknown): void {
+// Байесовское сглаживание среднего балла (приор 1.0, вес 2) для честной сортировки на малых выборках:
+// случайный 1/1 (2.00 б.) не обгоняет стабильный 8/10 (1.80 б.), при этом в UI показываются фактические цифры.
+const SCORE_PRIOR_MEAN = 1.0;
+const SCORE_PRIOR_WEIGHT = 2;
+const LOW_SAMPLE_THRESHOLD = 3;
+
+function bayesianScore(points: number, appearances: number): number {
+  return (points + SCORE_PRIOR_MEAN * SCORE_PRIOR_WEIGHT) / (appearances + SCORE_PRIOR_WEIGHT);
+}
+
+function emptyDimensionBucket(): DraftDimensionRollupBucket {
+  return {
+    wins: 0,
+    matches: 0,
+    points: 0,
+    appearances: 0,
+    first: 0,
+    second: 0,
+    third: 0,
+    valPass: 0,
+    valWarn: 0,
+    valFail: 0,
+  };
+}
+
+function mergeDimensionMap(target: Map<string, DraftDimensionRollupBucket>, raw: unknown): void {
   if (!isRecord(raw)) return;
   for (const [k, v] of Object.entries(raw)) {
     if (!isRecord(v)) continue;
-    const acc = target.get(k) ?? { wins: 0, matches: 0 };
+    const acc = target.get(k) ?? emptyDimensionBucket();
     acc.wins += asNum(v.wins);
     acc.matches += asNum(v.matches);
+    acc.points += asNum(v.points);
+    acc.appearances += asNum(v.appearances);
+    acc.first += asNum(v.first);
+    acc.second += asNum(v.second);
+    acc.third += asNum(v.third);
+    acc.valPass += asNum(v.valPass);
+    acc.valWarn += asNum(v.valWarn);
+    acc.valFail += asNum(v.valFail);
     target.set(k, acc);
   }
 }
@@ -344,34 +376,82 @@ function mergeCountMap(target: Map<string, number>, raw: unknown): void {
   }
 }
 
-function finalizeWinMatchList(map: Map<string, WinMatchBucket>): DraftMatchRateItem[] {
+function buildValidationSummary(v: DraftDimensionRollupBucket) {
+  const total = v.valPass + v.valWarn + v.valFail;
+  return {
+    pass: v.valPass,
+    warn: v.valWarn,
+    fail: v.valFail,
+    total,
+    passPct: total > 0 ? safePct(v.valPass, total, 1) : null,
+  };
+}
+
+function finalizeScoreList(
+  map: Map<string, DraftDimensionRollupBucket>,
+  instructions?: Map<string, string>,
+): DraftScoreStatItem[] {
   return [...map.entries()]
-    .filter(([, v]) => v.matches > 0)
+    .filter(([, v]) => v.appearances > 0 || v.matches > 0)
     .map(([key, v]) => ({
       key,
+      ...(instructions?.get(key) ? { instruction: instructions.get(key) } : {}),
       wins: v.wins,
       matches: v.matches,
       winRatePct: safePct(v.wins, v.matches, 1),
+      points: v.points,
+      appearances: v.appearances,
+      avgPoints: v.appearances > 0 ? roundNum(v.points / v.appearances, 2) : 0,
+      scorePct: v.appearances > 0 ? safePct(v.points, v.appearances * 2, 1) : 0,
+      first: v.first,
+      second: v.second,
+      third: v.third,
+      zeroPct: v.appearances > 0 ? safePct(v.third, v.appearances, 1) : 0,
+      lowSample: v.appearances < LOW_SAMPLE_THRESHOLD,
+      validation: buildValidationSummary(v),
     }))
-    .sort((a, b) => b.winRatePct - a.winRatePct || b.matches - a.matches || a.key.localeCompare(b.key));
+    .sort(
+      (a, b) =>
+        bayesianScore(b.points, b.appearances) - bayesianScore(a.points, a.appearances) ||
+        b.winRatePct - a.winRatePct ||
+        b.appearances - a.appearances ||
+        a.key.localeCompare(b.key),
+    );
 }
 
-function finalizeIntersectionList(map: Map<string, WinMatchBucket>): DraftIntersectionRateItem[] {
+function finalizePairScoreList(map: Map<string, DraftDimensionRollupBucket>): DraftPairScoreItem[] {
   return [...map.entries()]
-    .filter(([, v]) => v.matches > 0)
+    .filter(([, v]) => v.appearances > 0 || v.matches > 0)
     .map(([rawKey, v]) => {
       const idx = rawKey.lastIndexOf("::");
-      const model = idx > 0 ? rawKey.slice(0, idx) : rawKey;
-      const dimension = idx > 0 ? rawKey.slice(idx + 2) : "";
+      const primary = idx > 0 ? rawKey.slice(0, idx) : rawKey;
+      const secondary = idx > 0 ? rawKey.slice(idx + 2) : "";
       return {
-        model,
-        dimension,
+        primary,
+        secondary,
         wins: v.wins,
         matches: v.matches,
         winRatePct: safePct(v.wins, v.matches, 1),
+        points: v.points,
+        appearances: v.appearances,
+        avgPoints: v.appearances > 0 ? roundNum(v.points / v.appearances, 2) : 0,
+        scorePct: v.appearances > 0 ? safePct(v.points, v.appearances * 2, 1) : 0,
+        first: v.first,
+        second: v.second,
+        third: v.third,
+        zeroPct: v.appearances > 0 ? safePct(v.third, v.appearances, 1) : 0,
+        lowSample: v.appearances < LOW_SAMPLE_THRESHOLD,
+        validation: buildValidationSummary(v),
       };
     })
-    .sort((a, b) => b.winRatePct - a.winRatePct || b.matches - a.matches || a.model.localeCompare(b.model));
+    .sort(
+      (a, b) =>
+        bayesianScore(b.points, b.appearances) - bayesianScore(a.points, a.appearances) ||
+        b.winRatePct - a.winRatePct ||
+        b.appearances - a.appearances ||
+        a.primary.localeCompare(b.primary) ||
+        a.secondary.localeCompare(b.secondary),
+    );
 }
 
 function finalizeCountList(map: Map<string, number>): Array<{ key: string; wins: number }> {
@@ -379,6 +459,153 @@ function finalizeCountList(map: Map<string, number>): Array<{ key: string; wins:
     .filter(([, wins]) => wins > 0)
     .map(([key, wins]) => ({ key, wins }))
     .sort((a, b) => b.wins - a.wins || a.key.localeCompare(b.key));
+}
+
+interface DraftJudgeAccumulator {
+  totalJudges: number;
+  tiebreakerCount: number;
+  pairwiseMatches: number;
+  leftWins: number;
+  rightWins: number;
+  longerWins: number;
+  shorterWins: number;
+  tiebreakerPos1Wins: number;
+  tiebreakerPos2Wins: number;
+  tiebreakerPos3Wins: number;
+  angleInstructions: Map<string, string>;
+  angles: Map<string, DraftDimensionRollupBucket>;
+  temperatures: Map<string, DraftDimensionRollupBucket>;
+  models: Map<string, DraftDimensionRollupBucket>;
+  angleByTemperature: Map<string, DraftDimensionRollupBucket>;
+  modelByTemperature: Map<string, DraftDimensionRollupBucket>;
+  modelByAngle: Map<string, DraftDimensionRollupBucket>;
+  headToHeadAngles: Map<string, HeadToHeadRollupBucket>;
+  tiebreakerAngles: Map<string, number>;
+  tiebreakerTemperatures: Map<string, number>;
+  tiebreakerModels: Map<string, number>;
+}
+
+function createDraftJudgeAcc(): DraftJudgeAccumulator {
+  return {
+    totalJudges: 0,
+    tiebreakerCount: 0,
+    pairwiseMatches: 0,
+    leftWins: 0,
+    rightWins: 0,
+    longerWins: 0,
+    shorterWins: 0,
+    tiebreakerPos1Wins: 0,
+    tiebreakerPos2Wins: 0,
+    tiebreakerPos3Wins: 0,
+    angleInstructions: new Map(),
+    angles: new Map(),
+    temperatures: new Map(),
+    models: new Map(),
+    angleByTemperature: new Map(),
+    modelByTemperature: new Map(),
+    modelByAngle: new Map(),
+    headToHeadAngles: new Map(),
+    tiebreakerAngles: new Map(),
+    tiebreakerTemperatures: new Map(),
+    tiebreakerModels: new Map(),
+  };
+}
+
+function mergeDraftJudgeRaw(acc: DraftJudgeAccumulator, dj: Record<string, unknown>): void {
+  acc.totalJudges += asNum(dj.totalJudges);
+  acc.tiebreakerCount += asNum(dj.tiebreakerCount);
+  acc.pairwiseMatches += asNum(dj.pairwiseMatches);
+  acc.leftWins += asNum(dj.leftWins);
+  acc.rightWins += asNum(dj.rightWins);
+  acc.longerWins += asNum(dj.longerWins);
+  acc.shorterWins += asNum(dj.shorterWins);
+  acc.tiebreakerPos1Wins += asNum(dj.tiebreakerPos1Wins);
+  acc.tiebreakerPos2Wins += asNum(dj.tiebreakerPos2Wins);
+  acc.tiebreakerPos3Wins += asNum(dj.tiebreakerPos3Wins);
+
+  if (isRecord(dj.angleInstructions)) {
+    for (const [k, v] of Object.entries(dj.angleInstructions)) {
+      if (typeof v === "string" && v.trim() && !acc.angleInstructions.has(k)) {
+        acc.angleInstructions.set(k, v.trim());
+      }
+    }
+  }
+
+  mergeDimensionMap(acc.angles, dj.angles);
+  mergeDimensionMap(acc.temperatures, dj.temperatures);
+  mergeDimensionMap(acc.models, dj.models);
+  mergeDimensionMap(acc.angleByTemperature, dj.angleByTemperature);
+  mergeDimensionMap(acc.modelByTemperature, dj.modelByTemperature);
+  mergeDimensionMap(acc.modelByAngle, dj.modelByAngle);
+
+  if (isRecord(dj.headToHeadAngles)) {
+    for (const [pairKey, rawPair] of Object.entries(dj.headToHeadAngles)) {
+      if (!isRecord(rawPair)) continue;
+      const pairAcc = acc.headToHeadAngles.get(pairKey) ?? { winsA: 0, matches: 0 };
+      pairAcc.winsA += asNum(rawPair.winsA);
+      pairAcc.matches += asNum(rawPair.matches);
+      acc.headToHeadAngles.set(pairKey, pairAcc);
+    }
+  }
+
+  mergeCountMap(acc.tiebreakerAngles, dj.tiebreakerAngles);
+  mergeCountMap(acc.tiebreakerTemperatures, dj.tiebreakerTemperatures);
+  mergeCountMap(acc.tiebreakerModels, dj.tiebreakerModels);
+}
+
+function finalizeDraftJudgeStats(acc: DraftJudgeAccumulator): DraftJudgeStageStats {
+  const positionTotal = acc.leftWins + acc.rightWins;
+  const lengthTotal = acc.longerWins + acc.shorterWins;
+  const tiebreakerPosTotal =
+    acc.tiebreakerPos1Wins + acc.tiebreakerPos2Wins + acc.tiebreakerPos3Wins;
+
+  const headToHeadAngles: DraftAngleHeadToHeadItem[] = [...acc.headToHeadAngles.entries()]
+    .filter(([, v]) => v.matches > 0)
+    .map(([pairKey, v]) => {
+      const idx = pairKey.indexOf("::");
+      const angleA = idx > 0 ? pairKey.slice(0, idx) : pairKey;
+      const angleB = idx > 0 ? pairKey.slice(idx + 2) : "";
+      return {
+        angleA,
+        angleB,
+        winsA: v.winsA,
+        winsB: Math.max(0, v.matches - v.winsA),
+        matches: v.matches,
+        winRateAPct: safePct(v.winsA, v.matches, 1),
+      };
+    })
+    .sort((a, b) => b.matches - a.matches || a.angleA.localeCompare(b.angleA));
+
+  return {
+    totalJudges: acc.totalJudges,
+    tiebreakerCount: acc.tiebreakerCount,
+    cycleRatePct: safePct(acc.tiebreakerCount, acc.totalJudges, 1),
+    pairwiseMatches: acc.pairwiseMatches,
+    bias: {
+      leftWins: acc.leftWins,
+      rightWins: acc.rightWins,
+      leftWinPct: positionTotal > 0 ? safePct(acc.leftWins, positionTotal, 1) : null,
+      longerWins: acc.longerWins,
+      shorterWins: acc.shorterWins,
+      longerWinPct: lengthTotal > 0 ? safePct(acc.longerWins, lengthTotal, 1) : null,
+      tiebreakerPos1Wins: acc.tiebreakerPos1Wins,
+      tiebreakerPos2Wins: acc.tiebreakerPos2Wins,
+      tiebreakerPos3Wins: acc.tiebreakerPos3Wins,
+      tiebreakerPosTotal,
+    },
+    byAngle: finalizeScoreList(acc.angles, acc.angleInstructions),
+    byTemperature: finalizeScoreList(acc.temperatures),
+    byModel: finalizeScoreList(acc.models),
+    angleByTemperature: finalizePairScoreList(acc.angleByTemperature),
+    modelByTemperature: finalizePairScoreList(acc.modelByTemperature),
+    modelByAngle: finalizePairScoreList(acc.modelByAngle),
+    headToHeadAngles,
+    tiebreaker: {
+      byAngle: finalizeCountList(acc.tiebreakerAngles),
+      byTemperature: finalizeCountList(acc.tiebreakerTemperatures),
+      byModel: finalizeCountList(acc.tiebreakerModels),
+    },
+  };
 }
 
 export interface MergedDetailedStats {
@@ -437,29 +664,8 @@ export function mergeDetailedRollups(
     compositeSum: 0,
   };
   const bundleAcc = { count: 0, truncatedCount: 0 };
-  const draftTemperaturesMap = new Map<string, number>();
-  const draftAnglesMap = new Map<
-    string,
-    { wins: number; instruction: string; byTemperature: Map<string, number> }
-  >();
-  const djAcc = {
-    totalJudges: 0,
-    tiebreakerCount: 0,
-    pairwiseMatches: 0,
-    leftWins: 0,
-    rightWins: 0,
-    longerWins: 0,
-    shorterWins: 0,
-    angles: new Map<string, WinMatchBucket>(),
-    temperatures: new Map<string, WinMatchBucket>(),
-    models: new Map<string, WinMatchBucket>(),
-    modelByTemperature: new Map<string, WinMatchBucket>(),
-    modelByAngle: new Map<string, WinMatchBucket>(),
-    headToHeadAngles: new Map<string, HeadToHeadRollupBucket>(),
-    tiebreakerAngles: new Map<string, number>(),
-    tiebreakerTemperatures: new Map<string, number>(),
-    tiebreakerModels: new Map<string, number>(),
-  };
+  const djAccAll = createDraftJudgeAcc();
+  const djAccByProfile = new Map<string, DraftJudgeAccumulator>();
   const regenAcc = {
     done: 0,
     skipped: 0,
@@ -629,64 +835,11 @@ export function mergeDetailedRollups(
       bundleAcc.truncatedCount += asNum(qRaw.bundle.truncatedCount);
     }
 
-    if (isRecord(qRaw.draftTemperatures)) {
-      for (const [tempKey, cnt] of Object.entries(qRaw.draftTemperatures)) {
-        const val = asNum(cnt);
-        if (val > 0) {
-          draftTemperaturesMap.set(tempKey, (draftTemperaturesMap.get(tempKey) ?? 0) + val);
-        }
-      }
-    }
-
-    if (isRecord(qRaw.draftAngles)) {
-      for (const [angleId, rawAngle] of Object.entries(qRaw.draftAngles)) {
-        if (!isRecord(rawAngle)) continue;
-        const wins = asNum(rawAngle.wins);
-        const instruction = typeof rawAngle.instruction === "string" ? rawAngle.instruction : "";
-        let entry = draftAnglesMap.get(angleId);
-        if (!entry) {
-          entry = { wins: 0, instruction, byTemperature: new Map() };
-          draftAnglesMap.set(angleId, entry);
-        }
-        entry.wins += wins;
-        if (!entry.instruction && instruction) entry.instruction = instruction;
-        if (isRecord(rawAngle.byTemperature)) {
-          for (const [tempKey, cnt] of Object.entries(rawAngle.byTemperature)) {
-            const val = asNum(cnt);
-            if (val > 0) {
-              entry.byTemperature.set(tempKey, (entry.byTemperature.get(tempKey) ?? 0) + val);
-            }
-          }
-        }
-      }
-    }
-
-    if (isRecord(qRaw.draftJudge)) {
-      const dj = qRaw.draftJudge;
-      djAcc.totalJudges += asNum(dj.totalJudges);
-      djAcc.tiebreakerCount += asNum(dj.tiebreakerCount);
-      djAcc.pairwiseMatches += asNum(dj.pairwiseMatches);
-      djAcc.leftWins += asNum(dj.leftWins);
-      djAcc.rightWins += asNum(dj.rightWins);
-      djAcc.longerWins += asNum(dj.longerWins);
-      djAcc.shorterWins += asNum(dj.shorterWins);
-      mergeWinMatchMap(djAcc.angles, dj.angles);
-      mergeWinMatchMap(djAcc.temperatures, dj.temperatures);
-      mergeWinMatchMap(djAcc.models, dj.models);
-      mergeWinMatchMap(djAcc.modelByTemperature, dj.modelByTemperature);
-      mergeWinMatchMap(djAcc.modelByAngle, dj.modelByAngle);
-      if (isRecord(dj.headToHeadAngles)) {
-        for (const [pairKey, rawPair] of Object.entries(dj.headToHeadAngles)) {
-          if (!isRecord(rawPair)) continue;
-          const acc = djAcc.headToHeadAngles.get(pairKey) ?? { winsA: 0, matches: 0 };
-          acc.winsA += asNum(rawPair.winsA);
-          acc.matches += asNum(rawPair.matches);
-          djAcc.headToHeadAngles.set(pairKey, acc);
-        }
-      }
-      mergeCountMap(djAcc.tiebreakerAngles, dj.tiebreakerAngles);
-      mergeCountMap(djAcc.tiebreakerTemperatures, dj.tiebreakerTemperatures);
-      mergeCountMap(djAcc.tiebreakerModels, dj.tiebreakerModels);
+    if (isRecord(qRaw.draftJudge) && asNum(qRaw.draftJudge.totalJudges) > 0) {
+      mergeDraftJudgeRaw(djAccAll, qRaw.draftJudge);
+      const profAcc = djAccByProfile.get(row.modelProfile) ?? createDraftJudgeAcc();
+      mergeDraftJudgeRaw(profAcc, qRaw.draftJudge);
+      djAccByProfile.set(row.modelProfile, profAcc);
     }
 
     if (isRecord(qRaw.regeneration)) {
@@ -977,37 +1130,6 @@ export function mergeDetailedRollups(
       sharePct: safePct(count, totalTopIssuesCount, 1),
     }));
 
-  const totalTemperatureWins = [...draftTemperaturesMap.values()].reduce((s, w) => s + w, 0);
-  const draftTemperatureItems: DraftTemperatureStatItem[] = [...draftTemperaturesMap.entries()]
-    .map(([tempKey, wins]) => {
-      const parsed = Number.parseFloat(tempKey);
-      const temperature = Number.isFinite(parsed) ? parsed : 0;
-      return {
-        temperature,
-        label: `t = ${tempKey}`,
-        wins,
-        winRatePct: safePct(wins, totalTemperatureWins, 1),
-      };
-    })
-    .sort((a, b) => b.wins - a.wins || a.temperature - b.temperature);
-
-  const totalAngleWins = [...draftAnglesMap.values()].reduce((s, a) => s + a.wins, 0);
-  const draftAngleItems: DraftAngleStatItem[] = [...draftAnglesMap.entries()]
-    .map(([angleId, data]) => ({
-      angleId,
-      instruction: data.instruction,
-      wins: data.wins,
-      winRatePct: safePct(data.wins, totalAngleWins, 1),
-      byTemperature: [...data.byTemperature.entries()]
-        .map(([tempKey, wins]) => ({
-          temperature: Number.parseFloat(tempKey),
-          wins,
-        }))
-        .filter((item) => Number.isFinite(item.temperature) && item.wins > 0)
-        .sort((a, b) => b.wins - a.wins || a.temperature - b.temperature),
-    }))
-    .sort((a, b) => b.wins - a.wins);
-
   const profiles: ProfileComparisonRow[] = [...profileMap.entries()]
     .map(([profile, p]) => ({
       profile,
@@ -1052,49 +1174,14 @@ export function mergeDetailedRollups(
     })
     .sort((a, b) => b.lastRunAt.localeCompare(a.lastRunAt));
 
-  const positionTotal = djAcc.leftWins + djAcc.rightWins;
-  const lengthTotal = djAcc.longerWins + djAcc.shorterWins;
-  const headToHeadAngles: DraftAngleHeadToHeadItem[] = [...djAcc.headToHeadAngles.entries()]
-    .filter(([, v]) => v.matches > 0)
-    .map(([pairKey, v]) => {
-      const idx = pairKey.indexOf("::");
-      const angleA = idx > 0 ? pairKey.slice(0, idx) : pairKey;
-      const angleB = idx > 0 ? pairKey.slice(idx + 2) : "";
-      return {
-        angleA,
-        angleB,
-        winsA: v.winsA,
-        winsB: Math.max(0, v.matches - v.winsA),
-        matches: v.matches,
-        winRateAPct: safePct(v.winsA, v.matches, 1),
-      };
-    })
-    .sort((a, b) => b.matches - a.matches || a.angleA.localeCompare(b.angleA));
-
-  const draftJudgeStats: DraftJudgeStageStats = {
-    totalJudges: djAcc.totalJudges,
-    tiebreakerCount: djAcc.tiebreakerCount,
-    cycleRatePct: safePct(djAcc.tiebreakerCount, djAcc.totalJudges, 1),
-    pairwiseMatches: djAcc.pairwiseMatches,
-    bias: {
-      leftWins: djAcc.leftWins,
-      rightWins: djAcc.rightWins,
-      leftWinPct: positionTotal > 0 ? safePct(djAcc.leftWins, positionTotal, 1) : null,
-      longerWins: djAcc.longerWins,
-      shorterWins: djAcc.shorterWins,
-      longerWinPct: lengthTotal > 0 ? safePct(djAcc.longerWins, lengthTotal, 1) : null,
-    },
-    byAngle: finalizeWinMatchList(djAcc.angles),
-    byTemperature: finalizeWinMatchList(djAcc.temperatures),
-    byModel: finalizeWinMatchList(djAcc.models),
-    modelByTemperature: finalizeIntersectionList(djAcc.modelByTemperature),
-    modelByAngle: finalizeIntersectionList(djAcc.modelByAngle),
-    headToHeadAngles,
-    tiebreaker: {
-      byAngle: finalizeCountList(djAcc.tiebreakerAngles),
-      byTemperature: finalizeCountList(djAcc.tiebreakerTemperatures),
-      byModel: finalizeCountList(djAcc.tiebreakerModels),
-    },
+  const djByProfile: Record<string, DraftJudgeStageStats> = {};
+  for (const [profile, acc] of djAccByProfile.entries()) {
+    djByProfile[profile] = finalizeDraftJudgeStats(acc);
+  }
+  const draftJudgeStats: StatsDraftJudgeData = {
+    all: finalizeDraftJudgeStats(djAccAll),
+    byProfile: djByProfile,
+    availableProfiles: [...djAccByProfile.keys()].sort(),
   };
 
   const quality: StatsQualityData = {
@@ -1118,14 +1205,6 @@ export function mergeDetailedRollups(
       avgFinalIssues: synth.runs > 0 ? roundNum(synth.finalIssuesSum / synth.runs, 1) : null,
     },
     topIssues,
-    draftTemperatures: {
-      totalWins: totalTemperatureWins,
-      items: draftTemperatureItems,
-    },
-    draftAngles: {
-      totalWins: totalAngleWins,
-      items: draftAngleItems,
-    },
     draftJudgeStats,
     eval: {
       count: evalAcc.count,

@@ -323,10 +323,8 @@ test("buildDailyRollups builds exact cost triples, splits x2 models, separates p
 
   assert.equal(b.qualityJson.checkers.groundedness.agreedByBothCount, 1);
   assert.equal(b.qualityJson.checkers.groundedness.issuesTotal, 2);
-  assert.equal(b.qualityJson.draftAngles.facts.wins, 1);
-  assert.equal(b.qualityJson.draftAngles.facts.instruction, "Опирайся на проверяемые факты и цифры кейса");
-  assert.equal(b.qualityJson.draftAngles.facts.byTemperature?.["0.9"], 1);
-  assert.equal(b.qualityJson.draftTemperatures?.["0.9"], 1);
+  // Старый формат DraftJudge без 3 попарных шагов Round-Robin пропускается.
+  assert.equal(b.qualityJson.draftJudge?.totalJudges, 0);
   assert.equal(b.promptConfigsJson.aabbcc112233.runs, 3);
   assert.equal(b.promptConfigsJson.aabbcc112233.sampleRunId, "run_zombie_1");
 });
@@ -388,16 +386,8 @@ test("mergeDetailedRollups & mergeSummaryRollups compute exact p50/p95, rework s
   );
   assert.ok(detailed.modelRadar.byProfile.base.length > 0);
   assert.ok(detailed.modelRadar.byProfile.gemini.length > 0);
-  assert.equal(detailed.quality.draftAngles.items[0].winRatePct, 100);
-  assert.equal(detailed.quality.draftTemperatures.totalWins, 3);
-  assert.equal(detailed.quality.draftTemperatures.items[0].temperature, 0.9);
-  assert.equal(detailed.quality.draftTemperatures.items[0].wins, 2);
-  assert.equal(detailed.quality.draftTemperatures.items[1].temperature, 0.75);
-  assert.equal(detailed.quality.draftTemperatures.items[1].wins, 1);
-  assert.deepEqual(detailed.quality.draftAngles.items[0].byTemperature, [
-    { temperature: 0.9, wins: 2 },
-    { temperature: 0.75, wins: 1 },
-  ]);
+  assert.equal(detailed.quality.draftJudgeStats.all.totalJudges, 0);
+  assert.deepEqual(detailed.quality.draftJudgeStats.availableProfiles, []);
 
   const summary = mergeSummaryRollups(rows, "7d");
   assert.equal(summary.totalRuns, 4);
@@ -458,66 +448,172 @@ test("buildDailyRollups учитывает eval.slots (rerank + judge) разд�
   assert.equal(bucket.modelsJson["deepseek/r1"]?.calls, 1);
 });
 
-test("buildDailyRollups & mergeDetailedRollups: Round-Robin DraftJudge (попарные, H2H, bias, тай-брейк step=4)", () => {
+test("buildDailyRollups & mergeDetailedRollups: Round-Robin баллы 2/1/0 и Кондорсе 2/1/1, angle×t, профили, thirdLabel, validation Pass%", () => {
   const runNoCycle = makeGeneratedRun({
     id: "dj_no_cycle",
+    modelProfile: "claudehub",
+    validation: {
+      verdict: "pass",
+      durationMs: 20_000,
+      costs: {},
+      stepErrors: [],
+      checks: [],
+      summary: null,
+    },
     draftJudge: {
       winnerLabel: "1",
       winnerAngleId: "facts",
       winnerInstruction: "Факты",
       drafts: [
-        { label: "1", temperature: 0.7, angleId: "facts", model: "claude-opus-5", textLen: 1200 },
-        { label: "2", temperature: 0.85, angleId: "story", model: "gpt-6-astra", textLen: 900 },
-        { label: "3", temperature: 1.0, angleId: "contrast", model: "claude-sonnet-5-5", textLen: 1000 },
+        { label: "1", temperature: 0.7, angleId: "facts", instruction: "Факты", model: "claude-opus-5", textLen: 1200 },
+        { label: "2", temperature: 0.85, angleId: "story", instruction: "История", model: "gpt-6-astra", textLen: 900 },
+        { label: "3", temperature: 1.0, angleId: "contrast", instruction: "Контраст", model: "claude-sonnet-5-5", textLen: 1000 },
       ],
       steps: [
-        { step: 1, leftLabel: "1", rightLabel: "2", winnerLabel: "1" }, // longer, left
-        { step: 2, leftLabel: "3", rightLabel: "1", winnerLabel: "1" }, // longer, right
-        { step: 3, leftLabel: "2", rightLabel: "3", winnerLabel: "2" }, // shorter, left
+        { step: 1, leftLabel: "1", rightLabel: "2", thirdLabel: null, winnerLabel: "1" }, // longer, left
+        { step: 2, leftLabel: "3", rightLabel: "1", thirdLabel: null, winnerLabel: "1" }, // longer, right
+        { step: 3, leftLabel: "2", rightLabel: "3", thirdLabel: null, winnerLabel: "2" }, // shorter, left
       ],
     },
   });
 
   const runCycle = makeGeneratedRun({
     id: "dj_cycle",
+    modelProfile: "claudehub",
     createdAt: new Date("2026-12-27T10:00:00.000Z"),
+    validation: {
+      verdict: "warn",
+      durationMs: 20_000,
+      costs: {},
+      stepErrors: [],
+      checks: [],
+      summary: null,
+    },
     draftJudge: {
       winnerLabel: "3",
       winnerAngleId: "contrast",
       winnerInstruction: "Контраст",
       drafts: [
-        { label: "1", temperature: 0.7, angleId: "facts", model: "claude-opus-5", textLen: 800 },
-        { label: "2", temperature: 0.85, angleId: "story", model: "gpt-6-astra", textLen: 1000 },
-        { label: "3", temperature: 1.0, angleId: "contrast", model: "claude-sonnet-5-5", textLen: 1100 },
+        { label: "1", temperature: 0.7, angleId: "facts", instruction: "Факты", model: "claude-opus-5", textLen: 800 },
+        { label: "2", temperature: 0.85, angleId: "story", instruction: "История", model: "gpt-6-astra", textLen: 1000 },
+        { label: "3", temperature: 1.0, angleId: "contrast", instruction: "Контраст", model: "claude-sonnet-5-5", textLen: 1100 },
       ],
       steps: [
-        { step: 1, leftLabel: "1", rightLabel: "2", winnerLabel: "1" }, // shorter, left
-        { step: 2, leftLabel: "2", rightLabel: "3", winnerLabel: "2" }, // shorter, left
-        { step: 3, leftLabel: "3", rightLabel: "1", winnerLabel: "3" }, // longer, left
-        { step: 4, leftLabel: "2", rightLabel: "3", winnerLabel: "3" }, // tie-breaker
+        { step: 1, leftLabel: "1", rightLabel: "2", thirdLabel: null, winnerLabel: "1" }, // shorter, left
+        { step: 2, leftLabel: "2", rightLabel: "3", thirdLabel: null, winnerLabel: "2" }, // shorter, left
+        { step: 3, leftLabel: "3", rightLabel: "1", thirdLabel: null, winnerLabel: "3" }, // longer, left
+        { step: 4, leftLabel: "2", rightLabel: "1", thirdLabel: "3", winnerLabel: "3" }, // tie-breaker, pos #3 won
       ],
     },
   });
 
-  const rows = buildDailyRollups([runNoCycle, runCycle]);
+  const runBaseRR = makeGeneratedRun({
+    id: "dj_base_rr",
+    modelProfile: "base",
+    createdAt: new Date("2026-12-27T11:00:00.000Z"),
+    validation: {
+      verdict: "fail",
+      durationMs: 20_000,
+      costs: {},
+      stepErrors: [],
+      checks: [],
+      summary: null,
+    },
+    draftJudge: {
+      winnerLabel: "2",
+      winnerAngleId: "facts",
+      winnerInstruction: "Факты",
+      drafts: [
+        { label: "1", temperature: 0.7, angleId: "story", instruction: "История", model: "deepseek/v4.1", textLen: 900 },
+        { label: "2", temperature: 0.85, angleId: "facts", instruction: "Факты", model: "deepseek/v4.1", textLen: 1000 },
+        { label: "3", temperature: 1.0, angleId: "contrast", instruction: "Контраст", model: "deepseek/v4.1", textLen: 950 },
+      ],
+      steps: [
+        { step: 1, leftLabel: "1", rightLabel: "2", thirdLabel: null, winnerLabel: "2" },
+        { step: 2, leftLabel: "2", rightLabel: "3", thirdLabel: null, winnerLabel: "2" },
+        { step: 3, leftLabel: "1", rightLabel: "3", thirdLabel: null, winnerLabel: "1" },
+      ],
+    },
+  });
+
+  // Старый 2-шаговый прогон должен полностью игнорироваться и не искажать cycleRatePct и баллы.
+  const runLegacy2Steps = makeGeneratedRun({
+    id: "dj_legacy_2steps",
+    modelProfile: "claudehub",
+    createdAt: new Date("2026-12-27T12:00:00.000Z"),
+    draftJudge: {
+      winnerLabel: "1",
+      winnerAngleId: "facts",
+      winnerInstruction: "Факты",
+      drafts: [
+        { label: "1", temperature: 0.75, angleId: "facts", model: "claude-opus-5", textLen: 900 },
+        { label: "2", temperature: 0.9, angleId: "story", model: "gpt-6-astra", textLen: 900 },
+        { label: "3", temperature: 1.05, angleId: "contrast", model: "claude-opus-5", textLen: 900 },
+      ],
+      steps: [
+        { step: 1, leftLabel: "1", rightLabel: "2", thirdLabel: null, winnerLabel: "1" },
+        { step: 2, leftLabel: "1", rightLabel: "3", thirdLabel: null, winnerLabel: "1" },
+      ],
+    },
+  });
+
+  const rows = buildDailyRollups([runNoCycle, runCycle, runBaseRR, runLegacy2Steps]);
   const detailed = mergeDetailedRollups(rows, "7d");
-  const s = detailed.quality.draftJudgeStats;
+  const dj = detailed.quality.draftJudgeStats;
 
-  assert.equal(s.totalJudges, 2);
-  assert.equal(s.tiebreakerCount, 1);
-  assert.equal(s.cycleRatePct, 50);
-  assert.equal(s.pairwiseMatches, 6);
-  assert.equal(s.bias.leftWins, 5);
-  assert.equal(s.bias.rightWins, 1);
-  assert.equal(s.bias.longerWins, 3);
-  assert.equal(s.bias.shorterWins, 3);
+  assert.deepEqual(dj.availableProfiles, ["base", "claudehub"]);
+  assert.equal(dj.all.totalJudges, 3);
+  assert.equal(dj.byProfile.base.totalJudges, 1);
 
-  const factsStat = s.byAngle.find((a) => a.key === "facts")!;
+  const ch = dj.byProfile.claudehub;
+  assert.equal(ch.totalJudges, 2);
+  assert.equal(ch.tiebreakerCount, 1);
+  assert.equal(ch.cycleRatePct, 50);
+  assert.equal(ch.pairwiseMatches, 6);
+  assert.equal(ch.bias.leftWins, 5);
+  assert.equal(ch.bias.rightWins, 1);
+  assert.equal(ch.bias.longerWins, 3);
+  assert.equal(ch.bias.shorterWins, 3);
+  assert.equal(ch.bias.tiebreakerPos1Wins, 0);
+  assert.equal(ch.bias.tiebreakerPos2Wins, 0);
+  assert.equal(ch.bias.tiebreakerPos3Wins, 1);
+  assert.equal(ch.bias.tiebreakerPosTotal, 1);
+
+  // facts в claudehub: 1-е место (2 б., pass) + цикл не-победитель (1 б.) → 3 балла за 2 участия, avg = 1.5
+  const factsStat = ch.byAngle.find((a) => a.key === "facts")!;
   assert.equal(factsStat.wins, 3);
   assert.equal(factsStat.matches, 4);
   assert.equal(factsStat.winRatePct, 75);
+  assert.equal(factsStat.points, 3);
+  assert.equal(factsStat.appearances, 2);
+  assert.equal(factsStat.avgPoints, 1.5);
+  assert.equal(factsStat.first, 1);
+  assert.equal(factsStat.second, 1);
+  assert.equal(factsStat.third, 0);
+  assert.equal(factsStat.zeroPct, 0);
+  assert.equal(factsStat.lowSample, true);
+  assert.equal(factsStat.instruction, "Факты");
+  assert.deepEqual(factsStat.validation, { pass: 1, warn: 0, fail: 0, total: 1, passPct: 100 });
 
-  const h2hContrastFacts = s.headToHeadAngles.find(
+  // contrast в claudehub: 3-е место (0 б.) + цикл победитель (1+1 = 2 б., warn) → 2 балла за 2 участия, third = 1 (50%)
+  const contrastStat = ch.byAngle.find((a) => a.key === "contrast")!;
+  assert.equal(contrastStat.points, 2);
+  assert.equal(contrastStat.first, 1);
+  assert.equal(contrastStat.second, 0);
+  assert.equal(contrastStat.third, 1);
+  assert.equal(contrastStat.zeroPct, 50);
+  assert.deepEqual(contrastStat.validation, { pass: 0, warn: 1, fail: 0, total: 1, passPct: 0 });
+
+  // Связка angle × temperature (facts × 0.7 в claudehub)
+  const facts07 = ch.angleByTemperature.find((p) => p.primary === "facts" && p.secondary === "0.7")!;
+  assert.equal(facts07.points, 3);
+  assert.equal(facts07.appearances, 2);
+  assert.equal(facts07.avgPoints, 1.5);
+  assert.equal(facts07.wins, 3);
+  assert.equal(facts07.matches, 4);
+  assert.equal(facts07.winRatePct, 75);
+
+  const h2hContrastFacts = ch.headToHeadAngles.find(
     (h) => h.angleA === "contrast" && h.angleB === "facts",
   )!;
   assert.equal(h2hContrastFacts.winsA, 1);
@@ -525,11 +621,72 @@ test("buildDailyRollups & mergeDetailedRollups: Round-Robin DraftJudge (попа
   assert.equal(h2hContrastFacts.matches, 2);
   assert.equal(h2hContrastFacts.winRateAPct, 50);
 
-  assert.deepEqual(s.tiebreaker.byAngle, [{ key: "contrast", wins: 1 }]);
-  assert.deepEqual(s.tiebreaker.byModel, [{ key: "claude-sonnet-5-5", wins: 1 }]);
-  assert.deepEqual(s.tiebreaker.byTemperature, [{ key: "1", wins: 1 }]);
+  assert.deepEqual(ch.tiebreaker.byAngle, [{ key: "contrast", wins: 1 }]);
+  assert.deepEqual(ch.tiebreaker.byModel, [{ key: "claude-sonnet-5-5", wins: 1 }]);
+  assert.deepEqual(ch.tiebreaker.byTemperature, [{ key: "1", wins: 1 }]);
 
-  // Обратная совместимость старых полей финальных побед сохраняется.
-  assert.equal(detailed.quality.draftAngles.totalWins, 2);
-  assert.equal(detailed.quality.draftTemperatures.totalWins, 2);
+  // Проверка валидации в профиле base (facts выиграл с fail → passPct = 0)
+  const baseFacts = dj.byProfile.base.byAngle.find((a) => a.key === "facts")!;
+  assert.equal(baseFacts.points, 2);
+  assert.deepEqual(baseFacts.validation, { pass: 0, warn: 0, fail: 1, total: 1, passPct: 0 });
+});
+
+test("mergeDetailedRollups: байесовское сглаживание не даёт случайному 1/1 обогнать стабильного лидера", () => {
+  const makeRR = (id: string, winnerAngle: string, day: number): RawRollupRunInput =>
+    makeGeneratedRun({
+      id,
+      createdAt: new Date(`2026-12-${String(day).padStart(2, "0")}T10:00:00.000Z`),
+      draftJudge: {
+        winnerLabel: "1",
+        winnerAngleId: winnerAngle,
+        winnerInstruction: winnerAngle,
+        drafts: [
+          { label: "1", temperature: 0.7, angleId: winnerAngle, model: "m1", textLen: 1000 },
+          { label: "2", temperature: 0.85, angleId: "mid", model: "m2", textLen: 1000 },
+          { label: "3", temperature: 1.0, angleId: "weak", model: "m3", textLen: 1000 },
+        ],
+        steps: [
+          { step: 1, leftLabel: "1", rightLabel: "2", thirdLabel: null, winnerLabel: "1" },
+          { step: 2, leftLabel: "1", rightLabel: "3", thirdLabel: null, winnerLabel: "1" },
+          { step: 3, leftLabel: "2", rightLabel: "3", thirdLabel: null, winnerLabel: "2" },
+        ],
+      },
+    });
+
+  // "steady": 4 победы подряд (8/4 = 2.00, bayesian = 10/6 = 1.67) + 1 второе место → 9/5 = 1.80, bayesian = 11/7 = 1.57
+  // "lucky": 1 победа из 1 (2/1 = 2.00, bayesian = 4/3 = 1.33)
+  const steadySecond = makeGeneratedRun({
+    id: "r_s5",
+    createdAt: new Date("2026-12-25T10:00:00.000Z"),
+    draftJudge: {
+      winnerLabel: "1",
+      winnerAngleId: "other",
+      winnerInstruction: "other",
+      drafts: [
+        { label: "1", temperature: 0.7, angleId: "other", model: "m1", textLen: 1000 },
+        { label: "2", temperature: 0.85, angleId: "steady", model: "m2", textLen: 1000 },
+        { label: "3", temperature: 1.0, angleId: "weak", model: "m3", textLen: 1000 },
+      ],
+      steps: [
+        { step: 1, leftLabel: "1", rightLabel: "2", thirdLabel: null, winnerLabel: "1" },
+        { step: 2, leftLabel: "1", rightLabel: "3", thirdLabel: null, winnerLabel: "1" },
+        { step: 3, leftLabel: "2", rightLabel: "3", thirdLabel: null, winnerLabel: "2" },
+      ],
+    },
+  });
+
+  const rows = buildDailyRollups([
+    makeRR("r_s1", "steady", 20),
+    makeRR("r_s2", "steady", 21),
+    makeRR("r_s3", "steady", 22),
+    makeRR("r_s4", "steady", 23),
+    steadySecond,
+    makeRR("r_l1", "lucky", 24),
+  ]);
+  const { byAngle } = mergeDetailedRollups(rows, "30d").quality.draftJudgeStats.all;
+  const steadyIdx = byAngle.findIndex((a) => a.key === "steady");
+  const luckyIdx = byAngle.findIndex((a) => a.key === "lucky");
+  assert.ok(steadyIdx < luckyIdx, `steady (${steadyIdx}) должен быть выше lucky (${luckyIdx})`);
+  assert.equal(byAngle[steadyIdx].lowSample, false);
+  assert.equal(byAngle[luckyIdx].lowSample, true);
 });

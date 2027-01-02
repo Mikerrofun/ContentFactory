@@ -1,4 +1,4 @@
-// Версионированный кэш статистики в localStorage (cf.studio.stats.v2, до 12 срезов LRU).
+// Версионированный кэш статистики в localStorage (cf.studio.stats.v3, до 12 срезов LRU).
 // Хранит dashboard и первую страницу реестра (defaultRuns) под единым syncToken;
 // при любой смене syncToken все старые срезы кэша очищаются целиком.
 import type {
@@ -7,8 +7,8 @@ import type {
   StatsRunsPagePayload,
 } from "../model/stats.types";
 
-export const STATS_CACHE_STORAGE_KEY = "cf.studio.stats.v2";
-const CACHE_VERSION = 2;
+export const STATS_CACHE_STORAGE_KEY = "cf.studio.stats.v3";
+const CACHE_VERSION = 3;
 const MAX_CACHE_ENTRIES = 12;
 
 export interface CachedDashboardEntry {
@@ -18,7 +18,7 @@ export interface CachedDashboardEntry {
 }
 
 export interface StatsCacheEnvelope {
-  version: 2;
+  version: 3;
   syncToken: string | null;
   lastSyncedAt: string | null;
   lastFilter?: Partial<StatsFilterState>;

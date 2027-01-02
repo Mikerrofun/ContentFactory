@@ -98,14 +98,14 @@ function makeRunsPage(total = 1): StatsRunsPagePayload {
   };
 }
 
-test("stats-cache v2 stores dashboard + defaultRuns by filterKey, invalidates both on syncToken change, and enforces 12-entry LRU", () => {
+test("stats-cache v3 stores dashboard + defaultRuns by filterKey, invalidates both on syncToken change, and enforces 12-entry LRU", () => {
   const storage = makeMockStorage();
   (globalThis as unknown as { window: { localStorage: ReturnType<typeof makeMockStorage> } }).window = {
     localStorage: storage,
   };
 
   try {
-    assert.equal(STATS_CACHE_STORAGE_KEY, "cf.studio.stats.v2");
+    assert.equal(STATS_CACHE_STORAGE_KEY, "cf.studio.stats.v3");
 
     const f1 = makeFilter({ mode: "cron", period: "7d" });
     const f2 = makeFilter({ mode: "dev", period: "30d", includeCalibration: true });
@@ -146,8 +146,8 @@ test("stats-cache v2 stores dashboard + defaultRuns by filterKey, invalidates bo
       }
     }
     assert.equal(count, 16);
-    const raw = JSON.parse(storage.getItem("cf.studio.stats.v2")!);
-    assert.equal(raw.version, 2);
+    const raw = JSON.parse(storage.getItem("cf.studio.stats.v3")!);
+    assert.equal(raw.version, 3);
     assert.equal(Object.keys(raw.entries).length, 12);
   } finally {
     delete (globalThis as unknown as { window?: unknown }).window;

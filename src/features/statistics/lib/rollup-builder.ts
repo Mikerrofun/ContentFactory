@@ -13,6 +13,7 @@ import { VALIDATION_CHECKERS, type ValidationCheckerId } from "../config/statist
 import type {
   BuiltDailyRollup,
   CheckerRollupBucket,
+  DraftDimensionRollupBucket,
   DraftJudgeStatsRollupBucket,
   ErrorsRollupJson,
   ModelRollupBucket,
@@ -22,7 +23,6 @@ import type {
   RawRollupRunInput,
   StepRollupBucket,
   StepsRollupJson,
-  WinMatchBucket,
 } from "../types/statistics.types";
 import { extractNormalizedIssueCodes, parseUtcDateKey, roundNum, toUtcDateKey } from "./markers";
 
@@ -79,6 +79,21 @@ function createEmptyCheckerBucket(): CheckerRollupBucket {
   };
 }
 
+function createEmptyDimensionBucket(): DraftDimensionRollupBucket {
+  return {
+    wins: 0,
+    matches: 0,
+    points: 0,
+    appearances: 0,
+    first: 0,
+    second: 0,
+    third: 0,
+    valPass: 0,
+    valWarn: 0,
+    valFail: 0,
+  };
+}
+
 function createEmptyDraftJudgeStats(): DraftJudgeStatsRollupBucket {
   return {
     totalJudges: 0,
@@ -88,9 +103,14 @@ function createEmptyDraftJudgeStats(): DraftJudgeStatsRollupBucket {
     rightWins: 0,
     longerWins: 0,
     shorterWins: 0,
+    tiebreakerPos1Wins: 0,
+    tiebreakerPos2Wins: 0,
+    tiebreakerPos3Wins: 0,
+    angleInstructions: {},
     angles: {},
     temperatures: {},
     models: {},
+    angleByTemperature: {},
     modelByTemperature: {},
     modelByAngle: {},
     headToHeadAngles: {},
@@ -100,15 +120,47 @@ function createEmptyDraftJudgeStats(): DraftJudgeStatsRollupBucket {
   };
 }
 
-function addWinMatch(map: Record<string, WinMatchBucket>, key: string, won: boolean): void {
-  const bucket = map[key] ?? (map[key] = { wins: 0, matches: 0 });
+function getDimensionBucket(
+  map: Record<string, DraftDimensionRollupBucket>,
+  key: string,
+): DraftDimensionRollupBucket {
+  return map[key] ?? (map[key] = createEmptyDimensionBucket());
+}
+
+function addWinMatch(map: Record<string, DraftDimensionRollupBucket>, key: string, won: boolean): void {
+  const bucket = getDimensionBucket(map, key);
   bucket.matches += 1;
   if (won) bucket.wins += 1;
+}
+
+function addPlacement(
+  map: Record<string, DraftDimensionRollupBucket>,
+  key: string,
+  placement: {
+    points: number;
+    place: 1 | 2 | 3;
+    verdict: "pass" | "warn" | "fail" | null;
+  },
+): void {
+  const bucket = getDimensionBucket(map, key);
+  bucket.appearances += 1;
+  bucket.points += placement.points;
+  if (placement.place === 1) {
+    bucket.first += 1;
+    if (placement.verdict === "pass") bucket.valPass += 1;
+    else if (placement.verdict === "warn") bucket.valWarn += 1;
+    else if (placement.verdict === "fail") bucket.valFail += 1;
+  } else if (placement.place === 2) {
+    bucket.second += 1;
+  } else {
+    bucket.third += 1;
+  }
 }
 
 interface DraftMeta {
   label: string;
   angleId: string | null;
+  instruction: string;
   temperatureKey: string | null;
   model: string | null;
   textLen: number | null;
@@ -122,6 +174,7 @@ function parseDraftMetaMap(rawDrafts: unknown): Map<string, DraftMeta> {
     const label = item.label.trim();
     if (!label) continue;
     const angleId = typeof item.angleId === "string" && item.angleId.trim() ? item.angleId.trim() : null;
+    const instruction = typeof item.instruction === "string" ? item.instruction.trim() : "";
     const temp =
       typeof item.temperature === "number" && Number.isFinite(item.temperature)
         ? String(roundNum(item.temperature, 2))
@@ -133,59 +186,81 @@ function parseDraftMetaMap(rawDrafts: unknown): Map<string, DraftMeta> {
         : typeof item.text === "string"
           ? item.text.length
           : null;
-    out.set(label, { label, angleId, temperatureKey: temp, model, textLen });
+    out.set(label, { label, angleId, instruction, temperatureKey: temp, model, textLen });
   }
   return out;
 }
 
+// Строго новый формат Round-Robin ×3 (старые 2-шаговые прогоны без 3 попарных шагов пропускаются).
+// Баллы: при [2,1,0] → 1-е место 2 б., 2-е 1 б., 3-е 0 б.; при цикле Кондорсе [1,1,1] → всем по 1 б. + 1 б. победителю шага 4.
 function accumulateDraftJudgeSteps(
   q: QualityRollupJson,
   dj: NonNullable<RawRollupRunInput["draftJudge"]>,
+  validationVerdict: "pass" | "warn" | "fail" | null,
 ): void {
-  const stats = q.draftJudge ?? (q.draftJudge = createEmptyDraftJudgeStats());
-  stats.totalJudges += 1;
   const steps = Array.isArray(dj.steps) ? dj.steps : [];
-  if (steps.length === 0) return;
+  if (steps.length < 3) return;
 
   const byLabel = parseDraftMetaMap(dj.drafts);
+  if (byLabel.size !== 3) return;
 
-  for (const step of steps) {
-    const winLabel = typeof step.winnerLabel === "string" ? step.winnerLabel.trim() : "";
+  const pairwiseSteps = steps.filter((s) => s.step >= 1 && s.step <= 3);
+  if (pairwiseSteps.length !== 3) return;
+
+  const pairWins = new Map<string, number>();
+  for (const label of byLabel.keys()) pairWins.set(label, 0);
+
+  for (const step of pairwiseSteps) {
     const leftLabel = typeof step.leftLabel === "string" ? step.leftLabel.trim() : "";
     const rightLabel = typeof step.rightLabel === "string" ? step.rightLabel.trim() : "";
-    const isTiebreaker = step.step === 4;
+    const winLabel = typeof step.winnerLabel === "string" ? step.winnerLabel.trim() : "";
+    if (!leftLabel || !rightLabel || leftLabel === rightLabel) return;
+    if (!byLabel.has(leftLabel) || !byLabel.has(rightLabel)) return;
+    if (winLabel !== leftLabel && winLabel !== rightLabel) return;
+    pairWins.set(winLabel, (pairWins.get(winLabel) ?? 0) + 1);
+  }
 
-    if (isTiebreaker) {
-      stats.tiebreakerCount += 1;
-      const winnerMeta = winLabel ? byLabel.get(winLabel) : undefined;
-      if (winnerMeta?.angleId) {
-        stats.tiebreakerAngles[winnerMeta.angleId] = (stats.tiebreakerAngles[winnerMeta.angleId] ?? 0) + 1;
-      }
-      if (winnerMeta?.temperatureKey) {
-        stats.tiebreakerTemperatures[winnerMeta.temperatureKey] =
-          (stats.tiebreakerTemperatures[winnerMeta.temperatureKey] ?? 0) + 1;
-      }
-      if (winnerMeta?.model) {
-        stats.tiebreakerModels[winnerMeta.model] = (stats.tiebreakerModels[winnerMeta.model] ?? 0) + 1;
-      }
-      continue;
+  const sortedWins = [...pairWins.entries()].sort((a, b) => b[1] - a[1]);
+  const pattern = sortedWins.map(([, w]) => w).join(",");
+  if (pattern !== "2,1,0" && pattern !== "1,1,1") return;
+
+  const step4 = steps.find((s) => s.step === 4);
+  const placements = new Map<string, { points: number; place: 1 | 2 | 3 }>();
+  let tieWinnerLabel = "";
+
+  if (pattern === "2,1,0") {
+    for (const [label, w] of sortedWins) {
+      if (w === 2) placements.set(label, { points: 2, place: 1 });
+      else if (w === 1) placements.set(label, { points: 1, place: 2 });
+      else placements.set(label, { points: 0, place: 3 });
     }
+  } else {
+    tieWinnerLabel =
+      (step4 && typeof step4.winnerLabel === "string" ? step4.winnerLabel.trim() : "") ||
+      (typeof dj.winnerLabel === "string" ? dj.winnerLabel.trim() : "");
+    if (!tieWinnerLabel || !byLabel.has(tieWinnerLabel)) return;
+    for (const label of byLabel.keys()) {
+      if (label === tieWinnerLabel) placements.set(label, { points: 2, place: 1 });
+      else placements.set(label, { points: 1, place: 2 });
+    }
+  }
+
+  const stats = q.draftJudge ?? (q.draftJudge = createEmptyDraftJudgeStats());
+  stats.totalJudges += 1;
+
+  for (const step of pairwiseSteps) {
+    const leftLabel = step.leftLabel.trim();
+    const rightLabel = step.rightLabel.trim();
+    const winLabel = step.winnerLabel.trim();
 
     stats.pairwiseMatches += 1;
-    if (winLabel && winLabel === leftLabel) stats.leftWins += 1;
-    else if (winLabel && winLabel === rightLabel) stats.rightWins += 1;
+    if (winLabel === leftLabel) stats.leftWins += 1;
+    else stats.rightWins += 1;
 
-    const left = leftLabel ? byLabel.get(leftLabel) : undefined;
-    const right = rightLabel ? byLabel.get(rightLabel) : undefined;
+    const left = byLabel.get(leftLabel)!;
+    const right = byLabel.get(rightLabel)!;
 
-    if (
-      left &&
-      right &&
-      left.textLen !== null &&
-      right.textLen !== null &&
-      left.textLen !== right.textLen &&
-      (winLabel === leftLabel || winLabel === rightLabel)
-    ) {
+    if (left.textLen !== null && right.textLen !== null && left.textLen !== right.textLen) {
       const winnerLen = winLabel === leftLabel ? left.textLen : right.textLen;
       const loserLen = winLabel === leftLabel ? right.textLen : left.textLen;
       if (winnerLen > loserLen) stats.longerWins += 1;
@@ -193,11 +268,13 @@ function accumulateDraftJudgeSteps(
     }
 
     for (const side of [left, right]) {
-      if (!side) continue;
       const won = side.label === winLabel;
       if (side.angleId) addWinMatch(stats.angles, side.angleId, won);
       if (side.temperatureKey) addWinMatch(stats.temperatures, side.temperatureKey, won);
       if (side.model) addWinMatch(stats.models, side.model, won);
+      if (side.angleId && side.temperatureKey) {
+        addWinMatch(stats.angleByTemperature, `${side.angleId}::${side.temperatureKey}`, won);
+      }
       if (side.model && side.temperatureKey) {
         addWinMatch(stats.modelByTemperature, `${side.model}::${side.temperatureKey}`, won);
       }
@@ -206,12 +283,7 @@ function accumulateDraftJudgeSteps(
       }
     }
 
-    if (
-      left?.angleId &&
-      right?.angleId &&
-      left.angleId !== right.angleId &&
-      (winLabel === leftLabel || winLabel === rightLabel)
-    ) {
+    if (left.angleId && right.angleId && left.angleId !== right.angleId) {
       const [angleA, angleB] =
         left.angleId < right.angleId ? [left.angleId, right.angleId] : [right.angleId, left.angleId];
       const h2hKey = `${angleA}::${angleB}`;
@@ -219,6 +291,52 @@ function accumulateDraftJudgeSteps(
       h2h.matches += 1;
       const winnerAngle = winLabel === leftLabel ? left.angleId : right.angleId;
       if (winnerAngle === angleA) h2h.winsA += 1;
+    }
+  }
+
+  for (const [label, meta] of byLabel.entries()) {
+    const pl = placements.get(label)!;
+    const payload = { points: pl.points, place: pl.place, verdict: validationVerdict };
+    if (meta.angleId) {
+      if (meta.instruction && !stats.angleInstructions[meta.angleId]) {
+        stats.angleInstructions[meta.angleId] = meta.instruction;
+      }
+      addPlacement(stats.angles, meta.angleId, payload);
+    }
+    if (meta.temperatureKey) addPlacement(stats.temperatures, meta.temperatureKey, payload);
+    if (meta.model) addPlacement(stats.models, meta.model, payload);
+    if (meta.angleId && meta.temperatureKey) {
+      addPlacement(stats.angleByTemperature, `${meta.angleId}::${meta.temperatureKey}`, payload);
+    }
+    if (meta.model && meta.temperatureKey) {
+      addPlacement(stats.modelByTemperature, `${meta.model}::${meta.temperatureKey}`, payload);
+    }
+    if (meta.model && meta.angleId) {
+      addPlacement(stats.modelByAngle, `${meta.model}::${meta.angleId}`, payload);
+    }
+  }
+
+  if (pattern === "1,1,1") {
+    stats.tiebreakerCount += 1;
+    const winnerMeta = byLabel.get(tieWinnerLabel);
+    if (winnerMeta?.angleId) {
+      stats.tiebreakerAngles[winnerMeta.angleId] = (stats.tiebreakerAngles[winnerMeta.angleId] ?? 0) + 1;
+    }
+    if (winnerMeta?.temperatureKey) {
+      stats.tiebreakerTemperatures[winnerMeta.temperatureKey] =
+        (stats.tiebreakerTemperatures[winnerMeta.temperatureKey] ?? 0) + 1;
+    }
+    if (winnerMeta?.model) {
+      stats.tiebreakerModels[winnerMeta.model] = (stats.tiebreakerModels[winnerMeta.model] ?? 0) + 1;
+    }
+
+    if (step4) {
+      const p1 = typeof step4.leftLabel === "string" ? step4.leftLabel.trim() : "";
+      const p2 = typeof step4.rightLabel === "string" ? step4.rightLabel.trim() : "";
+      const p3 = typeof step4.thirdLabel === "string" ? step4.thirdLabel.trim() : "";
+      if (tieWinnerLabel === p1) stats.tiebreakerPos1Wins += 1;
+      else if (tieWinnerLabel === p2) stats.tiebreakerPos2Wins += 1;
+      else if (p3 && tieWinnerLabel === p3) stats.tiebreakerPos3Wins += 1;
     }
   }
 }
@@ -244,8 +362,6 @@ function createEmptyQualityJson(): QualityRollupJson {
       compositeSum: 0,
     },
     bundle: { count: 0, truncatedCount: 0 },
-    draftAngles: {},
-    draftTemperatures: {},
     draftJudge: createEmptyDraftJudgeStats(),
     regeneration: {
       done: 0,
@@ -519,42 +635,6 @@ function parseSummaryMeta(rawSummary: unknown): {
   };
 }
 
-function resolveWinningDraftMeta(
-  dj: NonNullable<RawRollupRunInput["draftJudge"]>,
-): {
-  angleId: string | null;
-  instruction: string;
-  temperatureKey: string | null;
-} {
-  const drafts = Array.isArray(dj.drafts) ? dj.drafts.filter(isRecord) : [];
-  const winLabel = typeof dj.winnerLabel === "string" ? dj.winnerLabel.trim() : "";
-  const winAngleId = typeof dj.winnerAngleId === "string" ? dj.winnerAngleId.trim() : "";
-
-  const matched =
-    (winLabel ? drafts.find((d) => typeof d.label === "string" && d.label.trim() === winLabel) : undefined) ??
-    (winAngleId ? drafts.find((d) => typeof d.angleId === "string" && d.angleId.trim() === winAngleId) : undefined);
-
-  const angleId =
-    winAngleId ||
-    (matched && typeof matched.angleId === "string" && matched.angleId.trim()
-      ? matched.angleId.trim()
-      : null);
-
-  const instruction =
-    (typeof dj.winnerInstruction === "string" && dj.winnerInstruction.trim()
-      ? dj.winnerInstruction
-      : matched && typeof matched.instruction === "string"
-        ? matched.instruction
-        : "") ?? "";
-
-  const rawTemp = matched && typeof matched.temperature === "number" && Number.isFinite(matched.temperature)
-    ? matched.temperature
-    : null;
-  const temperatureKey = rawTemp !== null ? String(roundNum(rawTemp, 2)) : null;
-
-  return { angleId, instruction, temperatureKey };
-}
-
 export function buildDailyRollups(runs: readonly RawRollupRunInput[]): BuiltDailyRollup[] {
   const buckets = new Map<string, BuiltDailyRollup>();
 
@@ -811,31 +891,10 @@ export function buildDailyRollups(runs: readonly RawRollupRunInput[]): BuiltDail
     }
 
     if (run.draftJudge) {
-      accumulateDraftJudgeSteps(q, run.draftJudge);
-      const { angleId, instruction, temperatureKey } = resolveWinningDraftMeta(run.draftJudge);
-      if (temperatureKey) {
-        const tempBucket = q.draftTemperatures ?? (q.draftTemperatures = {});
-        tempBucket[temperatureKey] = (tempBucket[temperatureKey] ?? 0) + 1;
-      }
-      if (angleId) {
-        const existing = q.draftAngles[angleId];
-        if (existing) {
-          existing.wins += 1;
-          if (!existing.instruction && instruction) {
-            existing.instruction = instruction;
-          }
-          if (temperatureKey) {
-            const byTemp = existing.byTemperature ?? (existing.byTemperature = {});
-            byTemp[temperatureKey] = (byTemp[temperatureKey] ?? 0) + 1;
-          }
-        } else {
-          q.draftAngles[angleId] = {
-            wins: 1,
-            instruction,
-            ...(temperatureKey ? { byTemperature: { [temperatureKey]: 1 } } : {}),
-          };
-        }
-      }
+      const valVerdict = run.validation?.verdict;
+      const normalizedVerdict =
+        valVerdict === "pass" || valVerdict === "warn" || valVerdict === "fail" ? valVerdict : null;
+      accumulateDraftJudgeSteps(q, run.draftJudge, normalizedVerdict);
     }
 
     if (run.regeneration) {

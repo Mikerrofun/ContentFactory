@@ -1,6 +1,6 @@
 ---
 
-**Дата:** 01.01.2027
+**Дата:** 02.01.2027
 **Теги:** #features #calibration #draft-judge #statistics #model-profiles
 
 ---
@@ -46,10 +46,11 @@ CalibrationStatistic
 │   ├── model/from-db.ts                         — сортировка и маппинг JudgeStepView[]
 │   └── ui/blocks/JudgeBlock.tsx                 — сводка счёта, шаги 1–3 и карточка step = 4
 └── Statistics & Studio UI
-    ├── server/sync.ts                           — выборка steps, model и textLen без текстов
-    ├── lib/rollup-builder.ts                    — сборка метрик шагов 1–3 и тай-брейка step = 4
-    ├── lib/rollup-merger.ts                     — аддитивное слияние и расчёт winRate/cycleRate/bias
-    ├── ui/stats/sections/QualitySection.tsx     — сводка 3-го этапа внутри карточки DraftJudge
+    ├── server/sync.ts                           — выборка steps (включая thirdLabel), model и textLen без текстов
+    ├── lib/rollup-builder.ts                    — строгий Round-Robin ×3, баллы 2/1/0 (Кондорсе 2/1/1), связки и Validation Pass%
+    ├── lib/rollup-merger.ts                     — слияние all + byProfile, байесовское ранжирование, winRate/cycleRate/bias
+    ├── ui/stats/sections/DraftJudgeStatsCard.tsx — свитчер профилей, таблицы баллов/мест, теплокарта Угол × t и вкладки связок
+    ├── ui/stats/sections/QualitySection.tsx     — подключение DraftJudgeStatsCard и компактного блока EvalRun
     └── ui/stats/charts/CheckersPairedChart.tsx  — корректная отрисовка agreedByBothPct === null
 ```
 
@@ -259,29 +260,31 @@ export async function runJudgeTiebreakerStep(
 
 #### 4.6. Статистика 3-го этапа `DraftJudge` и `CheckersPairedChart`
 
-В `src/features/statistics/config/statistics.config.ts` версия схемы роллапов поднята до `ROLLUP_SCHEMA_VERSION = 5`, что заставляет `sync.ts` автоматически пересобрать существующие дневные бакеты `StatsDailyRollup` при следующем вызове `updateStatistics()`.
+В `src/features/statistics/config/statistics.config.ts` версия схемы роллапов поднята до `ROLLUP_SCHEMA_VERSION = 6`, что заставляет `sync.ts` автоматически пересобрать существующие дневные бакеты `StatsDailyRollup` при следующем вызове `updateStatistics()`. Новых таблиц и миграций БД для аналитики не требуется — все метрики хранятся в JSON-поле `StatsDailyRollup.qualityJson.draftJudge`.
 
 **Сбор данных (`src/features/statistics/server/sync.ts`):**
-- В `select` по `draftJudge` добавлены `steps` (`orderBy: { step: "asc" }`, поля `step`, `leftLabel`, `rightLabel`, `winnerLabel` — без тяжёлого `justification`).
+- В `select` по `draftJudge` выбираются `steps` (`orderBy: { step: "asc" }`, поля `step`, `leftLabel`, `rightLabel`, `thirdLabel`, `winnerLabel` — без тяжёлого `justification`).
 - Из элементов `drafts` сохраняются метаданные `label`, `temperature`, `angleId`, `instruction`, `model` и вычисляемая до отбрасывания тела длина `textLen`.
 
-**Изменения типов (`src/features/statistics/types/statistics.types.ts`):**
-- `QualityRollupJson` расширен опциональным аддитивным полем `draftJudge?: DraftJudgeStatsRollupBucket` (старые `draftAngles` и `draftTemperatures` сохранены без изменений):
-  - `totalJudges`, `tiebreakerCount`, `pairwiseMatches`;
-  - `leftWins`, `rightWins`, `longerWins`, `shorterWins`;
-  - `angles`, `temperatures`, `models`, `modelByTemperature`, `modelByAngle` (`Record<string, { wins, matches }>`);
-  - `headToHeadAngles` (`Record<"${angleA}::${angleB}", { winsA, matches }>` с канонической сортировкой `angleA < angleB`);
-  - `tiebreakerAngles`, `tiebreakerTemperatures`, `tiebreakerModels`.
-- `StatsQualityData` дополнен полем `draftJudgeStats: DraftJudgeStageStats`, содержащим производные проценты (`cycleRatePct`, `leftWinPct`, `longerWinPct`, `winRatePct`, `winRateAPct`).
+**Балльная модель и строгий фильтр Round-Robin (`rollup-builder.ts`):**
+- `accumulateDraftJudgeSteps()` обрабатывает **строго Round-Robin прогоны** (ровно 3 драфта и 3 попарных шага `step ∈ 1..3` с суммой побед `3`). Старые 2-шаговые прогоны и неполные записи полностью пропускаются, чтобы не искажать `cycleRatePct`, баллы и статистику мест.
+- Начисление баллов и мест:
+  - **`[2, 1, 0]`:** 1-е место (`2` победы) → **2 балла** (`first`), 2-е (`1` победа) → **1 балл** (`second`), 3-е (`0` побед) → **0 баллов** (`third`).
+  - **`[1, 1, 1]` (цикл Кондорсе + шаг 4):** всем трём драфтам по **1 баллу**, а финальному победителю `winnerLabel` шага 4 дополнительно **+1 балл** → итого **2 / 1 / 1** (`first` для победителя, `second` для двоих остальных, `third = 0`).
+- По единому аддитивному бакету `DraftDimensionRollupBucket` (`wins`, `matches`, `points`, `appearances`, `first`, `second`, `third`, `valPass`, `valWarn`, `valFail`) считаются 6 измерений: `angles`, `temperatures`, `models`, `angleByTemperature`, `modelByTemperature`, `modelByAngle`. Вердикт валидации (`pass`/`warn`/`fail`) привязывается к финальному победителю раунда.
+- Дополнительно фиксируются `headToHeadAngles`, `leftWins`/`rightWins`, `longerWins`/`shorterWins`, `tiebreakerPos1Wins`/`tiebreakerPos2Wins`/`tiebreakerPos3Wins` (по фактическому порядку показа `[leftLabel, rightLabel, thirdLabel]` на шаге 4) и счётчики побед в тай-брейке.
 
-**Агрегация и слияние (`rollup-builder.ts`, `rollup-merger.ts`):**
-- `accumulateDraftJudgeSteps()` на каждом прогоне с `draftJudge` увеличивает `totalJudges` и обходит `dj.steps`:
-  - при `step.step === 4` увеличивает `tiebreakerCount` и счётчики победителя тай-брейка по углу/температуре/модели;
-  - на остальных шагах (поддерживаются и исторические 2-шаговые прогоны) обновляет `pairwiseMatches`, position bias (`leftWins`/`rightWins`), length bias (`longerWins`/`shorterWins`, только при `left.textLen !== right.textLen`), попарные `wins/matches` по всем измерениям, пересечения с ключами `${model}::${dimension}` и канонический `headToHeadAngles`.
-- `mergeDetailedRollups()` аддитивно суммирует дневные бакеты `qRaw.draftJudge` и считает проценты через `safePct()`.
+**Слияние по профилям и ранжирование (`rollup-merger.ts`):**
+- `mergeDetailedRollups()` собирает `draftJudgeStats` в формате `{ all, byProfile, availableProfiles }` (как `modelRadar`) для мгновенного переключения профилей (`Все | Base | Gemini | ClaudeHub`) на клиенте.
+- Для каждого элемента считаются `avgPoints` (`0..2`), `scorePct`, `winRatePct`, `zeroPct` (доля `0`-балльных 3-х мест), `validation.passPct` и флаг малой выборки `lowSample` (`appearances < 3`).
+- Сортировка рейтингов использует байесовское сглаживание `(points + 2) / (appearances + 2)` (приор `1.0`, вес `2`), чтобы случайный `1/1 (2.00 б.)` не обгонял стабильного лидера; в UI при этом отображаются точные фактические значения.
 
-**Визуализация (`QualitySection.tsx`, `CheckersPairedChart.tsx`):**
-- В `QualitySection.tsx` внутри существующей карточки `DraftJudge` (при наличии `pairwiseMatches > 0 || tiebreakerCount > 0`) добавлен блок 3-го этапа: три KPI-карточки (циклы `1:1:1`, позиция `left / right`, длина `longer / shorter`), наборы плашек попарных винрейтов по углам, температурам и моделям, а также таблица `headToHeadAngles` (до 8 пар).
+**Визуализация (`DraftJudgeStatsCard.tsx`, `QualitySection.tsx`, `CheckersPairedChart.tsx`):**
+- Устаревшие дублирующие блоки «только финальные победы» (`draftAngles` / `draftTemperatures`) заменены единой полноширинной карточкой `DraftJudgeStatsCard.tsx`:
+  - свитчер профилей `Все профили | Base | Gemini | ClaudeHub`;
+  - 4 KPI-карточки (турниры, циклы Кондорсе, position bias `L/R` + шаг 4 `#1/#2/#3`, length bias);
+  - таблицы баллов, мест (`1 / 2 / 3`, `0 б.%`), попарного `Win%` и `Validation Pass%` по температурам, моделям и углам;
+  - блок пересечений с вкладками: теплокарта **`Угол × t`** (с топом лучших и проигрывающих связок), **`Модель × t`**, **`Модель × Угол`**, **`Head-to-Head углов`** и **`Тай-брейк (шаг 4)`**.
 - В `CheckersPairedChart.tsx` вместо `agreedVal: c.agreedByBothPct ?? 0` передаётся исходное `c.agreedByBothPct`:
 
 ```tsx
@@ -361,9 +364,9 @@ QualitySection
 - **Сбой одного из параллельных шагов `1..3`:** если любой из 3 попарных вызовов не получил валидный JSON после `RETRY_DEFAULTS.validateAttempts` попыток, `Promise.all` отклоняется и весь шаг `judge` завершается ошибкой (накопленная стоимость попавших в `trackCost` попыток фиксируется в `catch` `runGeneration()`).
 - **Невалидный ответ тай-брейка (`step = 4`):** метка вне набора трёх драфтов, лишние слова (`"Драфт 2"`, `"2 > 1"`) или битый JSON отклоняются `resolveWinner3()` с передачей `lastError` в следующее `user`-сообщение до `RETRY_DEFAULTS.validateAttempts` попыток, затем пробрасывается ошибка `"judge: не удалось получить валидный вердикт тай-брейка"`.
 - **Отсутствие `usage.cost` и `usage` в ответах прокси:** `resolveProfileCost()` считает цену по `pricing` из `CLAUDEHUB_MODELS_DEF`, если пришли токены `usage`, и возвращает `undefined`, если нет ни `usage.cost > 0`, ни пары `pricing + usage`.
-- **Обратная совместимость старых данных в статистике:**
-  - исторические 2-шаговые прогоны `DraftJudge` корректно суммируются в попарных метриках (все их шаги имеют `step <= 3`);
+- **Фильтрация устаревших данных в статистике `DraftJudge`:**
+  - исторические 2-шаговые прогоны `DraftJudge` (менее 3 попарных шагов или неполный набор из 3 драфтов) полностью пропускаются в `accumulateDraftJudgeSteps()`, чтобы не искажать `cycleRatePct`, баллы и статистику мест;
   - роллапы без поля `draftJudge` безопасно читаются мерджером через `isRecord(qRaw.draftJudge)`, возвращая нулевые счётчики и `null` для `leftWinPct`/`longerWinPct` без `NaN`;
   - драфты без `textLen` (например, если `text` не строка) или пары с равной длиной исключаются из расчёта `longerWins`/`shorterWins`.
 - **Различие `agreedByBothPct === null` и `0`:** `null` (0 находок) в `CheckersPairedChart` не рисует бар и помечается как «единогласно чисто», тогда как `0` при `issuesTotal > 0` остаётся нулевым значением расхождения моделей.
-- **Смена `ROLLUP_SCHEMA_VERSION = 5`:** пересборка существующих `StatsDailyRollup` происходит лениво при первом вызове `updateStatistics()` (или ручном `npm run stats:rebuild`); при `quality.draftAngles` / `draftTemperatures` старый контракт сохранён.
+- **Смена `ROLLUP_SCHEMA_VERSION = 6`:** пересборка существующих `StatsDailyRollup` происходит лениво при первом вызове `updateStatistics()` (или ручном `npm run stats:rebuild`).

@@ -157,6 +157,7 @@ async function fetchTerminalRunsForRollup(dirtyDateKeys: string[] | null): Promi
                   step: true,
                   leftLabel: true,
                   rightLabel: true,
+                  thirdLabel: true,
                   winnerLabel: true,
                 },
               },
@@ -247,6 +248,7 @@ async function fetchTerminalRunsForRollup(dirtyDateKeys: string[] | null): Promi
             step: s.step,
             leftLabel: s.leftLabel,
             rightLabel: s.rightLabel,
+            thirdLabel: s.thirdLabel ?? null,
             winnerLabel: s.winnerLabel,
           })),
         }
