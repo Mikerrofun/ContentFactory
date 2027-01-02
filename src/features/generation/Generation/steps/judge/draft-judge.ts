@@ -1,7 +1,8 @@
 // G4. DraftJudge: создаёт запись DraftJudge (FK GeneratedPost) + 3 драфта в JSON.
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/db/prisma";
 import type { Draft } from "../../types/generation-flow.types";
-import type { JudgeDeps } from "./types";
+import type { JudgeDeps, WinnerProblemsSummary } from "./types";
 
 export type DraftJudgeClient = Pick<typeof prisma, "draftJudge">;
 
@@ -18,7 +19,7 @@ export async function createDraftJudge(
     data: {
       generatedPostId: meta.generatedPostId,
       promptFileVersion: meta.promptFileVersion,
-      drafts: meta.drafts as unknown as import("@/generated/prisma/client").Prisma.InputJsonValue,
+      drafts: meta.drafts as unknown as Prisma.InputJsonValue,
       winnerLabel: "",
     },
     select: { id: true },
@@ -52,7 +53,11 @@ export async function saveJudgeStep(
 export async function setDraftJudgeWinner(
   draftJudgeId: string,
   winnerLabel: string,
-  meta?: { winnerAngleId?: string | null; winnerInstruction?: string | null },
+  meta?: {
+    winnerAngleId?: string | null;
+    winnerInstruction?: string | null;
+    winnerProblemsSummary?: WinnerProblemsSummary | null;
+  },
   deps: DraftJudgeDeps = {},
 ): Promise<void> {
   const client = deps.client ?? prisma;
@@ -62,6 +67,14 @@ export async function setDraftJudgeWinner(
       winnerLabel,
       ...(meta?.winnerAngleId !== undefined ? { winnerAngleId: meta.winnerAngleId } : {}),
       ...(meta?.winnerInstruction !== undefined ? { winnerInstruction: meta.winnerInstruction } : {}),
+      ...(meta?.winnerProblemsSummary !== undefined
+        ? {
+            WinnerProblemsSummury:
+              meta.winnerProblemsSummary === null
+                ? Prisma.JsonNull
+                : (meta.winnerProblemsSummary as unknown as Prisma.InputJsonValue),
+          }
+        : {}),
     },
   });
 }

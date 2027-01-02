@@ -933,3 +933,109 @@ test("runPipeline: интеграция regeneration — финал получа
   assert.equal(failEvt.status, "failed");
   assert.match(failEvt.error ?? "", /не засижен/);
 });
+
+test("WinnerProblemsSummury в Regeneration: обратная совместимость, порядок секций и неприкосновенные инварианты", async () => {
+  const judgeSummary = {
+    specific: [
+      {
+        where: "P2",
+        quote: "масштабировании каждого шага",
+        category: "phrasing" as const,
+        issue: "Сделать формулировку проще и живее.",
+      },
+    ],
+    general_notes: ["Текст местами суховат, добавить воздуха в стыках."],
+  };
+
+  // 1. При null блок судьи не добавляется вообще.
+  const withoutJudge = prepareRegenerationInput({
+    pillar: "PROOF",
+    topic: "тема",
+    oldText: SAMPLE_POST,
+    verdict: "warn",
+    issues: [makeIssue({ severity: "low", agreedByBoth: false })],
+    bundleContext: SAMPLE_BUNDLE,
+    bestExamples: BEST_EXAMPLES,
+    winnerProblemsSummary: null,
+  });
+  assert.deepEqual(withoutJudge.judgeSpecificNotes, []);
+  assert.deepEqual(withoutJudge.judgeGeneralNotes, []);
+  const msgsWithout = buildRegenerationMessages(withoutJudge, "SYS", "GUARD");
+  assert.equal(msgsWithout[1].content.includes("WinnerProblemsSummury"), false);
+  assert.equal(msgsWithout[1].content.includes("J1"), false);
+
+  // 2. При наличии specific и general_notes блок идёт строго после «Замечания валидации» и до «Примеры живости речи».
+  const withJudge = prepareRegenerationInput({
+    pillar: "PROOF",
+    topic: "тема",
+    oldText: SAMPLE_POST,
+    verdict: "warn",
+    issues: [makeIssue({ checkers: ["voice_tone"], severity: "low", agreedByBoth: false })],
+    bundleContext: SAMPLE_BUNDLE,
+    bestExamples: BEST_EXAMPLES,
+    winnerProblemsSummary: judgeSummary,
+  });
+  assert.equal(withJudge.mode, "surgical", "заметки судьи не должны переводить surgical в deep");
+  assert.equal(withJudge.hasGroundednessIssues, false, "заметки судьи не должны включать Number-Lock для groundedness");
+  assert.equal(withJudge.issues.length, 1, "J1..Jn не должны попадать в issues валидации");
+  assert.equal(withJudge.judgeSpecificNotes.length, 1);
+  assert.equal(withJudge.judgeSpecificNotes[0].id, "J1");
+
+  const msgsWith = buildRegenerationMessages(withJudge, "SYS", "GUARD");
+  const userWith = msgsWith[1].content;
+  const idxVal = userWith.indexOf("## Замечания валидации");
+  const idxJudge = userWith.indexOf("## Заметки судьи по победителю");
+  const idxBest = userWith.indexOf("## Примеры живости речи");
+  assert.ok(idxVal > 0 && idxJudge > idxVal && idxBest > idxJudge, "блок судьи должен идти между валидацией и BEST-эталонами");
+  assert.ok(userWith.includes("### Конкретные места (J1..Jn)"));
+  assert.ok(userWith.includes('"id": "J1"'));
+  assert.ok(userWith.includes("### Общие замечания и напутствия"));
+  assert.ok(userWith.includes("Текст местами суховат"));
+
+  // 3. Не влияет на requiresEdit и expectedIssues (J1 не требуется в <fixes>).
+  const guardUnchanged = checkRegenerationGuards({
+    oldText: SAMPLE_POST,
+    regeneratedText: SAMPLE_POST,
+    issues: withJudge.issues,
+    hasGroundednessIssues: withJudge.hasGroundednessIssues,
+    factContext: withJudge.contextText,
+    contextKind: withJudge.contextKind,
+  });
+  assert.equal(guardUnchanged.ok, true, "наличие J1/general_notes не должно триггерить requiresEdit");
+
+  const parsedNoJ1 = parseRegenerationOutput(
+    `<fixes>[{"id":"F1","action":"kept_low","note":"ок"}]</fixes><regenerated_post>${SAMPLE_POST}</regenerated_post>`,
+    withJudge.issues,
+  );
+  assert.equal(parsedNoJ1.ok, true, "parseRegenerationOutput не должен требовать J1 в <fixes>");
+
+  // 4. При issues.length === 0 и непустом WinnerProblemsSummury всё равно skipped без LLM и без запроса в БД.
+  let llmCalls = 0;
+  let loaderCalls = 0;
+  const skipped = await runRegeneration(
+    {
+      pipelineRunId: "run-skip-judge",
+      generatedPostId: "post-skip-judge",
+      pillar: "PROOF",
+      topic: "тема",
+      oldText: SAMPLE_POST,
+      verdict: "pass",
+      summary: makeSummary([]),
+      winnerProblemsSummary: judgeSummary,
+    },
+    {
+      loadWinnerProblemsSummary: async () => {
+        loaderCalls += 1;
+        return judgeSummary;
+      },
+      persistRegenerationRun: async () => "reg-skip",
+      chat: async () => {
+        llmCalls += 1;
+        return { text: "", model: "m", fallback: false, cost: 0.1 };
+      },
+    },
+  );
+  assert.equal(skipped.status, "skipped");
+  assert.equal(llmCalls, 0);
+  assert.equal(loaderCalls, 0);
+});

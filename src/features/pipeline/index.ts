@@ -306,6 +306,7 @@ async function executePipeline(pillar: Pillar, deps: PipelineDeps, anchorOverrid
         regeneration = await doRegeneration(
           {
             pipelineRunId: runId,
+            generatedPostId: gen.generatedPostId,
             pillar,
             topic: topic ?? null,
             oldText: gen.body,

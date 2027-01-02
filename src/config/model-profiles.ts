@@ -7,6 +7,7 @@ export type ModelCase =
   | "chunking"
   | "retrieve"
   | "generation"
+  | "judge_summary"
   | "drafts"
   | "cleaner"
   | "title"
@@ -30,6 +31,7 @@ export const MODEL_CASES: readonly ModelCase[] = [
   "chunking",
   "retrieve",
   "generation",
+  "judge_summary",
   "drafts",
   "cleaner",
   "title",
@@ -166,6 +168,7 @@ const BASE_CASES: Record<ModelCase, ProfileCaseChain> = {
   chunking: { models: [DS_1017, MISTRAL_NANO] },
   retrieve: { models: [DS_1214, MISTRAL_NANO] },
   generation: { models: [MISTRAL_NANO, DS_1214, DS_1017] },
+  judge_summary: { models: [DS_1017, MISTRAL_NANO, DS_1214] },
   drafts: { models: [DS_1214, DS_1017, MISTRAL_NANO] },
   cleaner: { models: [DS_1017, GLM, DS_1214] },
   title: { models: [DS_1214, DS_1017, MISTRAL_NANO] },
@@ -200,6 +203,7 @@ const GEMINI_MODELS: Record<string, ModelDefinition> = {
 // Профиль уводит только эти кейсы; остальные (retrieve, cleaner, judge, чекеры и т.д.) — Base.
 const GEMINI_CASES: Partial<Record<ModelCase, ProfileCaseChain>> = {
   drafts: { models: GEMINI_CHAIN },
+  judge_summary: { models: ["gemini-helium", "gemini-3.8-flash"] },
   analyst: { models: GEMINI_CHAIN },
   synthesizer: { models: GEMINI_CHAIN },
   regenerator: { models: GEMINI_CHAIN },
@@ -255,6 +259,7 @@ const CLAUDEHUB_CASES: Partial<Record<ModelCase, ProfileCaseChain>> = {
     },
   },
   generation: { models: [KIMI, ASTRA, OPUS] },
+  judge_summary: { models: [DS_FLASH_1017, QWEN_MAX, ASTRA] },
   title: { models: [ASTRA, DS_FLASH_1017, OPUS] },
   analyst: { models: [ASTRA, OPUS, KIMI] },
   groundedness: { models: [ASTRA, OPUS, KIMI] },

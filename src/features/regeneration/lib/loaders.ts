@@ -5,8 +5,9 @@ import { getCachedMarkerRules, getGenerationFile } from "@/shared/lib/prompt-cac
 import { loadGuardrails } from "@/features/validation/Validation/steps/checkers/compliance/input";
 import { BODY_MARKER_RE } from "@/scripts/chunking/best/config";
 import { buildMarkerRules, type MarkerRule } from "@/scripts/chunking/lib/markers/regex-markers";
+import { normalizeWinnerProblemsSummary } from "@/features/generation/Generation/steps/judge/winner-summary";
 import { REGENERATION_PROMPT_FILE, REGENERATOR_BEST_EXAMPLE_IDS } from "../config/regeneration.config";
-import type { BestExample } from "../types/regeneration.types";
+import type { BestExample, WinnerProblemsSummary } from "../types/regeneration.types";
 
 export { loadGuardrails };
 
@@ -69,4 +70,17 @@ export async function loadRegenerationMarkerRules(): Promise<MarkerRule[]> {
     const dicts = await loadMarkerDictsFromDb();
     return buildMarkerRules(dicts);
   });
+}
+
+export async function loadWinnerProblemsSummary(
+  generatedPostId: string,
+): Promise<WinnerProblemsSummary | null> {
+  const row = await prisma.draftJudge.findUnique({
+    where: { generatedPostId },
+    select: { WinnerProblemsSummury: true },
+  });
+  const normalized = normalizeWinnerProblemsSummary(row?.WinnerProblemsSummury);
+  if (!normalized) return null;
+  if (normalized.specific.length === 0 && normalized.general_notes.length === 0) return null;
+  return normalized;
 }

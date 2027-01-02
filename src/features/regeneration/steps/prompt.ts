@@ -70,6 +70,28 @@ export function buildRegenerationMessages(
     JSON.stringify(issuesPayload, null, 2),
   );
 
+  if (prepared.judgeSpecificNotes.length > 0 || prepared.judgeGeneralNotes.length > 0) {
+    parts.push(
+      "",
+      "## Заметки судьи по победителю (WinnerProblemsSummury — минимальный приоритет, ниже voice_tone)",
+      "Судья оценивал драфт без бандла фактов: менять факты, цифры, даты и условия по этим заметкам запрещено.",
+    );
+    if (prepared.judgeSpecificNotes.length > 0) {
+      parts.push(
+        "",
+        "### Конкретные места (J1..Jn)",
+        JSON.stringify(prepared.judgeSpecificNotes, null, 2),
+      );
+    }
+    if (prepared.judgeGeneralNotes.length > 0) {
+      parts.push(
+        "",
+        "### Общие замечания и напутствия",
+        ...prepared.judgeGeneralNotes.map((note) => `- ${note}`),
+      );
+    }
+  }
+
   if (prepared.bestExamples.length > 0) {
     parts.push(
       "",

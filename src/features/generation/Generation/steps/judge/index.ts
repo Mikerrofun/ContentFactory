@@ -5,11 +5,19 @@ import {
   JUDGE_BASE_PROMPT_FILE,
   JUDGE_RULES_FILE,
   JUDGE_TIEBREAKER_PROMPT_FILE,
+  JUDGE_WINNER_SUMMARY_PROMPT_FILE,
 } from "../../config/generation.config";
 import type { Draft } from "../../types/generation-flow.types";
 import { createDraftJudge, saveJudgeStep, setDraftJudgeWinner } from "./draft-judge";
 import { runJudgeStep, runJudgeTiebreakerStep } from "./step";
-import type { JudgeDeps, JudgeResult, JudgeStepInput, JudgeStepRecord } from "./types";
+import { selectWinnerSteps, summarizeWinnerProblems } from "./winner-summary";
+import type {
+  JudgeDeps,
+  JudgeResult,
+  JudgeStepInput,
+  JudgeStepRecord,
+  WinnerSummaryResult,
+} from "./types";
 
 async function loadRules(): Promise<{ rules: string; version: string }> {
   const row = await getGenerationFile(JUDGE_RULES_FILE);
@@ -26,6 +34,12 @@ async function loadBasePrompt(): Promise<string> {
 async function loadTiebreakerPrompt(): Promise<string> {
   const row = await getGenerationFile(JUDGE_TIEBREAKER_PROMPT_FILE);
   if (!row) throw new Error(`Промпт-файл ${JUDGE_TIEBREAKER_PROMPT_FILE} не найден в БД`);
+  return row.text;
+}
+
+async function loadSummaryPrompt(): Promise<string> {
+  const row = await getGenerationFile(JUDGE_WINNER_SUMMARY_PROMPT_FILE);
+  if (!row) throw new Error(`Промпт-файл ${JUDGE_WINNER_SUMMARY_PROMPT_FILE} не найден в БД`);
   return row.text;
 }
 
@@ -92,6 +106,7 @@ export async function judgeDrafts(
   const load = deps.loadRules ?? loadRules;
   const loadBase = deps.loadBasePrompt ?? loadBasePrompt;
   const loadTiebreaker = deps.loadTiebreakerPrompt ?? loadTiebreakerPrompt;
+  const loadSummary = deps.loadSummaryPrompt ?? loadSummaryPrompt;
   const [{ rules, version }, basePrompt] = await Promise.all([load(), loadBase()]);
 
   const pairs = buildRoundRobinPairs(drafts);
@@ -157,16 +172,89 @@ export async function judgeDrafts(
     throw new Error(`judge: неожиданное распределение побед Round-Robin (${pattern})`);
   }
 
+  let summaryOutcome: WinnerSummaryResult | null = null;
+  if (deps.chatSummary) {
+    const winnerSteps = selectWinnerSteps(steps, winnerLabel);
+    if (winnerSteps.length === 0) {
+      summaryOutcome = {
+        summary: null,
+        cost: 0,
+        goodCost: 0,
+        model: null,
+        fallback: false,
+        attempts: 0,
+        error: null,
+      };
+    } else {
+      let summaryPrompt: string | null = null;
+      let loadError: string | null = null;
+      try {
+        summaryPrompt = await loadSummary();
+      } catch (err) {
+        loadError = (err as Error).message;
+      }
+      if (summaryPrompt && summaryPrompt.trim().length > 0) {
+        summaryOutcome = await summarizeWinnerProblems({
+          winnerLabel,
+          steps: winnerSteps,
+          summaryPrompt,
+          chat: deps.chatSummary,
+        });
+      } else {
+        summaryOutcome = {
+          summary: null,
+          cost: 0,
+          goodCost: 0,
+          model: null,
+          fallback: false,
+          attempts: 0,
+          error: loadError ?? `Промпт-файл ${JUDGE_WINNER_SUMMARY_PROMPT_FILE} пуст или не найден в БД`,
+        };
+      }
+    }
+  }
+
   const winner = byLabel(winnerLabel);
-  await setWinner(draftJudgeId, winner.label, {
-    winnerAngleId: winner.angleId,
-    winnerInstruction: winner.instruction,
-  });
+  if (summaryOutcome && !deps.saveWinnerSummary) {
+    await setWinner(draftJudgeId, winner.label, {
+      winnerAngleId: winner.angleId,
+      winnerInstruction: winner.instruction,
+      winnerProblemsSummary: summaryOutcome.summary,
+    });
+  } else {
+    await setWinner(draftJudgeId, winner.label, {
+      winnerAngleId: winner.angleId,
+      winnerInstruction: winner.instruction,
+    });
+    if (summaryOutcome && deps.saveWinnerSummary) {
+      await deps.saveWinnerSummary(draftJudgeId, summaryOutcome.summary);
+    }
+  }
 
   const cost = steps.reduce((sum, s) => sum + (s.cost ?? 0), 0);
   const goodCost = steps.reduce((sum, s) => sum + (s.goodCost ?? s.cost ?? 0), 0);
   const attempts = steps.reduce((sum, s) => sum + (s.attempts ?? 1), 0);
   const fallback = steps.some((s) => Boolean(s.fallback));
   const model = [...steps].reverse().find((s) => s.model)?.model ?? null;
-  return { winner, steps, promptFileVersion: version, cost, goodCost, model, fallback, attempts };
+  return {
+    winner,
+    steps,
+    promptFileVersion: version,
+    cost,
+    goodCost,
+    model,
+    fallback,
+    attempts,
+    ...(summaryOutcome
+      ? {
+          winnerProblemsSummary: summaryOutcome.summary,
+          summaryCost: summaryOutcome.cost,
+          summaryGoodCost: summaryOutcome.goodCost,
+          summaryModel: summaryOutcome.model,
+          summaryFallback: summaryOutcome.fallback,
+          summaryAttempts: summaryOutcome.attempts,
+          summaryError: summaryOutcome.error,
+        }
+      : {}),
+  };
 }

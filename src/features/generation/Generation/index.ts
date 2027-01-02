@@ -13,6 +13,7 @@ import {
   DRAFTS_MAX_TOKENS,
   GEN_RUN_TIMEOUT_MS,
   JUDGE_MAX_TOKENS,
+  JUDGE_SUMMARY_MAX_TOKENS,
   STEP_TIMEOUTS,
 } from "./config/generation.config";
 import type { ChatFn } from "../BodyGeneration/lib/chat-types";
@@ -119,7 +120,6 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
     ((id, c, ctx, anchor, assembledPrompt) =>
       cleanPrompt(id, c, ctx, assembledPrompt !== undefined ? { assembledPrompt } : {}, anchor));
   const doDrafts = deps.generateDrafts ?? generateDrafts;
-  const doJudge = deps.judge ?? ((drafts, c) => judgeDrafts(flow.generatedPostId!, drafts, c));
   const saveResult = deps.saveResult ?? saveGenerationResult;
 
   flow.assembledPrompt = await doAssemble(genInput);
@@ -327,22 +327,60 @@ export async function runGeneration(input: RunGenerationInput, deps: GenerationD
         if (r.fallback) judgeFallback = true;
         return r;
       };
-      return doJudge(flow.drafts!, trackedJudge);
+      if (deps.judge) {
+        return deps.judge(flow.drafts!, trackedJudge);
+      }
+      const baseJudgeSummary: ChatFn =
+        deps.chatJudgeSummary ??
+        ((m) =>
+          chatWithFallback(m, {
+            case: "judge_summary",
+            temperature: 0,
+            signal: sig,
+            maxTokens: JUDGE_SUMMARY_MAX_TOKENS,
+            responseFormat: { type: "json_object" },
+            onCost: trackCost("judge"),
+          }));
+      const trackedJudgeSummary: ChatFn = async (m) => {
+        const r = await baseJudgeSummary(m);
+        if (deps.chatJudgeSummary) trackCost("judge")(r.cost ?? 0);
+        return r;
+      };
+      return judgeDrafts(flow.generatedPostId!, flow.drafts!, trackedJudge, {
+        chatSummary: trackedJudgeSummary,
+      });
     });
     flow.winner = judged.winner;
     await writePrompts(flow.generatedPostId!, { status: "judged" });
 
+    // Сбой суммаризатора — non-fatal: шаг judge и пайплайн продолжают работу,
+    // а его расход попадает в wastedCost, не обнуляя goodCost попарных шагов.
+    if (judged.summaryError) {
+      deps.onStepError?.(
+        createStepError({
+          step: "judge",
+          message: `judge summary: ${judged.summaryError}`,
+          fatal: false,
+          attempts: judged.summaryAttempts,
+          model: judged.summaryModel ?? null,
+        }),
+      );
+    }
+
     // max: tracked видит невалидные попытки, judged.cost страхует DI-judge без chat-вызовов.
-    const judgeTotalCost = Math.max(partialCosts.judge ?? 0, judged.cost);
-    const judgeGoodCost = judged.goodCost ?? judged.cost;
+    const pairwiseGoodCost = judged.goodCost ?? judged.cost;
+    const summaryTotalCost = judged.summaryCost ?? 0;
+    const summaryGoodCost = judged.summaryGoodCost ?? 0;
+    const judgeTotalCost = Math.max(partialCosts.judge ?? 0, judged.cost + summaryTotalCost);
+    const judgeGoodCost = pairwiseGoodCost + summaryGoodCost;
     await recordCostOnce(
       "judge",
       buildStepCostEntry({
         totalCost: judgeTotalCost,
         goodCost: judgeGoodCost,
         model: judged.model ?? judgeModel,
-        fallback: judged.fallback ?? judgeFallback,
-        attempts: judged.attempts ?? judgeAttempts,
+        fallback: Boolean(judged.fallback ?? judgeFallback) || Boolean(judged.summaryFallback),
+        attempts: (judged.attempts ?? judgeAttempts) + (judged.summaryAttempts ?? 0),
         durationMs: Date.now() - judgeStartedAt,
       }),
     );

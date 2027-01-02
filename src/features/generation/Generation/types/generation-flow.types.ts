@@ -9,7 +9,7 @@ import type {
   PromptSection,
 } from "../../BodyGeneration/types/generation.types";
 import type { CleanerResult, EvalContext } from "../steps/cleaner/types";
-import type { JudgeStepRecord } from "../steps/judge/types";
+import type { JudgeResult } from "../steps/judge/types";
 import type { ChatTempFn } from "../steps/multi/types";
 import type { CostStep, PipelineObserver } from "@/features/pipeline/events";
 import type { StepCostEntry } from "@/shared/lib/costs";
@@ -78,6 +78,7 @@ export interface GenerationDeps {
   chatTemp?: ChatTempFn;
 
   chatCleaner?: ChatFn;
+  chatJudgeSummary?: ChatFn;
 
   signal?: AbortSignal;
   onEvent?: PipelineObserver;
@@ -104,16 +105,7 @@ export interface GenerationDeps {
   judge?: (
     drafts: Draft[],
     chat: ChatFn,
-  ) => Promise<{
-    winner: Draft;
-    steps: JudgeStepRecord[];
-    promptFileVersion: string;
-    cost: number;
-    goodCost?: number;
-    model?: string | null;
-    fallback?: boolean;
-    attempts?: number;
-  }>;
+  ) => Promise<JudgeResult>;
 
   createGeneratedPost?: (meta: {
     pipelineRunId: string | null;

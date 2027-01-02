@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { judgeDrafts } from "../steps/judge";
 import { resolveWinner, resolveWinner3, runJudgeStep, runJudgeTiebreakerStep } from "../steps/judge/step";
+import { normalizeWinnerProblemsSummary, summarizeWinnerProblems } from "../steps/judge/winner-summary";
 import type { ChatFn } from "../../BodyGeneration/lib/chat-types";
 import type { Draft } from "../types/generation-flow.types";
-import type { JudgeStepInput, JudgeStepRecord } from "../steps/judge/types";
+import type { JudgeStepInput, JudgeStepRecord, WinnerProblemsSummary } from "../steps/judge/types";
 
 const makeDraft = (label: Draft["label"], text: string): Draft => ({
   label,
@@ -236,4 +237,205 @@ test("runJudgeTiebreakerStep: невалидный winner (вне 1/2/3 или �
   assert.equal(rec.attempts, 3);
   assert.ok(Math.abs((rec.cost ?? 0) - 0.04) < 1e-12);
   assert.ok(Math.abs((rec.goodCost ?? 0) - 0.02) < 1e-12);
+});
+
+test("judgeDrafts + winner-summary (2,1,0): передаёт только 2 выигранных justification без текста драфта и сохраняет summary", async () => {
+  let summarySystem = "";
+  let summaryUser = "";
+  let savedSummary: WinnerProblemsSummary | null | undefined;
+
+  const uniqueDrafts = [
+    makeDraft("1", "УНИКАЛЬНЫЙ_ТЕКСТ_ДРАФТА_1"),
+    makeDraft("2", "УНИКАЛЬНЫЙ_ТЕКСТ_ДРАФТА_2"),
+    makeDraft("3", "УНИКАЛЬНЫЙ_ТЕКСТ_ДРАФТА_3"),
+  ];
+
+  // Всегда побеждает меньшая цифра: 1 > 2, 1 > 3, 2 > 3 → счёт 2,1,0 (победитель "1").
+  const chat: ChatFn = async (messages) => {
+    const labels = extractDraftLabels(messages.map((m) => m.content).join("\n"));
+    const winner = [...labels].sort()[0];
+    return {
+      text: JSON.stringify({
+        winner,
+        justification: `ОБОСНОВАНИЕ_ПАРЫ_${labels.join("v")}_ПОБЕДИЛ_${winner}`,
+      }),
+      model: "judge-pair",
+      fallback: false,
+      cost: 0.01,
+    };
+  };
+
+  const summaryPayload: WinnerProblemsSummary = {
+    specific: [
+      { where: "P2", quote: "тяжелая фраза", category: "phrasing", issue: "Упростить конструкцию" },
+    ],
+    general_notes: ["Чуть не хватает живости"],
+  };
+
+  const chatSummary: ChatFn = async (messages) => {
+    summarySystem = messages[0]?.content ?? "";
+    summaryUser = messages[1]?.content ?? "";
+    return {
+      text: JSON.stringify(summaryPayload),
+      model: "judge-summary-m",
+      fallback: false,
+      cost: 0.005,
+    };
+  };
+
+  const result = await judgeDrafts("post-sum-210", uniqueDrafts, chat, {
+    loadRules: async () => ({ rules: "rules", version: "1" }),
+    loadBasePrompt: async () => "base",
+    loadSummaryPrompt: async () => "summary-prompt",
+    chatSummary,
+    createDraftJudge: async () => "dj-sum-1",
+    saveStep: async () => {},
+    setWinner: async (_id, _label, meta) => {
+      savedSummary = meta?.winnerProblemsSummary;
+    },
+  });
+
+  assert.equal(summarySystem, "summary-prompt");
+  assert.ok(!summaryUser.includes("УНИКАЛЬНЫЙ_ТЕКСТ_ДРАФТА_"), "текст драфтов не должен передаваться суммаризатору");
+  assert.equal((summaryUser.match(/ОБОСНОВАНИЕ_ПАРЫ_/g) ?? []).length, 2, "должно прийти ровно 2 обоснования");
+  assert.ok(!summaryUser.includes("ПОБЕДИЛ_2"), "проигранный шаг 2 vs 3 не должен попадать в суммаризатор");
+  assert.deepEqual(savedSummary, summaryPayload);
+  assert.deepEqual(result.winnerProblemsSummary, summaryPayload);
+  assert.ok(Math.abs((result.summaryCost ?? 0) - 0.005) < 1e-12);
+  assert.ok(Math.abs((result.summaryGoodCost ?? 0) - 0.005) < 1e-12);
+  assert.equal(result.summaryError, null);
+});
+
+test("judgeDrafts + winner-summary (цикл 1:1:1 + шаг 4): передаёт 1 выигранный попарный шаг и шаг 4", async () => {
+  let summaryUser = "";
+  const cycleWinner = (a: string, b: string): string => {
+    const key = [a, b].sort().join("|");
+    if (key === "1|2") return "1";
+    if (key === "2|3") return "2";
+    return "3"; // 1|3
+  };
+
+  const chat: ChatFn = async (messages) => {
+    const user = messages[1]?.content ?? "";
+    const labels = extractDraftLabels(user);
+    if (labels.length === 3) {
+      return {
+        text: JSON.stringify({ winner: "3", justification: "ОБОСНОВАНИЕ_ТАЙБРЕЙКА_3" }),
+        model: "judge-tb",
+        fallback: false,
+        cost: 0.02,
+      };
+    }
+    const w = cycleWinner(labels[0], labels[1]);
+    return {
+      text: JSON.stringify({ winner: w, justification: `ОБОСНОВАНИЕ_ПАРЫ_${labels.join("v")}_W_${w}` }),
+      model: "judge-pair",
+      fallback: false,
+      cost: 0.01,
+    };
+  };
+
+  const chatSummary: ChatFn = async (messages) => {
+    summaryUser = messages[1]?.content ?? "";
+    return {
+      text: '{"specific":[],"general_notes":["Слегка сухой тон"]}',
+      model: "judge-summary-m",
+      fallback: false,
+      cost: 0.003,
+    };
+  };
+
+  const result = await judgeDrafts("post-sum-cycle", [left, right, third], chat, {
+    loadRules: async () => ({ rules: "rules", version: "1" }),
+    loadBasePrompt: async () => "base",
+    loadTiebreakerPrompt: async () => "tiebreaker",
+    loadSummaryPrompt: async () => "summary-prompt",
+    chatSummary,
+    createDraftJudge: async () => "dj-sum-cycle",
+    saveStep: async () => {},
+    setWinner: async () => {},
+  });
+
+  assert.equal(result.winner.label, "3");
+  assert.ok(summaryUser.includes("_W_3"), "должен быть выигранный попарный шаг драфта 3");
+  assert.ok(summaryUser.includes("ОБОСНОВАНИЕ_ТАЙБРЕЙКА_3"), "должен быть шаг 4 тай-брейка");
+  assert.ok(!summaryUser.includes("_W_1"), "проигранный шаг не должен попадать");
+  assert.ok(!summaryUser.includes("_W_2"), "проигранный шаг не должен попадать");
+  assert.deepEqual(result.winnerProblemsSummary, { specific: [], general_notes: ["Слегка сухой тон"] });
+});
+
+test("judgeDrafts + summarizeWinnerProblems: невалидный JSON/ошибка LLM → non-fatal (summary: null, judge успешный)", async () => {
+  let savedSummary: WinnerProblemsSummary | null | undefined;
+  const chat: ChatFn = async (messages) => {
+    const labels = extractDraftLabels(messages.map((m) => m.content).join("\n"));
+    const winner = [...labels].sort()[0];
+    return {
+      text: JSON.stringify({ winner, justification: `ok ${winner}` }),
+      model: "judge-pair",
+      fallback: false,
+      cost: 0.01,
+    };
+  };
+
+  const chatSummaryFail: ChatFn = async () => ({
+    text: "это вообще не json",
+    model: "judge-summary-m",
+    fallback: false,
+    cost: 0.002,
+  });
+
+  const result = await judgeDrafts("post-sum-fail", [left, right, third], chat, {
+    loadRules: async () => ({ rules: "rules", version: "1" }),
+    loadBasePrompt: async () => "base",
+    loadSummaryPrompt: async () => "summary-prompt",
+    chatSummary: chatSummaryFail,
+    createDraftJudge: async () => "dj-sum-fail",
+    saveStep: async () => {},
+    setWinner: async (_id, _label, meta) => {
+      savedSummary = meta?.winnerProblemsSummary;
+    },
+  });
+
+  assert.equal(result.winner.label, "1");
+  assert.equal(savedSummary, null);
+  assert.equal(result.winnerProblemsSummary, null);
+  assert.ok(result.summaryError);
+  assert.equal(result.summaryGoodCost, 0);
+  assert.ok((result.summaryCost ?? 0) > 0);
+
+  // Ошибка (throw) от LLM также не должна ронять суммаризатор.
+  const thrown = await summarizeWinnerProblems({
+    winnerLabel: "1",
+    steps: [{ step: 1, leftLabel: "1", rightLabel: "2", winnerLabel: "1", justification: "текст" }],
+    summaryPrompt: "prompt",
+    chat: async () => {
+      throw new Error("network down");
+    },
+  });
+  assert.equal(thrown.summary, null);
+  assert.match(thrown.error ?? "", /network down/);
+  assert.equal(thrown.goodCost, 0);
+});
+
+test("normalizeWinnerProblemsSummary: пустой валидный ответ, фильтрация пустых и неизвестных категорий", () => {
+  assert.deepEqual(normalizeWinnerProblemsSummary({ specific: [], general_notes: [] }), {
+    specific: [],
+    general_notes: [],
+  });
+  assert.deepEqual(
+    normalizeWinnerProblemsSummary({
+      specific: [
+        { where: " P2 ", quote: " цитата ", category: "unknown_cat", issue: "  Поправить ритм  " },
+        { where: "P3", quote: "", category: "tone", issue: "   " },
+        null,
+      ],
+      general_notes: ["  Чуть суше, чем нужно  ", "", "чуть суше, чем нужно", "Длинные абзацы"],
+    }),
+    {
+      specific: [{ where: "P2", quote: "цитата", category: "other", issue: "Поправить ритм" }],
+      general_notes: ["Чуть суше, чем нужно", "Длинные абзацы"],
+    },
+  );
+  assert.equal(normalizeWinnerProblemsSummary({ specific: [] }), null);
+  assert.equal(normalizeWinnerProblemsSummary(null), null);
 });

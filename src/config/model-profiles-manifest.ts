@@ -21,6 +21,7 @@ export const CASE_STAGE_LABELS: Record<ModelCase, string> = {
   chunking: "Chunking",
   retrieve: "Eval · EvalKit",
   generation: "Judge · G4/G5",
+  judge_summary: "Judge · summary победителя",
   drafts: "Drafts · G3 ×3",
   cleaner: "Cleaner · G2",
   title: "Title",

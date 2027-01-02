@@ -18,6 +18,7 @@ export const DRAFTS_MAX_TOKENS = 164_000;
 export const DRAFT_ANGLES_FILE = "Draft_Angles";
 export const JUDGE_BASE_PROMPT_FILE = "Judge_Base_Prompt";
 export const JUDGE_TIEBREAKER_PROMPT_FILE = "Judge_Tiebreaker_Prompt";
+export const JUDGE_WINNER_SUMMARY_PROMPT_FILE = "Judge_Winner_Summary_Prompt";
 
 // Имя файла правил судьи в PromptGenerationsFiles (G5, rules).
 export const JUDGE_RULES_FILE = "Generation_Judge_Rules";
@@ -40,6 +41,9 @@ export function cleanerLossRatio(original: string, cleaned: string): number {
 // Вывод судьи (G5): обоснование по 10 правилам + JSON. С запасом, чтобы JSON не обрезался
 // на середине строки (обрезка → невалидный JSON → «не удалось получить валидный вердикт»).
 export const JUDGE_MAX_TOKENS = 12000;
+
+// Вывод суммаризатора обоснований победителя (компактный JSON specific + general_notes).
+export const JUDGE_SUMMARY_MAX_TOKENS = 4000;
 
 // Попытки validate-циклов — RETRY_DEFAULTS.validateAttempts (shared).
 

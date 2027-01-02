@@ -2,6 +2,41 @@
 import type { Draft } from "../../types/generation-flow.types";
 import type { ChatFn } from "../../../BodyGeneration/lib/chat-types";
 
+export const WINNER_PROBLEM_CATEGORIES = [
+  "liveliness",
+  "ai_pattern",
+  "phrasing",
+  "structure",
+  "overload",
+  "ending",
+  "tone",
+  "other",
+] as const;
+
+export type WinnerProblemCategory = (typeof WINNER_PROBLEM_CATEGORIES)[number];
+
+export interface WinnerSpecificProblem {
+  where: string;
+  quote: string;
+  category: WinnerProblemCategory;
+  issue: string;
+}
+
+export interface WinnerProblemsSummary {
+  specific: WinnerSpecificProblem[];
+  general_notes: string[];
+}
+
+export interface WinnerSummaryResult {
+  summary: WinnerProblemsSummary | null;
+  cost: number;
+  goodCost: number;
+  model: string | null;
+  fallback: boolean;
+  attempts: number;
+  error: string | null;
+}
+
 // Запись шага сравнения (G5) для DraftJudgeStep.
 export interface JudgeStepRecord {
   step: number;
@@ -47,6 +82,13 @@ export interface JudgeResult {
   model?: string | null;
   fallback?: boolean;
   attempts?: number;
+  winnerProblemsSummary?: WinnerProblemsSummary | null;
+  summaryCost?: number;
+  summaryGoodCost?: number;
+  summaryModel?: string | null;
+  summaryFallback?: boolean;
+  summaryAttempts?: number;
+  summaryError?: string | null;
 }
 
 // DI-зависимости judge.
@@ -54,7 +96,9 @@ export interface JudgeDeps {
   loadRules?: () => Promise<{ rules: string; version: string }>;
   loadBasePrompt?: () => Promise<string>;
   loadTiebreakerPrompt?: () => Promise<string>;
+  loadSummaryPrompt?: () => Promise<string>;
   chat?: ChatFn;
+  chatSummary?: ChatFn;
   createDraftJudge?: (meta: {
     generatedPostId: string;
     promptFileVersion: string;
@@ -64,6 +108,14 @@ export interface JudgeDeps {
   setWinner?: (
     draftJudgeId: string,
     winnerLabel: string,
-    meta?: { winnerAngleId?: string | null; winnerInstruction?: string | null },
+    meta?: {
+      winnerAngleId?: string | null;
+      winnerInstruction?: string | null;
+      winnerProblemsSummary?: WinnerProblemsSummary | null;
+    },
+  ) => Promise<void>;
+  saveWinnerSummary?: (
+    draftJudgeId: string,
+    summary: WinnerProblemsSummary | null,
   ) => Promise<void>;
 }

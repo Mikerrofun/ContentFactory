@@ -1,6 +1,11 @@
 // Контракты этапа перегенерации (Regeneration). Чистые структуры — без БД/сети.
 import type { ChatFn } from "@/features/generation/BodyGeneration/lib/chat-types";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
+import type {
+  WinnerProblemCategory,
+  WinnerProblemsSummary,
+  WinnerSpecificProblem,
+} from "@/features/generation/Generation/steps/judge/types";
 import type { ClaimRecord } from "@/features/validation/Validation/steps/analyst/types";
 import type { ValidationVerdict } from "@/features/validation/Validation/steps/checkers/verdict";
 import type { SynthesizedIssue, ValidationSummary } from "@/features/validation/Validation/steps/synthesizer/types";
@@ -41,6 +46,12 @@ export interface PreparedRegenerationIssue extends SynthesizedIssue {
   claimType?: ClaimRecord["type"];
   claimText?: string;
 }
+
+export interface PreparedJudgeNote extends WinnerSpecificProblem {
+  id: string;
+}
+
+export type { WinnerProblemCategory, WinnerProblemsSummary, WinnerSpecificProblem };
 
 export interface BestExample {
   id: string;
@@ -83,11 +94,14 @@ export interface PreparedRegenerationInput {
   contextKind: RegenerationContextKind;
   contextText: string | null;
   issues: PreparedRegenerationIssue[];
+  judgeSpecificNotes: PreparedJudgeNote[];
+  judgeGeneralNotes: string[];
   bestExamples: BestExample[];
 }
 
 export interface RunRegenerationInput {
   pipelineRunId: string | null;
+  generatedPostId?: string | null;
   pillar: Pillar;
   topic: string | null;
   oldText: string;
@@ -96,6 +110,7 @@ export interface RunRegenerationInput {
   claims?: ClaimRecord[];
   bundleContext?: string | null;
   markerRules?: MarkerRule[];
+  winnerProblemsSummary?: WinnerProblemsSummary | null;
 }
 
 export interface RunRegenerationOutput {
@@ -145,5 +160,6 @@ export interface RegenerationDeps {
   loadGuardrails?: () => Promise<{ text: string; version: string }>;
   loadBestExamples?: (ids: readonly string[]) => Promise<BestExample[]>;
   loadMarkerRules?: () => Promise<MarkerRule[]>;
+  loadWinnerProblemsSummary?: (generatedPostId: string) => Promise<WinnerProblemsSummary | null>;
   persistRegenerationRun?: (record: PersistRegenerationInput) => Promise<string | null>;
 }

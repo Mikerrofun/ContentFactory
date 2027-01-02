@@ -1,6 +1,7 @@
 // Подготовка входа перегенерации: выбор режима (surgical/deep) и условная подача бандла/якоря.
 import { splitAnchorFromBundle } from "@/shared/lib/prompt-sections";
 import type { Pillar } from "@/features/generation/BodyGeneration/types/generation.types";
+import { normalizeWinnerProblemsSummary } from "@/features/generation/Generation/steps/judge/winner-summary";
 import type { ClaimRecord } from "@/features/validation/Validation/steps/analyst/types";
 import type { ValidationVerdict } from "@/features/validation/Validation/steps/checkers/verdict";
 import type { SynthesizedIssue } from "@/features/validation/Validation/steps/synthesizer/types";
@@ -10,10 +11,12 @@ import {
 } from "../config/regeneration.config";
 import type {
   BestExample,
+  PreparedJudgeNote,
   PreparedRegenerationInput,
   PreparedRegenerationIssue,
   RegenerationContextKind,
   RegenerationMode,
+  WinnerProblemsSummary,
 } from "../types/regeneration.types";
 
 export function hasGroundednessIssues(issues: readonly SynthesizedIssue[]): boolean {
@@ -65,6 +68,7 @@ export function prepareRegenerationInput(params: {
   claims?: ClaimRecord[];
   bundleContext?: string | null;
   bestExamples: BestExample[];
+  winnerProblemsSummary?: WinnerProblemsSummary | null;
 }): PreparedRegenerationInput {
   const claimById = new Map<string, ClaimRecord>();
   for (const claim of params.claims ?? []) {
@@ -115,6 +119,17 @@ export function prepareRegenerationInput(params: {
     }
   }
 
+  // Заметки судьи намеренно НЕ смешиваются с issues и не влияют на selectRegenerationMode,
+  // hasGroundednessIssues, Number-Lock, requiresEdit и expectedIssues.
+  const normalizedJudgeSummary = normalizeWinnerProblemsSummary(params.winnerProblemsSummary);
+  const judgeSpecificNotes: PreparedJudgeNote[] = (normalizedJudgeSummary?.specific ?? []).map(
+    (item, idx) => ({
+      id: `J${idx + 1}`,
+      ...item,
+    }),
+  );
+  const judgeGeneralNotes = normalizedJudgeSummary?.general_notes ?? [];
+
   return {
     pillar: params.pillar,
     topic: params.topic,
@@ -125,6 +140,8 @@ export function prepareRegenerationInput(params: {
     contextKind,
     contextText,
     issues,
+    judgeSpecificNotes,
+    judgeGeneralNotes,
     bestExamples: params.bestExamples,
   };
 }

@@ -437,14 +437,15 @@ model GeneratedPost {
 // Сравнение трёх черновиков тела: 3 драфта (JSON) + победитель + шаги сравнения.
 // Отходит от GeneratedPost (FK); версия правил судьи — из PromptGenerationsFiles.fileVersion.
 model DraftJudge {
-  id                String   @id @default(cuid())
-  generatedPostId   String   @unique
-  promptFileVersion String
-  drafts            Json
-  winnerLabel       String
-  winnerAngleId     String?
-  winnerInstruction String?
-  createdAt         DateTime @default(now())
+  id                    String   @id @default(cuid())
+  generatedPostId       String   @unique
+  promptFileVersion     String
+  drafts                Json
+  winnerLabel           String
+  winnerAngleId         String?
+  winnerInstruction     String?
+  WinnerProblemsSummury Json?
+  createdAt             DateTime @default(now())
 
   generatedPost GeneratedPost    @relation(fields: [generatedPostId], references: [id], onDelete: Cascade)
   steps         DraftJudgeStep[]

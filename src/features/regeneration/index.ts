@@ -17,6 +17,7 @@ import {
   loadGuardrails,
   loadRegenerationMarkerRules,
   loadRegenerationPrompt,
+  loadWinnerProblemsSummary,
 } from "./lib/loaders";
 import { saveRegenerationRun } from "./lib/persist-regeneration";
 import { prepareRegenerationInput } from "./steps/input";
@@ -31,6 +32,7 @@ import type {
   RegenerationMode,
   RunRegenerationInput,
   RunRegenerationOutput,
+  WinnerProblemsSummary,
 } from "./types/regeneration.types";
 
 async function withStepDeadline<T>(
@@ -105,6 +107,15 @@ export async function runRegeneration(
   const getMarkerRules =
     deps.loadMarkerRules ??
     (input.markerRules ? async () => input.markerRules! : loadRegenerationMarkerRules);
+  const getWinnerSummary = deps.loadWinnerProblemsSummary ?? loadWinnerProblemsSummary;
+  const resolveWinnerSummary = async (): Promise<WinnerProblemsSummary | null> => {
+    if (input.winnerProblemsSummary !== undefined) return input.winnerProblemsSummary;
+    if (!input.generatedPostId) return null;
+    return getWinnerSummary(input.generatedPostId).catch((err) => {
+      console.warn(`[regeneration] не удалось загрузить WinnerProblemsSummury: ${(err as Error).message}`);
+      return null;
+    });
+  };
 
   let mode: RegenerationMode | null = null;
   let usedFullBundle = false;
@@ -121,12 +132,14 @@ export async function runRegeneration(
   };
 
   try {
-    const [promptFile, guardrailsFile, bestExamples, markerRules] = await Promise.all([
-      getPrompt(),
-      getGuardrails(),
-      getBestExamples(REGENERATOR_BEST_EXAMPLE_IDS),
-      getMarkerRules().catch(() => []),
-    ]);
+    const [promptFile, guardrailsFile, bestExamples, markerRules, winnerProblemsSummary] =
+      await Promise.all([
+        getPrompt(),
+        getGuardrails(),
+        getBestExamples(REGENERATOR_BEST_EXAMPLE_IDS),
+        getMarkerRules().catch(() => []),
+        resolveWinnerSummary(),
+      ]);
 
     promptVersion = promptFile.version;
     bestExampleIds = bestExamples.map((b) => b.id);
@@ -140,6 +153,7 @@ export async function runRegeneration(
       claims: input.claims,
       bundleContext: input.bundleContext,
       bestExamples,
+      winnerProblemsSummary,
     });
     mode = prepared.mode;
     usedFullBundle = prepared.usedFullBundle;
